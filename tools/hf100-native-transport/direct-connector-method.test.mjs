@@ -42,3 +42,34 @@ const expected=JSON.parse(p.stdout),actual={body:a.body,catalog:a.queries.catalo
 for(const k of Object.keys(expected)){assert.equal(createHash('sha256').update(actual[k]).digest('hex'),createHash('sha256').update(expected[k]).digest('hex'),k+' exact byte parity');console.log(k+' exact-byte parity PASS')}
 assert.equal(a.plan.length,6);
 console.log('HF100_DIRECT_METHOD_OFFLINE_PARITY_PASS');
+
+/* HF100-DIRECT-RECOVERY-01: actual Neon endpoint response includes 0.25 CU.
+ * These are synthetic isolated restore identities; no fixture authority or writes.
+ * Both provider observation stages use recoveryProvider -> projectRecoveryCheckpoint.
+ */
+const target={project:"wandering-cake-50222227",branch:"br-shiny-night-b3qgsj8t",installer:"hft_r1_retained_masters_np077_owner",database:"hft_r1_retained_masters_np077"};
+const rp={snapshot_id:"snap-projection-fixture",restore_branch_id:"br-projection-fixture",restore_endpoint_id:"ep-projection-fixture",restore_database_id:935611,expires_at:"2026-12-01T03:00:00Z"};
+const snapshots=[{id:rp.snapshot_id,source_branch_id:target.branch,manual:true,created_at:"2026-11-30T18:15:00.123Z",expires_at:rp.expires_at,full_size:1.5}];
+const restoredBranch={id:rp.restore_branch_id,project_id:target.project,default:false,primary:false,current_state:"ready",restore_status:"restored",restored_from:rp.snapshot_id,restored_as:target.branch,expires_at:rp.expires_at,parent_lsn:"0/357AAF8",cpu_used_sec:0.25};
+const endpoints=[{id:rp.restore_endpoint_id,project_id:target.project,branch_id:rp.restore_branch_id,host:"ep-projection-fixture.c-4.ap-southeast-1.aws.neon.tech",disabled:false,type:"read_write",autoscaling_limit_min_cu:0.25,autoscaling_limit_max_cu:0.25}];
+const databases=[{id:rp.restore_database_id,branch_id:rp.restore_branch_id,name:target.database,owner_name:target.installer,unrelated_metric:0.25},{id:935612,branch_id:rp.restore_branch_id,name:"hft_inventory_intake_087",owner_name:target.installer}];
+const now=Date.parse("2026-11-30T18:20:00Z"),deadline="2026-12-01T01:00:00Z";
+const project=(ss=snapshots,b=restoredBranch,es=endpoints,ds=databases)=>r.projectRecoveryCheckpoint(rp,deadline,ss,b,es,ds,now);
+const projected=project();
+assert.deepEqual(Object.keys(projected.endpoint).sort(),["branch_id","disabled","host","id","project_id","type"]);
+assert.equal(projected.snapshot.created_at,snapshots[0].created_at);
+assert.equal(projected.branch.parent_lsn,restoredBranch.parent_lsn);
+assert.equal(projected.endpoint.id,endpoints[0].id);
+assert.equal(projected.database.id,databases[0].id);
+assert.equal(projected.sibling.id,databases[1].id);
+assert.ok(!JSON.stringify(projected).includes("0.25"));
+for(const stage of ["recovery-provider","pre-ddl-recovery-provider"]){
+ assert.ok(test.stages.some(s=>s.name===stage&&s.cost===4));
+ assert.deepEqual(project(),projected);
+ console.log(stage+" strict projection PASS");
+}
+assert.throws(()=>project(snapshots,{...restoredBranch,primary:true}),/ISOLATED_RESTORE_DENIED/);
+assert.throws(()=>project(snapshots,restoredBranch,[{...endpoints[0],disabled:true}]),/RESTORE_PROVIDER_DENIED/);
+assert.throws(()=>project(snapshots,restoredBranch,[{...endpoints[0],host:null}]),/RECOVERY_PROJECTION_FIELD_DENIED/);
+assert.throws(()=>project(snapshots,restoredBranch,endpoints,[databases[0],{...databases[1],id:1.25}]),/RECOVERY_PROJECTION_FIELD_DENIED/);
+console.log("HF100_DIRECT_RECOVERY_01_PROJECTION_PASS");
