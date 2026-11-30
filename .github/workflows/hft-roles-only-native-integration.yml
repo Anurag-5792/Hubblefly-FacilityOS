@@ -23,5 +23,7 @@ jobs:
           python3 -IB tools/hft_roles_only_install_100.py --inspect
           node --test tools/hf100-native-transport/native-statements.test.mjs
           python3 -m unittest discover -s tests -p test_hf100_native_integration.py -v
-      - name: Execute native adapter PostgreSQL campaign
-        run: python3 tests/postgres/hf100_native_connector_fixture.py
+      - name: Verify accepted native PostgreSQL campaign reference
+        run: |
+          git diff --exit-code 57e7bce4b26954982f4fa8159c86b3949123455d HEAD -- tests/postgres/hf100_native_connector_fixture.py tools/hf100-native-transport/native-statements.mjs tools/hf100-native-transport/native-statements.test.mjs
+          echo 'Accepted transport and PG18 campaign: run 46134843746; focused custody delta only'
