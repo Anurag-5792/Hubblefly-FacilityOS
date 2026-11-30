@@ -61,7 +61,9 @@ class NativeTests(unittest.TestCase):
             if name.endswith("get_file_metadata"):
                 return {"result":{"id":args["fileId"],"title":"claim","mime_type":n.DOC_MIME if args["fileId"]==d["id"] else n.FOLDER_MIME,"parent_ids":["fixture_custody"],"shared":False,"current_user_can_share":True,"permissions":[{"type":"user","role":"owner","emailAddress":"owner@example.invalid"}]}}
             if name.endswith("list_folder_page"):return {"result":{"files":[{"id":d["id"],"title":"claim","mime_type":n.DOC_MIME}]}}
-            if name.endswith("get_document"):return {"result":{"documentId":d["id"],"title":"claim","revisionId":state["rev"],"body":{"content":[{"paragraph":{"elements":[{"textRun":{"content":state["raw"].decode()+"\n"}}]}}]}}}
+            if name.endswith("get_document"):
+                assert args["fields"]=="documentId,title,revisionId,tabs(tabProperties,documentTab(body(content)))"
+                return {"result":{"documentId":d["id"],"title":"claim","revisionId":state["rev"],"body":None,"tabs":[{"tabId":"fixture_tab","parentTabId":None,"body":{"content":[{"paragraph":{"elements":[{"textRun":{"content":state["raw"].decode()+"\n"}}]}}]}}]}}
             if name.endswith("list_file_revisions"):return {"result":{"fileId":d["id"],"currentRevisionId":state["drive"],"revisions":[{"id":state["drive"],"lastModifyingUser":{"me":True,"emailAddress":"owner@example.invalid","permissionId":"author"}}]}}
             if name.endswith("fetch_issue_comments"):return {"result":{"comments":comments}}
             if name.endswith("batch_update_document"):

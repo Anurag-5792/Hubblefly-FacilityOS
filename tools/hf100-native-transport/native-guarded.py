@@ -197,12 +197,14 @@ class MediatedDocsCustody:
     def read_doc(self,d,parent):
         self.metadata(d["id"],DOC_MIME,parent,d["title"])
         def doc():
-            return self.call("mcp__Google_Drive__get_document",{"document_id":d["id"],"fields":"documentId,title,revisionId,body(content)"})
+            return self.call("mcp__Google_Drive__get_document",{"document_id":d["id"],"fields":"documentId,title,revisionId,tabs(tabProperties,documentTab(body(content)))"})
         a=doc()
         need(a.get("documentId")==d["id"] and a.get("title")==d["title"] and isinstance(a.get("revisionId"),str) and bool(a["revisionId"]),"HF100_DOCS_IDENTITY_DENIED")
         # Only plain text paragraphs; reject tables, objects and missing runs.
+        tabs=a.get("tabs")
+        need(isinstance(tabs,list) and len(tabs)==1 and isinstance(tabs[0].get("tabId"),str) and bool(tabs[0]["tabId"]) and not tabs[0].get("parentTabId") and isinstance(tabs[0].get("body"),dict),"HF100_DOCS_SINGLE_TAB_REQUIRED")
         parts=[]
-        for block in a.get("body",{}).get("content",[]):
+        for block in tabs[0]["body"].get("content",[]):
             need("paragraph" in block or "sectionBreak" in block,"HF100_DOCS_NONPLAIN_CONTENT")
             if "sectionBreak" in block:continue
             for el in block["paragraph"].get("elements",[]):
