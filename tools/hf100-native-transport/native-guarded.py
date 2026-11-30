@@ -148,8 +148,8 @@ def validate_docs_contract(c):
     ctl=c["control"];cust=c["custody"]
     exact(ctl,("folder_id","owner_email","author_id","status","owner_keyring"))
     exact(cust,("folder_id","phases"))
-    idpat=re.compile(r"[A-Za-z0-9_-]{8,128}\\Z")
-    need(isinstance(ctl["owner_email"],str) and re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+",ctl["owner_email"]) and isinstance(ctl["author_id"],str) and 1<=len(ctl["author_id"])<=128,"HF100_DOCS_OWNER_PIN_DENIED")
+    idpat=re.compile(r"[A-Za-z0-9_-]{8,128}\Z")
+    need(isinstance(ctl["owner_email"],str) and re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",ctl["owner_email"]) and isinstance(ctl["author_id"],str) and 1<=len(ctl["author_id"])<=128,"HF100_DOCS_OWNER_PIN_DENIED")
     exact(cust["phases"],PHASE_NAMES)
     docs=[ctl["status"],ctl["owner_keyring"],*cust["phases"].values()]
     for d in docs:
@@ -209,7 +209,7 @@ class MediatedDocsCustody:
                 need(isinstance(el.get("textRun",{}).get("content"),str),"HF100_DOCS_NONPLAIN_CONTENT")
                 parts.append(el["textRun"]["content"])
         value="".join(parts)
-        need(value.endswith("\\n"),"HF100_DOCS_TERMINATOR_MISSING")
+        need(value.endswith("\n"),"HF100_DOCS_TERMINATOR_MISSING")
         raw=value[:-1].encode("utf-8")
         revisions=[];token=None;current=None
         for _ in range(20):
