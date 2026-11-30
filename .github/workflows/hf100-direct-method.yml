@@ -1,0 +1,14 @@
+name: HF100 direct connector method
+on:
+  push:
+    branches:
+      - engineering/hf100-direct-connector-execution
+permissions:
+  contents: read
+jobs:
+  direct-method:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact direct method
+        run: node tools/hf100-native-transport/direct-connector-method.test.mjs
