@@ -115,7 +115,7 @@ async function load(){
  const read=(path,digest)=>{const f=bundle.files[path];need(f&&sha(f.content)===digest,"FROZEN_BUNDLE_FILE_DRIFT:"+path);return f.content};
  const reg=read("tools/hf100_registry.py","4a78215bcdd05bd19da4f88d3b9dcfa769b13c0826b21a2b62fcbed016e8db8d"),v2=read("tools/hft_roles_only_install_094_v2.py","8cc38390499f22319347d7fa3d665dba5e134afc8090e2d531e00e885da4c27a");
  const extract=(s,k)=>{const i=s.indexOf(k+'=r"""\n');need(i>=0,"FROZEN_QUERY_NOT_FOUND");const a=s.slice(i+k.length+6),j=a.indexOf('"""');need(j>=0,"FROZEN_QUERY_NOT_FOUND");return a.slice(0,j).trim()};
- const pr=extract(reg,"PRIVILEGES"),cat=extract(v2,"CATALOG").replace(/;$/,""),queries={catalog:"SELECT (("+cat+")::jsonb || jsonb_build_object('registry_privileges',("+pr+")))::text",shape:extract(reg,"SHAPE"),privileges:pr};
+ const pm=reg.match(/^PRIVILEGES=r"""([\s\S]*?)"""/m);need(pm,"FROZEN_PRIVILEGES_MISSING");const pr=pm[1],cat=extract(v2,"CATALOG").replace(/;$/,""),queries={catalog:"SELECT (("+cat+")::jsonb || jsonb_build_object('registry_privileges',("+pr+")))::text",shape:extract(reg,"SHAPE"),privileges:pr};
  const rm=JSON.parse(read("review-candidates/hf094-roles-only/manifest.json","351ff5621e79bc7120ead7895cc2bc35e4403684ef36495999708f9e3b7ddd85")),m=JSON.parse(read("db/migrations/manifest.v1.json","ce51d77af4db16b8d97dcbcc10cd0472ef806f7c581b16982f95f21120fa7355"));
  need(equal(rm.target,T)&&rm.login_enabled===false&&rm.stock_posting===false&&rm.owner_bootstrap===false&&equal(rm.files.map(x=>x.path),orderFiles),"FROZEN_ROLE_MANIFEST_DENIED");
  need(m.migrations.length===6&&m.migrations.every((x,i)=>x.version===i+1&&new RegExp("^"+String(i+1).padStart(4,"0")+"_hft_[a-z0-9_]+\\.sql$").test(x.file)),"CANONICAL_SEQUENCE_DENIED");
