@@ -259,6 +259,31 @@ function publicState(ctx){return {state:ctx.records.length===stages.length?"COMM
 async function runNext(inputId){const ctx=await open(inputId);let did=0;while(ctx.records.length<stages.length){const stage=stages[ctx.records.length],reserve=stage.cost+2+(stage.mutate?2:0);if(used+reserve>CAP)break;const data=await stage.prepare(ctx);assertLifetime(ctx);await checkpoint(ctx,stage,data);did++;if(stage.mutate){try{await authorize(ctx,false);assertLifetime(ctx);await stage.mutate(ctx,data)}catch{return {...publicState(ctx),state:"INTENT_RECORDED_RECONCILE_NO_RETRY",operation:stage.name}}break}}need(did||ctx.records.length===stages.length,"CONNECTOR_BUDGET_NO_PROGRESS");return publicState(ctx)}
 async function reconcile(inputId){const ctx=await open(inputId,true),q=await tools.mcp__Neon__run_sql({project_id:T.project,branch_id:T.branch,compute_id:T.endpoint,database_name:T.database,role_name:T.installer,sql:"SELECT to_regnamespace('hft') IS NOT NULL AS canonical,to_regnamespace('hft_app_roles') IS NOT NULL AS roles,to_regclass('public.hf100_install_receipt') IS NOT NULL AS registry"});return {...publicState(ctx),state:"READ_ONLY_RECONCILIATION_NO_RETRY",database:q.data.rows[0]}}
 async function qualification(){c.selftest();sig.selftest();const a=await sql.load(),provider=await c.provider(),raw=await tx(T,860001,readEnvelope(a.queries.catalog+";"),provider),base=parseCatalog(raw,T);c.fresh(base);const sample=c.seal(Array(32).fill(1),{owner_order_sha256:"a".repeat(64),contract_sha256:"b".repeat(64)},"00000000-0000-4000-8000-000000000001","CLAIM",null,{},"2026-11-30T17:30:00Z"),shape={...a.expected,functions:a.expected.functions.map(x=>({...x,definition:"fixture placeholder"})),rows:[{seq:0,raw:sample,sha:c.sha(sample)}]},boot=a.bootstrap(base,sample),install=a.install({owner_order_sha256:"a".repeat(64),expires_at:"2026-12-01T03:00:00Z"},base,shape,"b".repeat(64));return {state:"CONNECTED_READ_ONLY_ASSEMBLY_PASS_NOT_ADMITTED",baseline_sha256:sha(canonical(base)),migrations:a.plan.map(x=>({version:x.version,sha256:x.sha256})),body_sha256:sha(a.body),bootstrap_statements:compile(boot).length,install_statements:compile(install).length,postflight_statements:compile(a.postflight()).length,stages:stages.length}}
-return Object.freeze({runNext,reconcile,qualification,selftest:()=>{c.selftest();sig.selftest();return {passed:true,stages:stages.map(x=>({name:x.name,kind:x.mutate?"INTENT":"OBSERVED",cost:x.cost}))}},offlineSql:()=>sql.load(),verifyFixture:(raw,signature,key,fp,pin,issued,expires,now)=>sig.verifyExact(raw,signature,key,fp,pin,issued,expires,now)});
+async function measureRecovery(recovery,expires_at){
+ need(recovery&&utc(expires_at)>Date.now()&&utc(recovery.expires_at)>=utc(expires_at),"RECOVERY_MEASUREMENT_WINDOW");
+ const ctx={o:{recovery,expires_at},a:await sql.load()};
+ const base=await catalog(ctx);c.fresh(base);
+ const p=await recoveryProvider(ctx),rest=await catalog(ctx,restoreTarget(p),p.database.id);
+ const parent=await siblings(T,925611),restored=await siblings(restoreTarget(p),p.sibling.id);
+ need(equal(stable(base),stable(rest))&&equal(parent,restored),"RECOVERY_MEASUREMENT_MISMATCH");
+ const evidence={snapshot_id:p.snapshot.id,snapshot_created_at:p.snapshot.created_at,snapshot_expires_at:p.snapshot.expires_at,restore_branch:p.branch.id,restore_parent_lsn:p.branch.parent_lsn,restore_endpoint:p.endpoint.id,restore_database:p.database.id,catalog_sha256:sha(canonical(stable(base))),siblings:parent,whole_branch_rewind_authorized:false,portable_encrypted_backup:false,provider_admin_immutable:false};
+ return {state:"RECOVERY_MEASURED_NOT_ADMITTED",baseline_sha256:sha(canonical(base)),proof_sha256:sha(canonical(evidence)),evidence};
+}
+async function checkpointFixture(docId,folderId){
+ // Explicit isolated, non-secret connector-method fixture. Never admits a retained order or invokes Neon.
+ const d=await rawDoc(docId);need(/^HF100 direct-method checkpoint fixture [A-Za-z0-9-]+$/.test(d.title)&&d.raw==="","FIXTURE_DOC_NOT_FRESH");
+ const m=(await tools.mcp__Google_Drive__get_file_metadata({fileId:docId})).result;
+ need(m.id===docId&&m.title===d.title&&m.mime_type===c.DOC&&equal(m.parent_ids,[folderId])&&m.shared===false&&!m.drive_id&&m.permissions?.length===1&&m.permissions[0].type==="user"&&m.permissions[0].role==="owner","FIXTURE_DOC_CUSTODY_DENIED");
+ const owner=m.permissions[0].emailAddress;await c.meta(folderId,owner,c.FOLDER);need(/^HF100 direct-method fixture /.test((await tools.mcp__Google_Drive__get_file_metadata({fileId:folderId})).result.title),"FIXTURE_FOLDER_SCOPE_DENIED");
+ const context={o:{expires_at:new Date(Date.now()+60000).toISOString().replace(/\.\d{3}Z$/,"Z"),owner_order_sha256:"a".repeat(64),contract_sha256:"b".repeat(64)},key:Array(32).fill(11),ck:d,records:[],data:{}};
+ const stage={name:"fixture-intent",mutate:()=>{}};await checkpoint(context,stage,{fixture_only:true,no_retained_authority:true});
+ const actual=await rawDoc(docId),line=strict(actual.raw);need(line.record.stage==="fixture-intent"&&line.record.kind==="INTENT"&&c.hmac(context.key,canonical(line.record))===line.hmac_sha256,"FIXTURE_CHECKPOINT_HMAC_DENIED");
+ let denied=false;try{await tools.mcp__Google_Drive__batch_update_document({document_id:docId,write_control:{requiredRevisionId:d.revision_id},requests:[{insertText:{location:{index:1},text:"INVALID_STALE_RETRY"}}]})}catch{denied=true}
+ const after=await rawDoc(docId);need(denied&&after.raw===actual.raw&&after.revision_id===actual.revision_id,"FIXTURE_STALE_CAS_NOT_DENIED");
+ const marker="HF100_DIRECT_METHOD_CHECKPOINT_FIXTURE sha256="+sha(actual.raw),w=await tools.mcp__GitHub__add_comment_to_issue({repo_full_name:c.REPO,pr_number:31,comment:marker});
+ const q=(await c.comments()).filter(x=>x.body===marker);need(q.length===1&&q[0].id===w.result.id,"FIXTURE_WITNESS_READBACK_DENIED");
+ return {state:"FIXTURE_CHECKPOINT_CAS_HMAC_STALE_DENIAL_WITNESS_PASS",sha256:sha(actual.raw),witness_id:w.result.id,retained_mutation:false,connector_calls:used};
+}
+return Object.freeze({runNext,reconcile,qualification,measureRecovery,checkpointFixture,selftest:()=>{c.selftest();sig.selftest();return {passed:true,stages:stages.map(x=>({name:x.name,kind:x.mutate?"INTENT":"OBSERVED",cost:x.cost}))}},offlineSql:()=>sql.load(),verifyFixture:(raw,signature,key,fp,pin,issued,expires,now)=>sig.verifyExact(raw,signature,key,fp,pin,issued,expires,now)});
 }
 return runner(tools,selfSource,ref);
