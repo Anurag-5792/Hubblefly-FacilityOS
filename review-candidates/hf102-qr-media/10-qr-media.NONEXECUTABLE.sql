@@ -63,9 +63,9 @@ BEGIN
  IF jsonb_typeof(v) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'HF102_IDENTITY_DENIED'; END IF;
  IF k IN('ITEM','SERIAL','BATCH') THEN
   item:=v->>'itemCode';ver:=v->>'productVersion';
-  IF v IS DISTINCT FROM CASE k WHEN 'ITEM' THEN jsonb_build_object('itemCode',item,'productVersion',ver)
+  IF v IS DISTINCT FROM (CASE k WHEN 'ITEM' THEN jsonb_build_object('itemCode',item,'productVersion',ver)
     WHEN 'SERIAL' THEN jsonb_build_object('itemCode',item,'productVersion',ver,'serialNo',v->>'serialNo')
-    ELSE jsonb_build_object('itemCode',item,'productVersion',ver,'batchNo',v->>'batchNo') END
+    ELSE jsonb_build_object('itemCode',item,'productVersion',ver,'batchNo',v->>'batchNo') END)
     OR item IS NULL OR ver IS NULL THEN RAISE EXCEPTION 'HF102_IDENTITY_DENIED'; END IF;
   SELECT jsonb_build_object('itemCode',i.item_code,'productVersion',p.version_code,'uom',i.uom,'controlType',i.control_type)
    INTO result FROM hft.item i JOIN hft.item_version_catalog p USING(legal_entity_id,item_code)
@@ -158,7 +158,7 @@ BEGIN
   bytes:=decode(p->>'imageBase64','base64');mime:=p->>'mimeType';width_value:=(p->>'width')::int;height_value:=(p->>'height')::int;
   -- Byte integrity is enforced in the table; the server also validates actual
   -- encoded dimensions. These are PENDING captures, not approved photos.
-  IF mime IS NULL OR NOT CASE mime WHEN 'image/png' THEN substring(bytes from 1 for 8)=decode('89504e470d0a1a0a','hex') WHEN 'image/jpeg' THEN substring(bytes from 1 for 2)=decode('ffd8','hex') WHEN 'image/webp' THEN substring(bytes from 1 for 4)=convert_to('RIFF','UTF8') AND substring(bytes from 9 for 4)=convert_to('WEBP','UTF8') ELSE false END THEN RAISE EXCEPTION 'HF102_PHOTO_MAGIC_DENIED'; END IF;
+  IF mime IS NULL OR NOT (CASE mime WHEN 'image/png' THEN substring(bytes from 1 for 8)=decode('89504e470d0a1a0a','hex') WHEN 'image/jpeg' THEN substring(bytes from 1 for 2)=decode('ffd8','hex') WHEN 'image/webp' THEN substring(bytes from 1 for 4)=convert_to('RIFF','UTF8') AND substring(bytes from 9 for 4)=convert_to('WEBP','UTF8') ELSE false END) THEN RAISE EXCEPTION 'HF102_PHOTO_MAGIC_DENIED'; END IF;
   INSERT INTO hft_qr_media.photo_capture(legal_entity_id,site_id,warehouse_id,item_code,version_code,photo_role,previous_capture_id,content_sha256,mime_type,width,height,image_bytes,rights_evidence_sha256,captured_by)
    VALUES(e,s,w,item,ver,angle,previous_id,p->>'sha256',mime,width_value,height_value,bytes,ev,subject) RETURNING * INTO capture;
   RETURN jsonb_build_object('state','PENDING_CAPTURE_SAVED','captureId',capture.capture_id,'itemCode',item,'productVersion',ver,'photoRole',angle,'sha256',capture.content_sha256,'previousCaptureId',capture.previous_capture_id,'stockChanged',false);
