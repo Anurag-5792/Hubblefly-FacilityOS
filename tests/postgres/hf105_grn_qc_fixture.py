@@ -147,6 +147,8 @@ GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text
         denied=q("UPDATE hft_grn_workflow.qc_observation SET result='FAIL';",check=False);assert denied.returncode and "HF105_IMMUTABLE_EVIDENCE" in denied.stderr
         print("HF105_GRN_QC_PG18=PASS; actual invoice-linked two-line GRN, QC PASS/FAIL evidence, ceiling/replay/role/scope/identity denial, immutable records, no receipt/stock counters")
         pins=json.loads(q("SELECT jsonb_object_agg(p.proname,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_grn_workflow';").stdout)
+        expected=json.loads((ROOT/"lib/hft/stores/grn-workflow-pins.ts").read_text().split(">>=",1)[1].strip().rstrip(";"))
+        assert pins=={k.rsplit(".",1)[-1]:v["sha256"] for k,v in expected.items()},(pins,expected)
         print("HF105_NATIVE_PINS="+json.dumps(pins,sort_keys=True))
     finally:f.run("rm","-f",f.C,check=False)
 if __name__=="__main__":main()

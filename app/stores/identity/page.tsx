@@ -6,7 +6,7 @@ import {QR_KINDS,SCAN_MODES,type QrKind,type ScanMode} from '../../../lib/hft/st
 import styles from './identity.module.css';
 import MultilinePanel from './multiline-panel';
 import {newLine,editLine,removeLine,routeRegisteredScan,type Line} from '../../../lib/hft/stores/multiline-draft.ts';
-type Context={legalEntityId:string;siteId:string;expiresAt:number;scopes:{warehouseId:string;permissions:string[]}[];registrationWarehouses:string[]};
+type Context={legalEntityId:string;siteId:string;expiresAt:number;scopes:{warehouseId:string;permissions:string[]}[];registrationWarehouses:string[];grnWorkflowAvailable?:boolean};
 type Capture={captureId:string;photoRole:string;sha256:string;previousCaptureId:string|null;published:boolean};
 type Version={productVersion:string;versionState:string;approvedPrimaryCount:number;approvedPrimaryMediaId:string|null;pendingCaptures:Capture[]};
 type Detector={detect(source:HTMLVideoElement):Promise<{rawValue:string}[]>};
@@ -131,7 +131,7 @@ export default function StoresIdentity(){
  function view(id:string,approved:boolean){void run(async call=>{setPreview(null);const r=await call({action:approved?'PHOTO_APPROVED':'PHOTO_READ',itemCode:photoItem,productVersion:photoVersion,[approved?'mediaId':'captureId']:id});if(r[approved?'mediaId':'captureId']!==id||r.itemCode!==photoItem||r.productVersion!==photoVersion)throw Error('HF102_PHOTO_IDENTITY_DENIED');setPreview({id,src:await verifiedImage(r),approved});setConfirmed(false);setStatus(approved?'Approved primary bytes verified.':'Stored capture bytes verified.');});}
  function publish(){if(!head||!current||!confirmed||preview?.id!==head.captureId||preview.approved)return;void run(async call=>{const r=await call({action:'PUBLISH_PRIMARY',itemCode:photoItem,productVersion:photoVersion,captureId:head.captureId,expectedPrimaryId:current.approvedPrimaryMediaId??'',approvalEvidenceSha256:approval,reason:approvalReason,confirm:true});if(r.state!=='PRIMARY_PUBLISHED')throw Error('HF102_PUBLICATION_UNCONFIRMED');await census(call);setStatus('Approved primary published; previous associations and bytes preserved.');},true);}
  return <main className={"masters-shell "+styles.printRoot}>
- <header className="masters-head"><div><Link href="/employee/account">Employee account</Link><h1>Stores identity and photographs</h1><p>Registered QR lookup, label issuance and version-specific evidence. No stock posting from this workspace.</p></div></header>
+ <header className="masters-head"><div><Link href="/employee/account">Employee account</Link><h1>Stores identity and photographs</h1>{ctx?.grnWorkflowAvailable&&<Link href="/stores/grn">Open GRN and QC workflow</Link>}<p>Registered QR lookup, label issuance and version-specific evidence. No stock posting from this workspace.</p></div></header>
  {!ctx&&<a href="/api/hft/live-masters/auth/start?return=employee">Sign in with registered email</a>}
  {ctx&&<section className="panel"><label>Assigned warehouse <select value={warehouse} disabled={busy} onChange={e=>{if(lines.length&&!window.confirm('Discard all unposted lines and change warehouse?'))return;setWarehouse(e.target.value);reset();}}>{ctx.scopes.map(s=><option key={s.warehouseId}>{s.warehouseId}</option>)}</select></label></section>}
  <p role="status" aria-live="polite">{status}</p>{held&&<p role="alert">A write was unconfirmed. Reconcile the original operation before further writes.</p>}
