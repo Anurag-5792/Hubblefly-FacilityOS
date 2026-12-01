@@ -1,3 +1,4 @@
+import {validateReceiptSource,assertReceiptSourceBatch} from '../../../../lib/hft/stores/receipt-source-contract.ts';
 import {receivingActions,receivingWrites,validateReceiving,assertReceivingReadback} from '../../../../lib/hft/stores/receiving-contract.ts';
 import {grnWorkflowProfileAdmitted} from '../../../../lib/hft/stores/grn-workflow-profile.ts';
 import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
@@ -14,11 +15,16 @@ export async function POST(req:Request){
  let cmd:{warehouseId:string;payload:Record<string,unknown>};
  try{const rd=req.body?.getReader();if(!rd)return fail(400,'HF105_BODY_REQUIRED');const chunks:Uint8Array[]=[];let n=0;
   try{for(;;){const x=await rd.read();if(x.done)break;n+=x.value.length;if(n>32768){await rd.cancel();return fail(413,'HF105_BODY_TOO_LARGE');}chunks.push(x.value);}}finally{rd.releaseLock();}
-  const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));cmd=receivingActions.some(a=>a===body?.action)?validateReceiving(body):validateGrnWorkflow(body);
+  const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));cmd=['ISSUE_RECEIPT_SOURCE','READ_RECEIPT_SOURCE'].includes(String(body?.action))?validateReceiptSource(body):receivingActions.some(a=>a===body?.action)?validateReceiving(body):validateGrnWorkflow(body);
  }catch{return fail(422,'HF105_INPUT_DENIED');}
  const {warehouseId,payload}=cmd,write=['CREATE_GRN','RECORD_QC'].includes(String(payload.action)),extended=receivingWrites.some(a=>a===payload.action);
  try{
   const out=await grnWorkflowRequest(process.env,actor,warehouseId,payload);
+  if(payload.action==='ISSUE_RECEIPT_SOURCE'||payload.action==='READ_RECEIPT_SOURCE'){
+   const scope={legalEntityId:actor.legalEntityId,siteId:actor.siteId,warehouseId};
+   try{const verified=assertReceiptSourceBatch(out,scope,String(payload.requestId));if(payload.action==='ISSUE_RECEIPT_SOURCE'){const fresh=await grnWorkflowRequest(process.env,actor,warehouseId,{action:'READ_RECEIPT_SOURCE',requestId:payload.requestId});assertReceiptSourceBatch(fresh,scope,String(payload.requestId));if(JSON.stringify(verified)!==JSON.stringify(fresh))throw Error('HF107_SOURCE_DRIFT');}return Response.json(verified,{headers});}
+   catch{return fail(409,'HF107_COMMIT_UNCONFIRMED_RECONCILE_ORIGINAL_REQUEST');}
+  }
   if(extended){try{const again=await grnWorkflowRequest(process.env,actor,warehouseId,{action:'READ_RECEIVING_REQUEST',requestId:payload.requestId});
     const current=out.invoiceId?await grnWorkflowRequest(process.env,actor,warehouseId,{action:'READ_INVOICE_ADMISSION',invoiceId:out.invoiceId}):await grnWorkflowRequest(process.env,actor,warehouseId,{action:'READ_FRAGMENTS',grnId:out.grnId});
     return Response.json({...out,current:assertReceivingReadback(payload,out,again,current)},{headers});

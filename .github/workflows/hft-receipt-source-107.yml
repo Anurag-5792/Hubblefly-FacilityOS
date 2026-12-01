@@ -16,5 +16,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - name: Exact receipt source and P0 request regression
+        run: node --experimental-strip-types --test tests/unit/hft-receipt-source-contract.test.ts tests/unit/hft-receiving-contract.test.ts
       - name: Actual PostgreSQL canonical receipt source and exact P2 bridge
         run: python3 tests/postgres/hf107_receipt_source_fixture.py
+      - run: npm run lint && npm run typecheck && npm run build
+      - name: Actual HTTP signed-out and stock denial
+        run: node tests/browser/hf107-receipt-source-http.mjs

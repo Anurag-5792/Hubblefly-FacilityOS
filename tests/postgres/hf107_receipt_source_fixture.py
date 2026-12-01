@@ -306,6 +306,10 @@ GRANT EXECUTE ON FUNCTION hft_grn_workflow.receiving_v3(text,text,text,text,bigi
         assert q("SELECT authorization_revision FROM hft.material_return WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';").stdout.strip()=="1"
         q("UPDATE hft.material_return SET condition='GOOD' WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';")
         assert q("SELECT authorization_revision FROM hft.material_return WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';").stdout.strip()=="2"
+        expected=json.loads((ROOT/"lib/hft/stores/grn-workflow-pins.ts").read_text().split(">>=",1)[1].strip().rstrip(";"))
+        observed=json.loads(q("SELECT jsonb_object_agg(n.nspname||'.'||p.proname,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_grn_workflow' OR (n.nspname='hft' AND p.proname IN('hf107_issue_receipt_source_v1','p2_bump_source_revision_v1','p2_bump_unposted_receipt_revision_v1','p0_resolve_count_leaf_v1','ops_a2_resolve_signed_grn_line_v3'));").stdout)
+        assert observed=={k:v["sha256"] for k,v in expected.items()},(observed,expected)
+        print("HF107_NATIVE_PINS=PASS")
         print("HF107_RECEIPT_SOURCE_PG18=PASS; actual canonical two partial receipt rows, original P2 revision and typed source resolver, independent role/leaf/duplicate/replay/atomic rollback denial; no approvals or stock/counter mutations; full writer not installed or executed")
     finally:f.run("rm","-f",f.C,check=False)
 if __name__=="__main__":main()
