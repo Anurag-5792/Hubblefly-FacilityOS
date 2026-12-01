@@ -197,6 +197,12 @@ BEGIN
   RETURN jsonb_build_object('state','REQUEST_RECORDED','requestId',req.request_id,'grnId',req.grn_id,'observationId',req.observation_id,'action',req.action,'stockChanged',false,'postingAuthorized',false,'durable',true);
  ELSE RAISE EXCEPTION 'HF105_ACTION_DENIED';
  END IF;
+ -- Run the unchanged canonical deferred GRN consistency checks inside the
+ -- restricted definer, not after returning to the EXECUTE-only gateway.
+ -- Never bypass, disable or defer a consistency failure.
+ IF action='CREATE_GRN' THEN
+  SET CONSTRAINTS hft.grn_line_requires_posted_receipts_v2,hft.grn_header_requires_posted_receipts_v2 IMMEDIATE;
+ END IF;
  INSERT INTO hft_grn_workflow.request_event(request_id,legal_entity_id,site_id,warehouse_id,actor_subject,actor_employee_id,actor_person_id,action,payload_sha256,grn_id,observation_id)
   VALUES(request_uuid,e,s,w,subject,employee,person,action,digest,grn_uuid,obs.observation_id);
  RETURN jsonb_build_object('state','REQUEST_RECORDED','requestId',request_uuid,'grnId',grn_uuid,'observationId',obs.observation_id,'action',action,'stockChanged',false,'postingAuthorized',false,'durable',true);

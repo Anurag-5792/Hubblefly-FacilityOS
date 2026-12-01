@@ -91,10 +91,10 @@ CREATE ROLE hf105_gateway LOGIN NOINHERIT;
 """)
         q("GRANT CREATE ON DATABASE "+f.DB+" TO hft_r1_grn_workflow_owner;")
         q("""GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login TO hft_r1_grn_workflow_owner;
-GRANT SELECT ON hft.item,hft.item_version_catalog,hft.warehouse,hft.supplier,hft.supplier_invoice,hft.supplier_invoice_line,hft.grn,hft.grn_line,hft_app_roles.scope_lock TO hft_r1_grn_workflow_owner;
+GRANT SELECT ON hft.item,hft.item_version_catalog,hft.warehouse,hft.supplier,hft.supplier_invoice,hft.supplier_invoice_line,hft.grn,hft.grn_line,hft.grn_partial_receipt,hft.stock_command,hft_app_roles.scope_lock TO hft_r1_grn_workflow_owner;
 GRANT INSERT ON hft.grn,hft.grn_line TO hft_r1_grn_workflow_owner;
 GRANT REFERENCES ON hft.grn,hft.grn_line,hft.item_version_catalog,hft_app_roles.scope_lock TO hft_r1_grn_workflow_owner;
-GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_grn_workflow_owner;""")
+GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint),hft.assert_grn_receipt_cumulative_v2(uuid) TO hft_r1_grn_workflow_owner;""")
         src=(ROOT/"review-candidates/hf105-grn-qc/10-grn-qc.NONEXECUTABLE.sql").read_text()
         stop="DO $STOP_HF105$ BEGIN RAISE EXCEPTION 'HF105_GRN_QC_INSTALLATION_NOT_ADMITTED'; END $STOP_HF105$;"
         p=q(src,check=False);assert p.returncode and "HF105_GRN_QC_INSTALLATION_NOT_ADMITTED" in p.stderr
