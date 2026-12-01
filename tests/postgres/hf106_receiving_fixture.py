@@ -201,6 +201,8 @@ GRANT REFERENCES ON hft.supplier_invoice,hft.supplier_invoice_line TO hft_r1_grn
         denied=q("SET ROLE hft_r1_grn_workflow_owner; UPDATE hft.supplier_invoice_line SET received_micro=1;",check=False);assert denied.returncode and "permission denied" in denied.stderr
         denied=q("UPDATE hft_grn_workflow.inspection_revision SET result='PASS';",check=False);assert denied.returncode and "HF105_IMMUTABLE_EVIDENCE" in denied.stderr
         pins=json.loads(q("SELECT jsonb_object_agg(p.proname,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_grn_workflow';").stdout)
+        expected=json.loads((ROOT/"lib/hft/stores/grn-workflow-pins.ts").read_text().split(">>=",1)[1].strip().rstrip(";"))
+        assert pins=={k.rsplit(".",1)[-1]:v["sha256"] for k,v in expected.items()},(pins,expected)
         print("HF106_NATIVE_PINS="+json.dumps(pins,sort_keys=True))
         print("HF106_RECEIVING_PG18=PASS; actual HOLD/VERIFIED invoice, version/UOM binding, two-delivery ceiling, partial and serial QC, failed-fragment reinspection authority and independent check/release evidence, no canonical receipts or stock mutation")
     finally:f.run("rm","-f",f.C,check=False)

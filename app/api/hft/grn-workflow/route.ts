@@ -1,3 +1,4 @@
+import {receivingActions,receivingWrites,validateReceiving,assertReceivingReadback} from '../../../../lib/hft/stores/receiving-contract.ts';
 import {grnWorkflowProfileAdmitted} from '../../../../lib/hft/stores/grn-workflow-profile.ts';
 import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {grnWorkflowRequest} from '../../../../lib/hft/stores/grn-workflow-gateway.ts';
@@ -10,14 +11,18 @@ export async function POST(req:Request){
  if(!grnWorkflowProfileAdmitted(process.env))return fail(503,'HF105_PROFILE_NOT_ADMITTED');
  let actor:ReturnType<typeof readEmployeeSession>;try{actor=readEmployeeSession(req,process.env);}catch{return fail(401,'HF105_SESSION_REQUIRED');}
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'HF105_JSON_REQUIRED');
- let cmd:ReturnType<typeof validateGrnWorkflow>;
+ let cmd:{warehouseId:string;payload:Record<string,unknown>};
  try{const rd=req.body?.getReader();if(!rd)return fail(400,'HF105_BODY_REQUIRED');const chunks:Uint8Array[]=[];let n=0;
   try{for(;;){const x=await rd.read();if(x.done)break;n+=x.value.length;if(n>32768){await rd.cancel();return fail(413,'HF105_BODY_TOO_LARGE');}chunks.push(x.value);}}finally{rd.releaseLock();}
-  cmd=validateGrnWorkflow(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));cmd=receivingActions.some(a=>a===body?.action)?validateReceiving(body):validateGrnWorkflow(body);
  }catch{return fail(422,'HF105_INPUT_DENIED');}
- const {warehouseId,payload}=cmd,write=['CREATE_GRN','RECORD_QC'].includes(payload.action);
+ const {warehouseId,payload}=cmd,write=['CREATE_GRN','RECORD_QC'].includes(String(payload.action)),extended=receivingWrites.some(a=>a===payload.action);
  try{
   const out=await grnWorkflowRequest(process.env,actor,warehouseId,payload);
+  if(extended){try{const again=await grnWorkflowRequest(process.env,actor,warehouseId,{action:'READ_RECEIVING_REQUEST',requestId:payload.requestId});
+    const current=out.invoiceId?await grnWorkflowRequest(process.env,actor,warehouseId,{action:'READ_INVOICE_ADMISSION',invoiceId:out.invoiceId}):await grnWorkflowRequest(process.env,actor,warehouseId,{action:'READ_FRAGMENTS',grnId:out.grnId});
+    return Response.json({...out,current:assertReceivingReadback(payload,out,again,current)},{headers});
+   }catch{return fail(409,'HF106_COMMIT_UNCONFIRMED_RECONCILE_ORIGINAL_REQUEST');}}
   if(write){try{const again=await grnWorkflowRequest(process.env,actor,warehouseId,{action:'READ_REQUEST',requestId:payload.requestId});const doc=await grnWorkflowRequest(process.env,actor,warehouseId,{action:'READ_GRN',grnId:out.grnId});
     return Response.json({...out,document:assertCommittedGrnReadback(payload,out,again,doc)},{headers});
    }catch{return fail(409,'HF105_COMMIT_UNCONFIRMED_RECONCILE_ORIGINAL_REQUEST');}}
@@ -27,6 +32,7 @@ export async function POST(req:Request){
   if(e.code==='42501')return fail(e.message?.includes('SESSION_DENIED')?401:403,'HF105_ACCESS_DENIED');
   if(e.code==='23505'||e.code==='40001'||e.message?.includes('CONFLICT'))return fail(409,'HF105_CONFLICT_RECONCILE_ORIGINAL_REQUEST');
   if(e.message&&['HF105_VERIFIED_INVOICE_REQUIRED','HF105_ACTIVE_VERSION_REQUIRED','HF105_GRN_UNAVAILABLE','HF105_REQUEST_UNAVAILABLE','HF105_DRAFT_REQUIRED','HF105_ACTIVE_DRAFT_LINE_REQUIRED','HF105_INVOICE_CEILING_DENIED','HF105_QC_QUANTITY_MISMATCH','HF105_QUANTITY_DENIED','HF105_INVOICE_LINE_DENIED','HF105_INVOICE_TOO_MANY_LINES'].includes(e.message))return fail(422,e.message);
+  if(e.message&&['HF106_P3_ACTIVE_SUPPLIER_REQUIRED','HF106_INVOICE_UNAVAILABLE','HF106_INVOICE_OR_SUPPLIER_DRIFT','HF106_INVOICE_VERSION_OR_UOM_DRIFT','HF106_VERIFIED_INVOICE_SCOPE_REQUIRED','HF106_FRAGMENT_UNAVAILABLE','HF106_DRAFT_REQUIRED','HF106_ACTIVE_VERSION_REQUIRED','HF106_VERIFIED_INVOICE_REQUIRED','HF106_LEGACY_QC_EXISTS','HF106_FRAGMENT_INSPECTION_EXISTS','HF106_FRAGMENT_CEILING_DENIED','HF106_TRACE_OR_QUANTITY_DENIED','HF106_DUPLICATE_OBSERVED_SERIAL','HF106_REINSPECTION_DENIED','HF106_REINSPECTION_AUTHORITY_REQUIRED','HF106_PASS_REQUIRED','HF106_INDEPENDENT_CHECK_REQUIRED','HF106_FRAGMENT_RELEASED','HF106_CONFIRM_REQUIRED'].includes(e.message))return fail(422,e.message);
   return fail(503,'HF105_SOURCE_UNAVAILABLE');
  }
 }
