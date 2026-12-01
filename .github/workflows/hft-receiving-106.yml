@@ -1,0 +1,22 @@
+name: HF106 receiving fragments qualification
+on:
+  push:
+    branches:
+      - engineering/hft-r1-receiving-fragments-106
+permissions:
+  contents: read
+jobs:
+  receiving:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - name: Actual disposable PostgreSQL receiving workflow
+        run: python3 tests/postgres/hf106_receiving_fixture.py
+      - run: npm run lint && npm run typecheck && npm run build
