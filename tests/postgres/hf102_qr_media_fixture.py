@@ -6,7 +6,7 @@ spec=importlib.util.spec_from_file_location("fixture",ROOT/"tests/postgres/hf101
 f=importlib.util.module_from_spec(spec);spec.loader.exec_module(f)
 f.DB="hft_r1_disposable_hf102"
 f.C="hf102-"+uuid.uuid4().hex[:12]
-q=f.q
+def q(s,db=None,user='postgres',check=True):return f.q(s,db=f.DB if db is None else db,user=user,check=check)
 def need(p):assert p.returncode==0,p.stderr
 def quoted(value):return "'"+value.replace("'","''")+"'"
 def data(p,actor="OWNER",warehouse="HF102-WH",login=1):
