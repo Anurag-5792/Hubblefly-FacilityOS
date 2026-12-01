@@ -169,8 +169,8 @@ GRANT REFERENCES ON hft.supplier_invoice,hft.supplier_invoice_line TO hft_r1_grn
         call(fragment("S1","0.5",line=2,serial="SER1"),actor="QC",denied="HF106_TRACE_OR_QUANTITY_DENIED")
         serial=call(fragment("S1","1",line=2,serial="SER1"),actor="QC")
         call(fragment("S2","1",line=2,serial="SER1"),actor="QC",denied="HF106_DUPLICATE_OBSERVED_SERIAL")
-        def step(action,result,**kw):
-            return cmd(action,fragmentId=result["fragmentId"],expectedInspectionId=result["inspectionId"],**kw)
+        def step(action,prior,**kw):
+            return cmd(action,fragmentId=prior["fragmentId"],expectedInspectionId=prior["inspectionId"],**kw)
         recheck=step("REINSPECT_FRAGMENT",failed,result="PASS",evidenceReference="QC-REINSPECT-F2")
         call(recheck,actor="QC",denied="HF106_REINSPECTION_AUTHORITY_REQUIRED")
         call(step("AUTHORIZE_REINSPECTION",first,confirm=True),actor="OWNER",denied="HF106_REINSPECTION_DENIED")
