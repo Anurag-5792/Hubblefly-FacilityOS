@@ -2,7 +2,7 @@
 function signatureModule(c){
 "use strict";
 const {need,hex,unhex,utf8,b64,sha}=c;
-const OWNER="7C2FED6F5C4288AB5BA2662BC26C479D6885C73C",KEY_PIN="c63b4eb76777addb7404bc0a98e6620dacc4629f3b2eb3561dd58311842be",KEY_POLICY_LIMIT="2026-12-26T18:29:59Z";
+const OWNER="7C2FED6F5C4288AB5BA2662BC26C479D6885C73C",KEY_PIN="c63b4eb76777addb7404bc4cb0a98e6620dacc4629f3b2eb3561dd58311842be",KEY_POLICY_LIMIT="2026-12-26T18:29:59Z";
 const MASK=(1n<<64n)-1n;
 function be(a){return a.reduce((n,b)=>(n<<8n)|BigInt(b),0n)}
 function le(a){return be([...a].reverse())}
@@ -33,7 +33,7 @@ function verifyExact(raw,sig,keyring,expectedFingerprint,expectedKeyPin,issued,e
  const fp=hs.filter(x=>x.type===33),ct=hs.filter(x=>x.type===2);need(fp.length===1&&fp[0].b.length===21&&fp[0].b[0]===4&&hex(fp[0].b.slice(1)).toUpperCase()===expectedFingerprint,"PGP_ISSUER_FINGERPRINT_DENIED");need(ct.length===1&&ct[0].b.length===4,"PGP_SIGNATURE_TIME_MISSING");for(const x of us.filter(x=>x.type===16))need(x.b.length===8&&hex(x.b).toUpperCase()===expectedFingerprint.slice(-16),"PGP_ISSUER_ID_DENIED");const signed=Number(be(ct[0].b))*1000;need(signed>=Date.parse(issued)-30000&&signed<Date.parse(expires)&&signed<=now+30000,"PGP_SIGNATURE_TIME_DENIED");
  const dig=sha512([...utf8(raw),...a.slice(0,h),4,255,...oct(h,4)]);need(a[u]===dig[0]&&a[u+1]===dig[1],"PGP_HASH_PREFIX_DENIED");const r=mpi(a,u+2),s=mpi(a,r.next);need(s.next===a.length&&r.v.length<=32&&s.v.length<=32,"PGP_SIGNATURE_MPI_DENIED");const pad=v=>[...Array(32-v.length).fill(0),...v];need(edVerify(pub,dig,[...pad(r.v),...pad(s.v)]),"PGP_SIGNATURE_INVALID");return {fingerprint:expectedFingerprint,signature_sha256:sha(sig),keyring_sha256:sha(keyring),signed_at:new Date(signed).toISOString().replace(".000Z","Z")}}
 function verifyOwner(raw,sig,keyring,o,now){need(o.owner_fingerprint===OWNER&&o.owner_keyring_sha256===KEY_PIN&&Date.parse(o.expires_at)<=Date.parse(KEY_POLICY_LIMIT),"OWNER_KEY_POLICY_DENIED");return verifyExact(raw,sig,keyring,OWNER,KEY_PIN,o.issued_at,o.expires_at,now)}
-function selftest(){need(hex(sha512(""))==="cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e","SHA512_EMPTY");need(hex(sha512("abc"))==="ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f","SHA512_ABC");const pub=unhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"),sig=unhex("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");need(edVerify(pub,[],sig)&&!edVerify(pub,[1],sig),"ED25519_RFC8032_TEST")}
+function selftest(){need(/^[0-9a-f]{64}$/.test(KEY_PIN),"OWNER_KEY_PIN_FORMAT_DENIED");need(hex(sha512(""))==="cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e","SHA512_EMPTY");need(hex(sha512("abc"))==="ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f","SHA512_ABC");const pub=unhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"),sig=unhex("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");need(edVerify(pub,[],sig)&&!edVerify(pub,[1],sig),"ED25519_RFC8032_TEST")}
 return Object.freeze({OWNER,KEY_PIN,KEY_POLICY_LIMIT,verifyOwner,verifyExact,selftest});
 }
 return signatureModule(core);

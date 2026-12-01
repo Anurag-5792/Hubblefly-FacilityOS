@@ -73,3 +73,23 @@ assert.throws(()=>project(snapshots,restoredBranch,[{...endpoints[0],disabled:tr
 assert.throws(()=>project(snapshots,restoredBranch,[{...endpoints[0],host:null}]),/RECOVERY_PROJECTION_FIELD_DENIED/);
 assert.throws(()=>project(snapshots,restoredBranch,endpoints,[databases[0],{...databases[1],id:1.25}]),/RECOVERY_PROJECTION_FIELD_DENIED/);
 console.log("HF100_DIRECT_RECOVERY_01_PROJECTION_PASS");
+
+/* HF100-DIRECT-KEYPIN-02: fail CI on malformed or divergent owner trust pin.
+ * This is the public-key SHA256 from accepted independent key-policy evidence;
+ * no private authorization, receipt key, signature, or business data in CI.
+ */
+const enrolledKeyringSha256='c63b4eb76777addb7404bc4cb0a98e6620dacc4629f3b2eb3561dd58311842be';
+const coreSource=readFileSync('tools/hf100-native-transport/direct-connector-core.js','utf8');
+const core=new Function('tools',coreSource)(denied);
+const standaloneSource=readFileSync('tools/hf100-native-transport/direct-connector-signature.js','utf8');
+const standalone=new Function('core',standaloneSource)(core);
+const integrated=new Function('tools',source.slice(0,source.indexOf('\nfunction sqlModule('))+'\nreturn signatureModule(core(tools));')(denied);
+for(const verifier of [standalone,integrated]){
+ assert.match(verifier.KEY_PIN,/^[0-9a-f]{64}$/);
+ assert.equal(verifier.KEY_PIN,enrolledKeyringSha256);
+ assert.equal(verifier.OWNER,'7C2FED6F5C4288AB5BA2662BC26C479D6885C73C');
+ verifier.selftest();
+}
+const oldMalformed=standaloneSource.replace(enrolledKeyringSha256,'c63b4eb76777addb7404bc0a98e6620dacc4629f3b2eb3561dd58311842be');
+assert.throws(()=>new Function('core',oldMalformed)(core).selftest(),/OWNER_KEY_PIN_FORMAT_DENIED/);
+console.log('HF100_DIRECT_KEYPIN_02_EXACT_ENROLLED_PIN_PASS');
