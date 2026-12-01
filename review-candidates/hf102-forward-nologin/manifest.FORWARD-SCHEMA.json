@@ -4,7 +4,7 @@
   "action": "ADDITIVE_ITEM_VERSION_PHOTO_EFFECTIVE_PRIMARY_QR_MEDIA_ONLY",
   "application_commit": "684fcd1d633a5c6439b7220b2369975c9a0b5b95",
   "source_chain_sha256": "ef34dedf06416246f342e6c8587faf9a4623f760fffeec84a5a2fea703a56b64",
-  "sql_sha256": "ce5524cadd1eb0d6640227f900d5df49d37b63e8f559a30b8a1ed5b0fb0096b0",
+  "sql_sha256": "a33c458c15a9a84c0faf92d3ba21b1db68348baf25e6ba07001cfde32d2a6218",
   "statement_count": 78,
   "source_manifest": "source-chain.json",
   "target": {
@@ -19,7 +19,7 @@
   "authority": {
     "handoff_comment": 7304817563,
     "owner_order_sha256": null,
-    "recovery_sha256": null,
+    "recovery_sha256": "7d22a3ce6e82f04797b3dbb5e5967679240ecd86cf932fc7436fd7ec156e2b62",
     "execution_until": null,
     "required": "Specific current owner authority bound to this exact source/SQL digest and valid fresh isolated snapshot recovery; verify outside SQL before any target mutation. No HF100 authority reuse."
   },
@@ -47,5 +47,19 @@
     "production promotion",
     "new privilege on existing runtimes"
   ],
-  "execution": "Use exact accepted native-statements.mjs; inject six validated SET LOCAL markers after SET TRANSACTION, before guarded SQL. Provider target and independent sibling inventory digest before/after; no blind retry. Recovery not yet verified; DO NOT EXECUTE."
+  "execution": "Use exact accepted native-statements.mjs; inject six validated SET LOCAL markers after SET TRANSACTION, before guarded SQL. Before mutation, verify specific owner authority, matching source+SQL+recovery hashes, fresh valid snapshot/restore, exact provider target and independent sibling digest. Roll back on guard failure; no blind retry. No execution authority yet. Recovery valid only through its expiry; refresh if expired.",
+  "recovery": {
+    "file": "recovery.RECEIPT.json",
+    "verified": true,
+    "expires_at": "2026-12-01T13:47:27Z"
+  },
+  "validation": {
+    "compiler_pass": true,
+    "read_only_guard_pass": 6,
+    "catalog_entries": 484,
+    "read_only_catalog_guard_pass": true,
+    "fix": "Replace empty ACL array input to aclexplode with NULL for columns lacking ACL; read-only checks pass on retained and isolated restore.",
+    "retained_ddl_executed": false,
+    "wrapper_native_ddl_not_executed": true
+  }
 }
