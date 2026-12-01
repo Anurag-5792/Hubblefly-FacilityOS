@@ -10,7 +10,7 @@ type Actor=EmployeeIdentity&{exp:number};
 type Pool=RoleSqlPool&{end():Promise<void>};
 const gateway='hft_r1_qr_media_np_login',owner='hft_r1_qr_media_owner';
 const writes=['ISSUE_LABEL','REPRINT','REVOKE','CAPTURE','PUBLISH_PRIMARY'];
-const allowedReads=['hft.item','hft.item_version_catalog','hft.item_version_photo_coverage_v1','hft.item_version_current_primary','hft.item_photo_asset','hft.warehouse','hft.location','hft.supplier','hft.employee','hft.supplier_invoice','hft.grn','hft.grn_partial_receipt','hft.material_issue','hft.material_return','hft.opening_count_session','hft.serial_registry','hft.stock_account','hft_app_roles.scope_lock'];
+const allowedReads=['hft.item','hft.item_version_catalog','hft.item_version_photo_coverage_v1','hft.item_version_current_primary','hft.item_photo_asset','hft.warehouse','hft.location','hft.supplier','hft.employee','hft.supplier_invoice','hft.grn','hft.grn_partial_receipt','hft.material_issue','hft.material_return','hft.opening_count_session','hft.serial_registry','hft.stock_account','hft_app_roles.scope_lock','hft.planning_drone_model','hft.planning_bom_subject','hft.planning_action_event','hft.p0_location_kind'];
 const allowedInserts=['hft.item_photo_asset','hft.item_version_photo_link','hft.item_version_photo_link_revocation'];
 export async function admitQrMediaConnection(c:RoleSqlClient,e:Env){
  assertVerifiedLiveTls(c,e.HFT_ROLE_PG_HOST!,5432);
