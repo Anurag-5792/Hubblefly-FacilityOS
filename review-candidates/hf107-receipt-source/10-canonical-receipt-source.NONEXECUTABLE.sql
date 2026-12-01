@@ -43,6 +43,93 @@ RESET ROLE;
 -- privilege receiving owner just to satisfy FOR SHARE in those triggers.
 -- This fixed helper is never executable by the app login or PUBLIC.
 SET LOCAL ROLE hft_engineering;
+-- HF107 demonstrated P2 source-revision trigger compatibility correction.
+-- Preserve the original comparisons and exact revision semantics. Separate
+-- table branches before accessing NEW/OLD fields; PL/pgSQL evaluates the
+-- previous combined predicates against records of different table shapes.
+DO $hf107_p2_pins$ BEGIN
+ IF (SELECT prosrc FROM pg_proc WHERE oid='hft.p2_bump_source_revision_v1()'::regprocedure) IS DISTINCT FROM $original_header$
+BEGIN
+ IF TG_TABLE_NAME='grn' AND
+   (NEW.supplier_id,NEW.invoice_id,NEW.invoice_key,NEW.invoice_date,
+    NEW.warehouse_id,NEW.authorized_by,NEW.physical_receipt_id)
+   IS DISTINCT FROM
+   (OLD.supplier_id,OLD.invoice_id,OLD.invoice_key,OLD.invoice_date,
+    OLD.warehouse_id,OLD.authorized_by,OLD.physical_receipt_id)
+ THEN NEW.authorization_revision:=OLD.authorization_revision+1;
+ ELSIF TG_TABLE_NAME='material_issue' AND
+   (NEW.employee_id,NEW.warehouse_id,NEW.purpose,NEW.approved_by)
+   IS DISTINCT FROM
+   (OLD.employee_id,OLD.warehouse_id,OLD.purpose,OLD.approved_by)
+ THEN NEW.authorization_revision:=OLD.authorization_revision+1;
+ ELSIF TG_TABLE_NAME='material_return' AND
+   (NEW.issue_id,NEW.condition,NEW.accepted_by,NEW.evidence_reference)
+   IS DISTINCT FROM
+   (OLD.issue_id,OLD.condition,OLD.accepted_by,OLD.evidence_reference)
+ THEN NEW.authorization_revision:=OLD.authorization_revision+1;
+ END IF;
+ RETURN NEW;
+END $original_header$
+ OR (SELECT prosrc FROM pg_proc WHERE oid='hft.p2_bump_unposted_receipt_revision_v1()'::regprocedure) IS DISTINCT FROM $original_receipt$
+DECLARE source_grn uuid;
+BEGIN
+ IF TG_OP='UPDATE' AND
+   (NEW.receipt_key,NEW.line_no,NEW.accepted_micro,NEW.qc_state,
+    NEW.evidence_reference,NEW.location_id,NEW.batch_no,NEW.serial_no)
+   IS NOT DISTINCT FROM
+   (OLD.receipt_key,OLD.line_no,OLD.accepted_micro,OLD.qc_state,
+    OLD.evidence_reference,OLD.location_id,OLD.batch_no,OLD.serial_no)
+ THEN RETURN NULL; END IF;
+ source_grn:=CASE WHEN TG_OP='DELETE' THEN OLD.grn_id ELSE NEW.grn_id END;
+ UPDATE hft.grn SET authorization_revision=authorization_revision+1
+ WHERE id=source_grn;
+ RETURN NULL;
+END $original_receipt$
+ THEN RAISE EXCEPTION 'HF107_P2_REVISION_SOURCE_DRIFT'; END IF;
+END $hf107_p2_pins$;
+CREATE OR REPLACE FUNCTION hft.p2_bump_source_revision_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF TG_TABLE_NAME='grn' THEN
+  IF (NEW.supplier_id,NEW.invoice_id,NEW.invoice_key,NEW.invoice_date,
+      NEW.warehouse_id,NEW.authorized_by,NEW.physical_receipt_id)
+     IS DISTINCT FROM
+     (OLD.supplier_id,OLD.invoice_id,OLD.invoice_key,OLD.invoice_date,
+      OLD.warehouse_id,OLD.authorized_by,OLD.physical_receipt_id)
+  THEN NEW.authorization_revision:=OLD.authorization_revision+1; END IF;
+ ELSIF TG_TABLE_NAME='material_issue' THEN
+  IF (NEW.employee_id,NEW.warehouse_id,NEW.purpose,NEW.approved_by)
+     IS DISTINCT FROM
+     (OLD.employee_id,OLD.warehouse_id,OLD.purpose,OLD.approved_by)
+  THEN NEW.authorization_revision:=OLD.authorization_revision+1; END IF;
+ ELSIF TG_TABLE_NAME='material_return' THEN
+  IF (NEW.issue_id,NEW.condition,NEW.accepted_by,NEW.evidence_reference)
+     IS DISTINCT FROM
+     (OLD.issue_id,OLD.condition,OLD.accepted_by,OLD.evidence_reference)
+  THEN NEW.authorization_revision:=OLD.authorization_revision+1; END IF;
+ END IF;
+ RETURN NEW;
+END $$;
+-- Typed source changes must also invalidate an earlier revision. Keep all
+-- existing revision and posted-source immutability controls in force.
+CREATE OR REPLACE FUNCTION hft.p2_bump_unposted_receipt_revision_v1()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE source_grn uuid;
+BEGIN
+ IF TG_OP='UPDATE' AND
+   (NEW.receipt_key,NEW.line_no,NEW.accepted_micro,NEW.qc_state,
+    NEW.evidence_reference,NEW.location_id,NEW.batch_no,NEW.serial_no,
+    NEW.ops_a2_item_code,NEW.ops_a2_product_version_code)
+   IS NOT DISTINCT FROM
+   (OLD.receipt_key,OLD.line_no,OLD.accepted_micro,OLD.qc_state,
+    OLD.evidence_reference,OLD.location_id,OLD.batch_no,OLD.serial_no,
+    OLD.ops_a2_item_code,OLD.ops_a2_product_version_code)
+ THEN RETURN NULL; END IF;
+ source_grn:=CASE WHEN TG_OP='DELETE' THEN OLD.grn_id ELSE NEW.grn_id END;
+ UPDATE hft.grn SET authorization_revision=authorization_revision+1
+ WHERE id=source_grn;
+ RETURN NULL;
+END $$;
 CREATE FUNCTION hft.hf107_issue_receipt_source_v1(e text,employee text,subject text,person text,login_version bigint,employee_version bigint,s text,w text,p jsonb)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path=pg_catalog,pg_temp AS $fn$
 DECLARE ctx jsonb; g hft.grn%ROWTYPE; gl hft.grn_line%ROWTYPE; inv hft.supplier_invoice%ROWTYPE;

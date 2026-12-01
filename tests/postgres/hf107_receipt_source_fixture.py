@@ -271,7 +271,9 @@ GRANT EXECUTE ON FUNCTION hft_grn_workflow.receiving_v3(text,text,text,text,bigi
         source_call({**issue,"fragments":[target(first)]},denied="HF107_ALL_RELEASED_FRAGMENTS_REQUIRED")
         source_call({**issue,"fragments":[target(first),target(first)]},denied="HF107_FRAGMENT_SCOPE_OR_DUPLICATE")
         source_call({**issue,"fragments":[target(third)]},denied="HF107_INDEPENDENT_CHECK_REQUIRED")
+        before_revision=int(q("SELECT authorization_revision FROM hft.grn WHERE id="+quoted(one["grnId"])+";").stdout.strip())
         saved=source_call(issue);assert saved["state"]=="CANONICAL_RECEIPT_SOURCE_RECORDED" and saved["durable"] and not saved["stockChanged"] and not saved["postingAuthorized"]
+        assert int(saved["sourceRevision"])==before_revision+3
         assert len(saved["receipts"])==2 and {x["request"]["quantity"] for x in saved["receipts"]}=={"2.5","1.5"}
         assert source_call(issue)==saved
         assert source_call({"action":"READ_RECEIPT_SOURCE","requestId":issue["requestId"]})==saved
