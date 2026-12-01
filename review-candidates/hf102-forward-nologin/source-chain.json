@@ -1,0 +1,41 @@
+{
+  "schema": "HF102_FORWARD_SOURCE_CHAIN_V1",
+  "application_commit": "684fcd1d633a5c6439b7220b2369975c9a0b5b95",
+  "application_tree": "0b5748e8741265662b1ab761e413cde83c756ef8",
+  "ci": 46601061299,
+  "handoff_comment": 7304817563,
+  "handoff_body_sha256": "13fc28e4e341ce53c9010972448c02e2d9be7f1a865beb0f02af4da877fa3bba",
+  "files": [
+    {
+      "path": "db/security/HFT-R1-ITEM-VERSION-PHOTOS-REVIEW.sql",
+      "blob": "16c478027637e8f16b805fecc51cf5671b0ea2e1",
+      "sha256": "b2715bd373e7ad6154ee777a3c088dff0db160d3b8abdb83233a19a2225226eb"
+    },
+    {
+      "path": "review-candidates/hf102-qr-media/20-effective-primary.NONEXECUTABLE.sql",
+      "blob": "5cb2951d9a17b1cdec5c0d52acf9bac694f9f2dc",
+      "sha256": "b2f095662f3155931e2c6daab3448c9d7988b41df8c8552247654b0667e73aed"
+    },
+    {
+      "path": "review-candidates/hf102-qr-media/10-qr-media.NONEXECUTABLE.sql",
+      "blob": "f5aae1cd963f538ae01a7a32e0be63af543d24a7",
+      "sha256": "40c210c8a0469d73e40a465e52e5b5a1cde2aa840a8a7e66f889c2d70acde391"
+    },
+    {
+      "path": "tests/postgres/hf102_qr_media_fixture.py",
+      "blob": "93a6170021740690cf4708091919721608429ad7",
+      "sha256": "00ceae3a5b2ccce168ffa62b38f5e34dbf15e73d70adfea146dd7f5a0c6cb84e"
+    },
+    {
+      "path": "lib/hft/stores/qr-media-pins.ts",
+      "blob": "97861dc6e2e21a10e163065a6f64a085b353f454",
+      "sha256": "4268b2ce97b99be1138c67f605bb25332b12ffa3b4b9019fffebfae819b91a71"
+    }
+  ],
+  "compiler": {
+    "commit": "bc22c4d9c601d7095b638d1fee31e2125539025d",
+    "path": "tools/hf100-native-transport/native-statements.mjs",
+    "blob": "d29b1c1e90510a497bfe00683cede1e99c0fd472",
+    "sha256": "bba2d9a92121bb9496c1f8d8d82acf3d0a4529ed984da28b24ecb23d799224bd"
+  }
+}

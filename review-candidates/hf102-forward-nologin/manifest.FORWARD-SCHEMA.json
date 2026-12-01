@@ -1,0 +1,51 @@
+{
+  "schema": "HF102_FORWARD_SCHEMA_NOLOGIN_V1",
+  "state": "PREPARED_NOT_AUTHORIZED_NOT_EXECUTED",
+  "action": "ADDITIVE_ITEM_VERSION_PHOTO_EFFECTIVE_PRIMARY_QR_MEDIA_ONLY",
+  "application_commit": "684fcd1d633a5c6439b7220b2369975c9a0b5b95",
+  "source_chain_sha256": "ef34dedf06416246f342e6c8587faf9a4623f760fffeec84a5a2fea703a56b64",
+  "sql_sha256": "ce5524cadd1eb0d6640227f900d5df49d37b63e8f559a30b8a1ed5b0fb0096b0",
+  "statement_count": 78,
+  "source_manifest": "source-chain.json",
+  "target": {
+    "project": "wandering-cake-50222227",
+    "branch": "br-shiny-night-b3qgsj8t",
+    "database": "hft_r1_retained_masters_np077",
+    "oid": 16397,
+    "version": 180007,
+    "endpoint": "ep-hidden-fire-b324s21q",
+    "provider_database_id": 860001
+  },
+  "authority": {
+    "handoff_comment": 7304817563,
+    "owner_order_sha256": null,
+    "recovery_sha256": null,
+    "execution_until": null,
+    "required": "Specific current owner authority bound to this exact source/SQL digest and valid fresh isolated snapshot recovery; verify outside SQL before any target mutation. No HF100 authority reuse."
+  },
+  "runtime": {
+    "p3_owner": "NOLOGIN",
+    "p3_runtime": "NOLOGIN",
+    "qr_owner": "NOLOGIN NOINHERIT",
+    "qr_gateway": "NOLOGIN; dispatch-only grants"
+  },
+  "scope": {
+    "canonical_tables": 5,
+    "view": 1,
+    "qr_tables": 4,
+    "native_function_pins": 5,
+    "prior_employee_pins": 8,
+    "master_rows_preserved": 46,
+    "stock_posting": false
+  },
+  "prohibitions": [
+    "HF100/HF101 replay",
+    "broader P3 writer",
+    "QR/label issue",
+    "version or photo approvals",
+    "stock mutations",
+    "production promotion",
+    "new privilege on existing runtimes"
+  ],
+  "execution": "Use exact accepted native-statements.mjs; inject six validated SET LOCAL markers after SET TRANSACTION, before guarded SQL. Provider target and independent sibling inventory digest before/after; no blind retry. Recovery not yet verified; DO NOT EXECUTE."
+}
