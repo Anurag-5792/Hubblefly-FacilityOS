@@ -8,7 +8,7 @@ permissions:
 jobs:
   scan-first:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -20,6 +20,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Focused scan order and protected readback tests
         run: node --experimental-strip-types --test tests/unit/hft-stores-scan-first.test.ts
+      - name: Actual disposable PostgreSQL QR and photo persistence
+        run: python3 tests/postgres/hf102_qr_media_fixture.py
       - name: Application lint and typecheck
         run: npm run lint && npm run typecheck
       - name: Build exact application candidate
