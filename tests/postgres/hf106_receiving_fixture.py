@@ -105,8 +105,8 @@ GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text
         # Only INSERT invoice fields and status-column UPDATE; no supplier,
         # received counter, partial receipt or stock writes.
         q("""GRANT SELECT ON hft.invoice_line_receipt_reconstruction_v2 TO hft_r1_grn_workflow_owner;
-GRANT INSERT ON hft.supplier_invoice,hft.supplier_invoice_line TO hft_r1_grn_workflow_owner;
-GRANT UPDATE(status) ON hft.supplier_invoice TO hft_r1_grn_workflow_owner;
+GRANT INSERT(id,legal_entity_id,supplier_id,invoice_key,invoice_date,status) ON hft.supplier_invoice TO hft_r1_grn_workflow_owner;
+GRANT INSERT(id,invoice_id,legal_entity_id,line_no,item_code,authorized_micro) ON hft.supplier_invoice_line TO hft_r1_grn_workflow_owner;
 GRANT REFERENCES ON hft.supplier_invoice,hft.supplier_invoice_line TO hft_r1_grn_workflow_owner;""")
         ext=(ROOT/"review-candidates/hf106-receiving/10-receiving.NONEXECUTABLE.sql").read_text()
         stop="DO $STOP_HF106$ BEGIN RAISE EXCEPTION 'HF106_RECEIVING_INSTALLATION_NOT_ADMITTED'; END $STOP_HF106$;"
@@ -126,6 +126,7 @@ GRANT REFERENCES ON hft.supplier_invoice,hft.supplier_invoice_line TO hft_r1_grn
         assert q("SELECT count(*) FROM hft.supplier_invoice WHERE invoice_key LIKE 'BAD%';").stdout.strip()=="0"
         submitted=call(invoice,actor="BUYER");assert submitted["invoiceStatus"]=="HOLD" and submitted["durable"] is True
         assert call(invoice,actor="BUYER")==submitted
+        assert q("SELECT count(*) FROM hft.supplier_invoice WHERE invoice_key='VERIFIED2';").stdout.strip()=="0"
         call({**invoice,"reason":"Altered evidence"},actor="BUYER",denied="HF106_REQUEST_CONFLICT")
         call({"action":"LOOKUP_INVOICE","supplierId":"SUP1","invoiceNumber":"VERIFIED2"},actor="BUYER",denied="HF105_VERIFIED_INVOICE_REQUIRED")
         admission={"action":"READ_INVOICE_ADMISSION","invoiceId":submitted["invoiceId"]}
@@ -136,6 +137,10 @@ GRANT REFERENCES ON hft.supplier_invoice,hft.supplier_invoice_line TO hft_r1_grn
         q("UPDATE hft.supplier SET version=2 WHERE supplier_id='SUP1';")
         call(verify,actor="OWNER",denied="HF106_INVOICE_OR_SUPPLIER_DRIFT")
         q("UPDATE hft.supplier SET version=1 WHERE supplier_id='SUP1';")
+        q("UPDATE hft.item SET version=2 WHERE item_code='PART1';")
+        call(verify,actor="OWNER",denied="HF106_INVOICE_VERSION_OR_UOM_DRIFT")
+        assert q("SELECT count(*) FROM hft.supplier_invoice WHERE invoice_key='VERIFIED2';").stdout.strip()=="0"
+        q("UPDATE hft.item SET version=1 WHERE item_code='PART1';")
         good=call(verify,actor="OWNER");assert good["invoiceStatus"]=="VERIFIED"
         assert call(verify,actor="OWNER")==good
         call({"action":"READ_RECEIVING_REQUEST","requestId":verify["requestId"]},actor="BUYER",denied="HF106_REQUEST_UNAVAILABLE")
@@ -195,6 +200,8 @@ GRANT REFERENCES ON hft.supplier_invoice,hft.supplier_invoice_line TO hft_r1_grn
             denied=q(statement,check=False,user="hf105_gateway");assert denied.returncode and "permission denied" in denied.stderr
         denied=q("SET ROLE hft_r1_grn_workflow_owner; UPDATE hft.supplier_invoice_line SET received_micro=1;",check=False);assert denied.returncode and "permission denied" in denied.stderr
         denied=q("UPDATE hft_grn_workflow.inspection_revision SET result='PASS';",check=False);assert denied.returncode and "HF105_IMMUTABLE_EVIDENCE" in denied.stderr
+        pins=json.loads(q("SELECT jsonb_object_agg(p.proname,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_grn_workflow';").stdout)
+        print("HF106_NATIVE_PINS="+json.dumps(pins,sort_keys=True))
         print("HF106_RECEIVING_PG18=PASS; actual HOLD/VERIFIED invoice, version/UOM binding, two-delivery ceiling, partial and serial QC, failed-fragment reinspection authority and independent check/release evidence, no canonical receipts or stock mutation")
     finally:f.run("rm","-f",f.C,check=False)
 if __name__=="__main__":main()

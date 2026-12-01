@@ -5,9 +5,12 @@
 BEGIN;
 DO $STOP_HF106$ BEGIN RAISE EXCEPTION 'HF106_RECEIVING_INSTALLATION_NOT_ADMITTED'; END $STOP_HF106$;
 CREATE TABLE hft_grn_workflow.invoice_submission(
- invoice_id uuid PRIMARY KEY REFERENCES hft.supplier_invoice(id),
+ invoice_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  legal_entity_id text NOT NULL,site_id text NOT NULL,warehouse_id text NOT NULL,
+ supplier_id text NOT NULL,invoice_key text NOT NULL,invoice_date date NOT NULL,
  supplier_version bigint NOT NULL CHECK(supplier_version>0),
+ proposed_lines jsonb NOT NULL CHECK(jsonb_typeof(proposed_lines)='array'),
+ UNIQUE(legal_entity_id,supplier_id,invoice_key),
  maker_subject text NOT NULL,maker_employee text NOT NULL,maker_person text NOT NULL,
  evidence_sha256 text NOT NULL CHECK(evidence_sha256~'^[0-9a-f]{64}$' AND evidence_sha256<>repeat('0',64)),
  reason text NOT NULL,recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -18,10 +21,11 @@ CREATE TABLE hft_grn_workflow.invoice_line_version(
  invoice_id uuid NOT NULL REFERENCES hft_grn_workflow.invoice_submission(invoice_id),
  legal_entity_id text NOT NULL,item_code text NOT NULL,version_code text NOT NULL,
  uom text NOT NULL,item_version bigint NOT NULL CHECK(item_version>0),
+ authorized_micro bigint NOT NULL CHECK(authorized_micro>0),
  FOREIGN KEY(legal_entity_id,item_code,version_code) REFERENCES hft.item_version_catalog(legal_entity_id,item_code,version_code)
 );
 CREATE TABLE hft_grn_workflow.invoice_decision(
- invoice_id uuid PRIMARY KEY REFERENCES hft_grn_workflow.invoice_submission(invoice_id),
+ invoice_id uuid PRIMARY KEY REFERENCES hft_grn_workflow.invoice_submission(invoice_id) REFERENCES hft.supplier_invoice(id),
  actor_subject text NOT NULL,actor_employee text NOT NULL,actor_person text NOT NULL,
  evidence_sha256 text NOT NULL CHECK(evidence_sha256~'^[0-9a-f]{64}$' AND evidence_sha256<>repeat('0',64)),
  reason text NOT NULL,recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
@@ -102,7 +106,7 @@ DECLARE ctx jsonb; buyer boolean; qc boolean; checker boolean; owner boolean; re
  frag hft_grn_workflow.inspection_fragment%ROWTYPE; inspection hft_grn_workflow.inspection_revision%ROWTYPE;
  chk hft_grn_workflow.fragment_check%ROWTYPE; permit hft_grn_workflow.reinspection_authority%ROWTYPE;
  result jsonb; rows_value jsonb; v jsonb; n int:=0; qty bigint; used numeric; previous uuid;
- evidence text; why text; ver text; batch text; serial text; grn_uuid uuid; line_number int;
+ evidence text; why text; ver text; batch text; serial text; grn_uuid uuid; line_number int; proposed jsonb:='[]'::jsonb;
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
   AND pid=pg_backend_pid() AND classid=1212568624::oid AND objid=77::oid AND objsubid=2 AND granted AND mode IN('ShareLock','ExclusiveLock'))
@@ -131,12 +135,15 @@ BEGIN
     SELECT 1 FROM jsonb_array_elements(p->'lines') l WHERE NOT EXISTS(
      SELECT 1 FROM hft_grn_workflow.invoice_line_version b JOIN hft.item i USING(legal_entity_id,item_code)
      WHERE b.invoice_id::text=p->>'invoiceId' AND b.invoice_line_id::text=l->>'invoiceLineId'
-       AND b.version_code=l->>'productVersion' AND i.uom=b.uom AND i.version=b.item_version AND i.active))
+       AND b.version_code=l->>'productVersion' AND i.uom=b.uom AND i.version=b.item_version AND i.active
+       AND EXISTS(SELECT 1 FROM hft.supplier_invoice_line q WHERE q.id=b.invoice_line_id AND q.invoice_id=b.invoice_id AND q.legal_entity_id=b.legal_entity_id AND q.item_code=b.item_code AND q.authorized_micro=b.authorized_micro)))
    THEN RAISE EXCEPTION 'HF106_INVOICE_VERSION_OR_UOM_DRIFT'; END IF;
   END IF;
   IF act='LOOKUP_INVOICE' AND EXISTS(SELECT 1 FROM hft.supplier_invoice i JOIN hft_grn_workflow.invoice_submission x ON x.invoice_id=i.id
    WHERE i.legal_entity_id=e AND i.supplier_id=p->>'supplierId' AND i.invoice_key=p->>'invoiceNumber' AND (x.site_id,x.warehouse_id)<>(s,w))
    THEN RAISE EXCEPTION 'HF106_VERIFIED_INVOICE_SCOPE_REQUIRED'; END IF;
+  IF act IN('CREATE_GRN','RECORD_QC') AND EXISTS(SELECT 1 FROM hft_grn_workflow.receiving_event x WHERE x.request_id::text=p->>'requestId')
+  THEN RAISE EXCEPTION 'HF106_REQUEST_CONFLICT'; END IF;
   RETURN hft_grn_workflow.dispatch_v1(e,employee,subject,person,login_version,employee_version,s,w,p);
  END IF;
  IF act='LOOKUP_SUPPLIER' THEN
@@ -149,7 +156,13 @@ BEGIN
   IF NOT(buyer OR owner) THEN RAISE EXCEPTION 'HF106_INVOICE_READ_DENIED' USING ERRCODE='42501'; END IF;
   SELECT x.* INTO iv FROM hft_grn_workflow.invoice_submission x WHERE x.invoice_id::text=p->>'invoiceId' AND (x.legal_entity_id,x.site_id,x.warehouse_id)=(e,s,w);
   IF NOT FOUND THEN RAISE EXCEPTION 'HF106_INVOICE_UNAVAILABLE'; END IF;
-  SELECT * INTO STRICT inv FROM hft.supplier_invoice WHERE id=iv.invoice_id;
+  SELECT * INTO inv FROM hft.supplier_invoice WHERE id=iv.invoice_id;
+  IF NOT FOUND THEN
+   RETURN jsonb_build_object('state','INVOICE_ADMISSION_READ','invoiceId',iv.invoice_id,'supplierId',iv.supplier_id,'invoiceNumber',iv.invoice_key,'invoiceDate',iv.invoice_date,'invoiceStatus','HOLD','lines',iv.proposed_lines,
+    'evidenceSha256',iv.evidence_sha256,'verified',false,'durable',true,'stockChanged',false,'postingAuthorized',false);
+  END IF;
+  IF (inv.legal_entity_id,inv.supplier_id,inv.invoice_key,inv.invoice_date) IS DISTINCT FROM (iv.legal_entity_id,iv.supplier_id,iv.invoice_key,iv.invoice_date)
+  OR NOT EXISTS(SELECT 1 FROM hft_grn_workflow.invoice_decision d WHERE d.invoice_id=inv.id) THEN RAISE EXCEPTION 'HF106_INVOICE_OR_SUPPLIER_DRIFT'; END IF;
   SELECT jsonb_agg(jsonb_build_object('invoiceLineId',l.id,'lineNo',l.line_no,'itemCode',l.item_code,'productVersion',b.version_code,'uom',b.uom,'quantityMicro',l.authorized_micro::text,'receivedMicro',l.received_micro::text) ORDER BY l.line_no)
   INTO rows_value FROM hft.supplier_invoice_line l JOIN hft_grn_workflow.invoice_line_version b ON b.invoice_line_id=l.id WHERE l.invoice_id=inv.id;
   IF rows_value IS NULL OR jsonb_array_length(rows_value)<>(SELECT count(*) FROM hft.supplier_invoice_line WHERE invoice_id=inv.id) THEN RAISE EXCEPTION 'HF106_INVOICE_READBACK_INCOMPLETE'; END IF;
@@ -202,9 +215,10 @@ BEGIN
   IF jsonb_array_length(p->'lines') NOT BETWEEN 1 AND 50 THEN RAISE EXCEPTION 'HF106_INVOICE_LINE_COUNT'; END IF;
   SELECT * INTO supplier FROM hft.supplier WHERE legal_entity_id=e AND supplier_id=p->>'supplierId' AND active;
   IF NOT FOUND THEN RAISE EXCEPTION 'HF106_P3_ACTIVE_SUPPLIER_REQUIRED'; END IF;
-  INSERT INTO hft.supplier_invoice(legal_entity_id,supplier_id,invoice_key,invoice_date,status)
-   VALUES(e,supplier.supplier_id,p->>'invoiceNumber',(p->>'invoiceDate')::date,'HOLD') RETURNING * INTO inv;
-  INSERT INTO hft_grn_workflow.invoice_submission VALUES(inv.id,e,s,w,supplier.version,subject,employee,person,evidence,why,clock_timestamp());
+  -- Preserve the canonical posted-invoice rewrite trigger. Staging is only
+  -- immutable evidence; a canonical invoice is inserted once at verification.
+  IF EXISTS(SELECT 1 FROM hft.supplier_invoice x WHERE (x.legal_entity_id,x.supplier_id,x.invoice_key)=(e,supplier.supplier_id,p->>'invoiceNumber'))
+   THEN RAISE EXCEPTION 'HF106_INVOICE_ALREADY_EXISTS'; END IF;
   FOR v IN SELECT value FROM jsonb_array_elements(p->'lines') LOOP
    IF v IS DISTINCT FROM jsonb_build_object('itemCode',v->>'itemCode','productVersion',v->>'productVersion','uom',v->>'uom','quantity',v->>'quantity') THEN RAISE EXCEPTION 'HF106_INVOICE_LINE_DENIED'; END IF;
    SELECT i.* INTO it FROM hft.item i JOIN hft.item_version_catalog x USING(legal_entity_id,item_code)
@@ -212,26 +226,31 @@ BEGIN
    IF NOT FOUND THEN RAISE EXCEPTION 'HF106_INVOICE_VERSION_OR_UOM_DRIFT'; END IF;
    qty:=hft_grn_workflow.quantity_micro_v1(v->>'quantity');IF qty<=0 OR (it.control_type='SERIAL' AND qty%1000000<>0) THEN RAISE EXCEPTION 'HF106_QUANTITY_DENIED'; END IF;
    n:=n+1;
-   INSERT INTO hft.supplier_invoice_line(invoice_id,legal_entity_id,line_no,item_code,authorized_micro) VALUES(inv.id,e,n,it.item_code,qty) RETURNING * INTO il;
-   INSERT INTO hft_grn_workflow.invoice_line_version VALUES(il.id,inv.id,e,it.item_code,v->>'productVersion',it.uom,it.version);
+   proposed:=proposed||jsonb_build_array(jsonb_build_object('invoiceLineId',gen_random_uuid(),'lineNo',n,'itemCode',it.item_code,'productVersion',v->>'productVersion','uom',it.uom,'itemVersion',it.version::text,'quantityMicro',qty::text,'receivedMicro','0'));
   END LOOP;
-  SET CONSTRAINTS hft.invoice_line_insert_reconstruction_v2 IMMEDIATE;
-  result:=jsonb_build_object('invoiceId',inv.id,'invoiceStatus','HOLD');
+  INSERT INTO hft_grn_workflow.invoice_submission(legal_entity_id,site_id,warehouse_id,supplier_id,invoice_key,invoice_date,supplier_version,proposed_lines,maker_subject,maker_employee,maker_person,evidence_sha256,reason)
+   VALUES(e,s,w,supplier.supplier_id,p->>'invoiceNumber',(p->>'invoiceDate')::date,supplier.version,proposed,subject,employee,person,evidence,why) RETURNING * INTO iv;
+  result:=jsonb_build_object('invoiceId',iv.invoice_id,'invoiceStatus','HOLD');
  ELSIF act='VERIFY_INVOICE' THEN
   IF p IS DISTINCT FROM jsonb_build_object('action',act,'requestId',p->>'requestId','invoiceId',p->>'invoiceId','reason',why,'evidenceSha256',evidence,'confirm',true) THEN RAISE EXCEPTION 'HF106_CONFIRM_REQUIRED'; END IF;
   SELECT * INTO iv FROM hft_grn_workflow.invoice_submission x WHERE x.invoice_id::text=p->>'invoiceId' AND (x.legal_entity_id,x.site_id,x.warehouse_id)=(e,s,w);
   IF NOT FOUND THEN RAISE EXCEPTION 'HF106_INVOICE_UNAVAILABLE'; END IF;
   IF person=iv.maker_person OR subject=iv.maker_subject OR employee=iv.maker_employee THEN RAISE EXCEPTION 'HF106_SELF_VERIFICATION_DENIED' USING ERRCODE='42501'; END IF;
-  SELECT i.* INTO inv FROM hft.supplier_invoice i JOIN hft.supplier x USING(legal_entity_id,supplier_id)
-   WHERE i.id=iv.invoice_id AND i.legal_entity_id=e AND i.status='HOLD' AND x.active AND x.version=iv.supplier_version;
-  IF NOT FOUND THEN RAISE EXCEPTION 'HF106_INVOICE_OR_SUPPLIER_DRIFT'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM hft.supplier_invoice_line l WHERE l.invoice_id=inv.id) OR EXISTS(
-   SELECT 1 FROM hft.supplier_invoice_line l WHERE l.invoice_id=inv.id AND (l.received_micro<>0 OR NOT EXISTS(
-    SELECT 1 FROM hft_grn_workflow.invoice_line_version b JOIN hft.item i USING(legal_entity_id,item_code) JOIN hft.item_version_catalog x ON (x.legal_entity_id,x.item_code,x.version_code)=(b.legal_entity_id,b.item_code,b.version_code)
-    WHERE b.invoice_line_id=l.id AND b.invoice_id=inv.id AND b.legal_entity_id=e AND b.item_code=l.item_code AND i.version=b.item_version AND i.uom=b.uom AND i.active AND x.state='ACTIVE')))
-   THEN RAISE EXCEPTION 'HF106_INVOICE_VERSION_OR_UOM_DRIFT'; END IF;
-  UPDATE hft.supplier_invoice SET status='VERIFIED' WHERE id=inv.id AND status='HOLD';
-  IF NOT FOUND THEN RAISE EXCEPTION 'HF106_INVOICE_OR_SUPPLIER_DRIFT'; END IF;
+  SELECT * INTO supplier FROM hft.supplier x WHERE x.legal_entity_id=e AND x.supplier_id=iv.supplier_id AND x.active AND x.version=iv.supplier_version;
+  IF NOT FOUND OR EXISTS(SELECT 1 FROM hft.supplier_invoice x WHERE x.id=iv.invoice_id OR (x.legal_entity_id,x.supplier_id,x.invoice_key)=(e,iv.supplier_id,iv.invoice_key))
+  THEN RAISE EXCEPTION 'HF106_INVOICE_OR_SUPPLIER_DRIFT'; END IF;
+  INSERT INTO hft.supplier_invoice(id,legal_entity_id,supplier_id,invoice_key,invoice_date,status)
+   VALUES(iv.invoice_id,e,iv.supplier_id,iv.invoice_key,iv.invoice_date,'VERIFIED') RETURNING * INTO inv;
+  FOR v IN SELECT value FROM jsonb_array_elements(iv.proposed_lines) LOOP
+   SELECT i.* INTO it FROM hft.item i JOIN hft.item_version_catalog x USING(legal_entity_id,item_code)
+   WHERE i.legal_entity_id=e AND i.item_code=v->>'itemCode' AND i.active AND x.version_code=v->>'productVersion' AND x.state='ACTIVE' AND i.uom=v->>'uom' AND i.version::text=v->>'itemVersion';
+   IF NOT FOUND THEN RAISE EXCEPTION 'HF106_INVOICE_VERSION_OR_UOM_DRIFT'; END IF;
+   qty:=(v->>'quantityMicro')::bigint;
+   INSERT INTO hft.supplier_invoice_line(id,invoice_id,legal_entity_id,line_no,item_code,authorized_micro)
+    VALUES((v->>'invoiceLineId')::uuid,inv.id,e,(v->>'lineNo')::int,it.item_code,qty) RETURNING * INTO il;
+   INSERT INTO hft_grn_workflow.invoice_line_version VALUES(il.id,inv.id,e,it.item_code,v->>'productVersion',it.uom,it.version,qty);
+  END LOOP;
+  SET CONSTRAINTS hft.invoice_line_insert_reconstruction_v2 IMMEDIATE;
   INSERT INTO hft_grn_workflow.invoice_decision VALUES(inv.id,subject,employee,person,evidence,why,clock_timestamp());
   result:=jsonb_build_object('invoiceId',inv.id,'invoiceStatus','VERIFIED');
  ELSE
@@ -320,6 +339,6 @@ END $fn$;
 REVOKE ALL ON ALL TABLES IN SCHEMA hft_grn_workflow FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA hft_grn_workflow FROM PUBLIC;
 -- Successor runtime gets only receiving_v2 EXECUTE, not dispatch_v1.
--- Grant required invoice INSERT + status-column UPDATE only; no supplier,
+-- Grant only invoice/header and invoice-line INSERT columns, no UPDATE; no supplier,
 -- stock, receipt, accepted/received counters or P2 authority writes.
 COMMIT;
