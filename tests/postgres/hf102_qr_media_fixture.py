@@ -54,6 +54,10 @@ def main():
         q("REVOKE CREATE ON DATABASE "+f.DB+" FROM hft_r1_employee_login_owner;")
         q("CREATE ROLE hft_r1_p3_master_owner NOLOGIN; CREATE ROLE hft_r1_p3_master_runtime NOLOGIN;")
         q((ROOT/"db/security/HFT-R1-ITEM-VERSION-PHOTOS-REVIEW.sql").read_text())
+        primary=(ROOT/"review-candidates/hf102-qr-media/20-effective-primary.NONEXECUTABLE.sql").read_text()
+        stop="DO $STOP_HF102_PRIMARY$ BEGIN RAISE EXCEPTION 'HF102_PRIMARY_INSTALLATION_NOT_ADMITTED'; END $STOP_HF102_PRIMARY$;"
+        p=q(primary,check=False);assert p.returncode and "HF102_PRIMARY_INSTALLATION_NOT_ADMITTED" in p.stderr
+        assert primary.count(stop)==1;q(primary.replace(stop,""))
         q("""
 INSERT INTO hft.legal_entity(id,name) VALUES('HF102-HFT','Synthetic company');
 INSERT INTO hft.site VALUES('HF102-HFT','HF102-SITE','Synthetic site',true);
@@ -72,6 +76,8 @@ INSERT INTO hft_employee_login.employee_login_registration(legal_entity_id,emplo
         q("CREATE ROLE hft_r1_qr_media_owner NOLOGIN NOINHERIT; CREATE ROLE hf102_gateway LOGIN NOINHERIT; GRANT CREATE ON DATABASE "+f.DB+" TO hft_r1_qr_media_owner;")
         q("""GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login TO hft_r1_qr_media_owner;
 GRANT SELECT ON hft.item,hft.item_version_catalog,hft.item_version_photo_coverage_v1,hft.warehouse,hft.location,hft.supplier,hft.employee,hft.supplier_invoice,hft.grn,hft.grn_partial_receipt,hft.material_issue,hft.material_return,hft.opening_count_session,hft.serial_registry,hft.stock_account,hft_app_roles.scope_lock TO hft_r1_qr_media_owner;
+GRANT SELECT ON hft.item_version_current_primary,hft.item_photo_asset TO hft_r1_qr_media_owner;
+GRANT INSERT ON hft.item_photo_asset,hft.item_version_photo_link,hft.item_version_photo_link_revocation TO hft_r1_qr_media_owner;
 GRANT REFERENCES ON hft.item_version_catalog,hft_app_roles.scope_lock TO hft_r1_qr_media_owner;
 GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_qr_media_owner;""")
         src=(ROOT/"review-candidates/hf102-qr-media/10-qr-media.NONEXECUTABLE.sql").read_text()
@@ -108,6 +114,22 @@ GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text
         c=call({"action":"PHOTO_CENSUS","itemCode":"PART1"})
         assert len(c["versions"])==2 and all(v["approvedPrimaryCount"]==0 for v in c["versions"])
         assert sum(len(v["pendingCaptures"]) for v in c["versions"])==2
+        publish={"action":"PUBLISH_PRIMARY","itemCode":"PART1","productVersion":"V1","captureId":two["captureId"],"expectedPrimaryId":"","approvalEvidenceSha256":"d"*64,"reason":"Fixture independent approval","confirm":True}
+        call(publish,actor="VIEWER",denied="HF102_WRITE_DENIED")
+        call({**publish,"captureId":one["captureId"]},denied="HF102_CURRENT_UNPUBLISHED_CAPTURE_REQUIRED")
+        call({**publish,"confirm":False},denied="HF102_PUBLICATION_CONFIRMATION_REQUIRED")
+        first=call(publish);assert first["state"]=="PRIMARY_PUBLISHED"
+        approved={"action":"PHOTO_APPROVED","itemCode":"PART1","productVersion":"V1","mediaId":first["mediaId"]}
+        assert base64.b64decode(call(approved,actor="VIEWER")["imageBase64"])==second
+        third=call(capture(raw,two["captureId"]))
+        nextpub={**publish,"captureId":third["captureId"],"expectedPrimaryId":first["mediaId"]}
+        call({**nextpub,"expectedPrimaryId":""},denied="HF102_PRIMARY_REVISION_CONFLICT")
+        final=call(nextpub);assert final["previousPrimaryId"]==first["mediaId"]
+        call(approved,denied="HF102_APPROVED_PHOTO_UNAVAILABLE")
+        assert base64.b64decode(call({**approved,"mediaId":final["mediaId"]},actor="VIEWER")["imageBase64"])==raw
+        assert q("SELECT count(*) FROM hft.item_version_photo_link;").stdout.strip()=="2"
+        assert q("SELECT count(*) FROM hft.item_version_photo_link_revocation;").stdout.strip()=="1"
+        assert q("SELECT approved_primary_count FROM hft.item_version_photo_coverage_v1 WHERE version_code='V1';").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft.stock_entry;").stdout.strip()=="0"
         assert q("SELECT count(*) FROM hft_qr_media.label_event;").stdout.strip()=="4"
         denied=q("SELECT * FROM hft_qr_media.photo_capture;",user="hf102_gateway",check=False);assert denied.returncode and "permission denied" in denied.stderr
