@@ -74,6 +74,10 @@ DECLARE ctx jsonb; can_read boolean; can_prepare boolean; can_qc boolean; action
  request_uuid uuid; digest text; grn_uuid uuid; row_value jsonb; rows_value jsonb;
  ver text; item_control text; amount bigint; used numeric; line_number integer:=0; seen uuid[]:=ARRAY[]::uuid[];
 BEGIN
+ -- Runtime takes the existing role/session fence before the transaction.
+ IF NOT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+  AND pid=pg_backend_pid() AND classid=1212568624::oid AND objid=77::oid AND objsubid=2 AND granted
+  AND mode IN('ShareLock','ExclusiveLock')) THEN RAISE EXCEPTION 'HF105_SESSION_FENCE_REQUIRED'; END IF;
  ctx:=hft_employee_login.employee_login_context_v1(e,employee,subject,person,login_version,employee_version);
  IF ctx->>'siteId' IS DISTINCT FROM s OR NOT EXISTS(SELECT 1 FROM hft_app_roles.scope_lock WHERE legal_entity_id=e AND site_id=s AND warehouse_id=w)
  OR NOT EXISTS(SELECT 1 FROM hft.warehouse WHERE legal_entity_id=e AND site_id=s AND warehouse_id=w AND active)
@@ -87,10 +91,6 @@ BEGIN
  AND (period->>'from')::timestamptz<=clock_timestamp() AND (period->>'to' IS NULL OR (period->>'to')::timestamptz>clock_timestamp());
  IF NOT can_read OR jsonb_typeof(p) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'HF105_ACCESS_DENIED' USING ERRCODE='42501'; END IF;
  action:=p->>'action';
- -- Runtime takes the existing role/session fence before the transaction.
- IF NOT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
-  AND pid=pg_backend_pid() AND classid=1212568624::oid AND objid=77::oid AND objsubid=2 AND granted
-  AND mode IN('ShareLock','ExclusiveLock')) THEN RAISE EXCEPTION 'HF105_SESSION_FENCE_REQUIRED'; END IF;
  IF action IN('CREATE_GRN','RECORD_QC') THEN
   IF (action='CREATE_GRN' AND NOT can_prepare) OR (action='RECORD_QC' AND NOT can_qc)
   THEN RAISE EXCEPTION 'HF105_WRITE_ROLE_DENIED' USING ERRCODE='42501'; END IF;
