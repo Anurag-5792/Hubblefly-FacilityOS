@@ -28,7 +28,7 @@ CREATE TABLE hft_grn_workflow.receipt_issuance_link(
  request_id uuid NOT NULL REFERENCES hft_grn_workflow.receipt_issuance(request_id),
  fragment_id uuid PRIMARY KEY REFERENCES hft_grn_workflow.fragment_release(fragment_id),
  receipt_id uuid NOT NULL UNIQUE REFERENCES hft.grn_partial_receipt(id),
- leaf_path text NOT NULL
+ leaf_path text NOT NULL,receipt_sha256 text NOT NULL CHECK(receipt_sha256~'^[0-9a-f]{64}$'),item_version bigint NOT NULL,uom text NOT NULL
 );
 DO $immutable$ DECLARE t text; BEGIN
  FOREACH t IN ARRAY ARRAY['receipt_issuance','receipt_issuance_link'] LOOP
@@ -52,7 +52,7 @@ DECLARE ctx jsonb; g hft.grn%ROWTYPE; gl hft.grn_line%ROWTYPE; inv hft.supplier_
  rel hft_grn_workflow.fragment_release%ROWTYPE; v hft_grn_workflow.line_version%ROWTYPE; it hft.item%ROWTYPE;
  row_value jsonb; rid uuid; digest text; reason_value text; evidence text; action text; grn_uuid uuid;
  checker_subject text; checker_person text; checker_employee text; receipt_uuid uuid; leaf text; leaf_path text;
- ids uuid[]:=ARRAY[]::uuid[]; links jsonb:='[]'::jsonb; current_revision bigint; total numeric;
+ ids uuid[]:=ARRAY[]::uuid[]; links jsonb:='[]'::jsonb; current_revision bigint; total numeric; receipt_digest text;
 BEGIN
  IF session_user<>'hft_r1_grn_workflow_np_login' OR current_setting('transaction_isolation')<>'serializable'
  OR NOT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
@@ -145,16 +145,21 @@ BEGIN
     leaf_path:=hft.p0_resolve_count_leaf_v1(e,w,leaf);
     INSERT INTO hft.grn_partial_receipt(grn_id,receipt_key,line_no,accepted_micro,qc_state,evidence_reference,location_id,legal_entity_id,warehouse_id,batch_no,serial_no,ops_a2_item_code,ops_a2_product_version_code)
      VALUES(grn_uuid,frag.fragment_key,gl.line_no,frag.quantity_micro,'ACCEPTED',ins.evidence_reference,leaf,e,w,frag.batch_no,frag.serial_no,it.item_code,v.version_code) RETURNING id INTO receipt_uuid;
-    links:=links||jsonb_build_array(jsonb_build_object('fragmentId',frag.fragment_id,'receiptId',receipt_uuid,'leafPath',leaf_path));
+    SELECT encode(sha256(convert_to(to_jsonb(r)::text,'UTF8')),'hex') INTO STRICT receipt_digest FROM hft.grn_partial_receipt r WHERE r.id=receipt_uuid;
+    links:=links||jsonb_build_array(jsonb_build_object('fragmentId',frag.fragment_id,'receiptId',receipt_uuid,'leafPath',leaf_path,'receiptSha256',receipt_digest,'itemVersion',it.version,'uom',it.uom));
    END LOOP;
+   -- One source sealing batch per GRN: include every already released
+   -- fragment, never strand a previously released fragment in a hidden queue.
+   IF EXISTS(SELECT 1 FROM hft_grn_workflow.fragment_release x JOIN hft_grn_workflow.inspection_fragment f USING(fragment_id) WHERE f.grn_id=grn_uuid AND NOT f.fragment_id=ANY(ids))
+   THEN RAISE EXCEPTION 'HF107_ALL_RELEASED_FRAGMENTS_REQUIRED'; END IF;
    UPDATE hft.grn SET status='AUTHORIZED',checked_by=checker_subject,authorized_by=subject WHERE id=grn_uuid AND status='DRAFT';
    IF NOT FOUND THEN RAISE EXCEPTION 'HF107_HEADER_REVISION_CONFLICT'; END IF;
    SELECT authorization_revision INTO STRICT current_revision FROM hft.grn WHERE id=grn_uuid;
    SET CONSTRAINTS hft.physical_receipt_requires_posting_consistency_v2,hft.grn_header_requires_posted_receipts_v2 IMMEDIATE;
    INSERT INTO hft_grn_workflow.receipt_issuance(request_id,grn_id,legal_entity_id,site_id,warehouse_id,actor_subject,actor_employee,actor_person,payload_sha256,evidence_sha256,reason,source_revision)
     VALUES(rid,grn_uuid,e,s,w,subject,employee,person,digest,evidence,reason_value,current_revision);
-   INSERT INTO hft_grn_workflow.receipt_issuance_link(request_id,fragment_id,receipt_id,leaf_path)
-    SELECT rid,(j->>'fragmentId')::uuid,(j->>'receiptId')::uuid,j->>'leafPath' FROM jsonb_array_elements(links) j;
+   INSERT INTO hft_grn_workflow.receipt_issuance_link(request_id,fragment_id,receipt_id,leaf_path,receipt_sha256,item_version,uom)
+    SELECT rid,(j->>'fragmentId')::uuid,(j->>'receiptId')::uuid,j->>'leafPath',j->>'receiptSha256',(j->>'itemVersion')::bigint,j->>'uom' FROM jsonb_array_elements(links) j;
   END IF;
  ELSE RAISE EXCEPTION 'HF107_ACTION_DENIED'; END IF;
  SELECT * INTO STRICT old FROM hft_grn_workflow.receipt_issuance WHERE request_id=rid;
@@ -163,15 +168,28 @@ BEGIN
   THEN RAISE EXCEPTION 'HF107_RECEIPT_SOURCE_REVISION_DRIFT'; END IF;
  SELECT COALESCE(jsonb_agg(jsonb_build_object('receiptId',r.id,'fragmentId',x.fragment_id,'sourceActionKey',r.receipt_key||':'||r.line_no::text,'posted',EXISTS(SELECT 1 FROM hft.stock_command c WHERE c.source_receipt_id=r.id),
  'request',jsonb_build_object('contractVersion','HFT-R1-STORES-P0-PREPARE-V1','kind','IN','legalEntityId',e,'siteId',s,'warehouseId',w,'itemCode',r.ops_a2_item_code,'productVersion',r.ops_a2_product_version_code,'controlType',i.control_type,
- 'quantity',r.accepted_micro::numeric/1000000,'uom',i.uom,'serialNo',r.serial_no,'batchNo',r.batch_no,'leafLocationId',r.location_id,'grnId',upper(g.id::text),'receiptKey',r.receipt_key,'supplierId',g.supplier_id,'invoiceNumber',g.invoice_key,'qcState',r.qc_state,'qcEvidenceId',r.evidence_reference)) ORDER BY r.line_no,r.receipt_key),'[]'::jsonb)
+ 'quantity',trim_scale(r.accepted_micro::numeric/1000000)::text,'uom',i.uom,'serialNo',r.serial_no,'batchNo',r.batch_no,'leafLocationId',r.location_id,'grnId',upper(g.id::text),'receiptKey',r.receipt_key,'supplierId',g.supplier_id,'invoiceNumber',g.invoice_key,'qcState',r.qc_state,'qcEvidenceId',r.evidence_reference)) ORDER BY r.line_no,r.receipt_key),'[]'::jsonb)
  INTO links FROM hft_grn_workflow.receipt_issuance_link x JOIN hft.grn_partial_receipt r ON r.id=x.receipt_id
  JOIN hft.item i ON i.legal_entity_id=r.legal_entity_id AND i.item_code=r.ops_a2_item_code
- WHERE x.request_id=rid AND r.grn_id=grn_uuid AND r.legal_entity_id=e AND r.warehouse_id=w;
+ WHERE x.request_id=rid AND r.grn_id=grn_uuid AND r.legal_entity_id=e AND r.warehouse_id=w
+ AND x.receipt_sha256=encode(sha256(convert_to(to_jsonb(r)::text,'UTF8')),'hex') AND i.version=x.item_version AND i.uom=x.uom AND i.active;
  IF jsonb_array_length(links)=0 OR jsonb_array_length(links)<>(SELECT count(*) FROM hft_grn_workflow.receipt_issuance_link WHERE request_id=rid)
  THEN RAISE EXCEPTION 'HF107_RECEIPT_READBACK_DENIED'; END IF;
  RETURN jsonb_build_object('state','CANONICAL_RECEIPT_SOURCE_RECORDED','requestId',rid,'grnId',grn_uuid,'sourceRevision',old.source_revision::text,'receipts',links,'durable',true,'stockChanged',false,'postingAuthorized',false);
 END $fn$;
 REVOKE ALL ON FUNCTION hft.hf107_issue_receipt_source_v1(text,text,text,text,bigint,bigint,text,text,jsonb) FROM PUBLIC;
+RESET ROLE;
+SET LOCAL ROLE hft_r1_grn_workflow_owner;
+CREATE FUNCTION hft_grn_workflow.receiving_v3(e text,employee text,subject text,person text,login_version bigint,employee_version bigint,s text,w text,p jsonb)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path=pg_catalog,pg_temp AS $fn$
+BEGIN
+ IF p->>'action' IN('ISSUE_RECEIPT_SOURCE','READ_RECEIPT_SOURCE') THEN
+  RETURN hft.hf107_issue_receipt_source_v1(e,employee,subject,person,login_version,employee_version,s,w,p);
+ END IF;
+ IF p->>'requestId' IS NOT NULL AND EXISTS(SELECT 1 FROM hft_grn_workflow.receipt_issuance x WHERE x.request_id::text=p->>'requestId') THEN RAISE EXCEPTION 'HF107_REQUEST_CONFLICT'; END IF;
+ RETURN hft_grn_workflow.receiving_v2(e,employee,subject,person,login_version,employee_version,s,w,p);
+END $fn$;
+REVOKE ALL ON FUNCTION hft_grn_workflow.receiving_v3(text,text,text,text,bigint,bigint,text,text,jsonb) FROM PUBLIC;
 RESET ROLE;
 -- Admission must supply exact restricted cross-schema privileges and verify
 -- this function's owner/body; no runtime execute or stock grant in this file.
