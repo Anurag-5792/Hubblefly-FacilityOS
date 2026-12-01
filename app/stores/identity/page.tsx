@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- verified local image/QR bytes, not remote assets. */
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {QR_KINDS,SCAN_MODES,type QrKind,type ScanMode} from '../../../lib/hft/stores/registered-scan.ts';
+import {readRegisteredDroneModel,QR_KINDS,SCAN_MODES,type QrKind,type ScanMode} from '../../../lib/hft/stores/registered-scan.ts';
 import styles from './identity.module.css';
 import MultilinePanel from './multiline-panel';
 import {newLine,editLine,removeLine,routeRegisteredScan,type Line} from '../../../lib/hft/stores/multiline-draft.ts';
@@ -40,6 +40,7 @@ async function verifiedImage(result:Record<string,unknown>):Promise<string>{
 export default function StoresIdentity(){
  const [ctx,setCtx]=useState<Context|null>(null),[warehouse,setWarehouse]=useState(''),[busy,setBusy]=useState(false),[held,setHeld]=useState(false),[status,setStatus]=useState('Checking registered employee session…');
  const [mode,setMode]=useState<ScanMode>('IN'),[slot,setSlot]=useState<''|'sourceLeafId'|'destinationLeafId'>(''),[lines,setLines]=useState<readonly Line[]>([]),[selected,setSelected]=useState(''),[pendingScan,setPendingScan]=useState<{reply:Record<string,unknown>;candidates:readonly string[]}|null>(null),[raw,setRaw]=useState(''),[camera,setCamera]=useState(false);
+ const [modelLookup,setModelLookup]=useState<ReturnType<typeof readRegisteredDroneModel>|null>(null);
  const [kind,setKind]=useState<QrKind>('ITEM'),[objectId,setObjectId]=useState(''),[item,setItem]=useState(''),[version,setVersion]=useState(''),[trace,setTrace]=useState(''),[alias,setAlias]=useState(''),[reason,setReason]=useState(''),[evidence,setEvidence]=useState('');
  const [label,setLabel]=useState<{code:string;image:string;kind:string}|null>(null),[revokeConfirmed,setRevokeConfirmed]=useState(false);
  const [photoItem,setPhotoItem]=useState(''),[photoVersion,setPhotoVersion]=useState(''),[angle,setAngle]=useState('PRIMARY'),[versions,setVersions]=useState<Version[]>([]),[file,setFile]=useState<File|null>(null),[rights,setRights]=useState(''),[approval,setApproval]=useState(''),[approvalReason,setApprovalReason]=useState(''),[confirmed,setConfirmed]=useState(false),[preview,setPreview]=useState<{id:string;src:string;approved:boolean}|null>(null);
@@ -47,7 +48,7 @@ export default function StoresIdentity(){
  const invalidate=useCallback(()=>{epoch.current++;abort.current?.abort();busyRef.current=false;},[]);
  const owner=!!ctx?.registrationWarehouses.includes(warehouse);
  const allowed=!!ctx&&ctx.expiresAt>Date.now()/1000&&ctx.scopes.some(s=>s.warehouseId===warehouse&&s.permissions.length>0);
- const reset=useCallback(()=>{setLines([]);setSelected('');setPendingScan(null);setRaw('');setLabel(null);setVersions([]);setPhotoVersion('');setFile(null);setPreview(null);setConfirmed(false);setRevokeConfirmed(false);setSlot('');setCamera(false);},[]);
+ const reset=useCallback(()=>{setLines([]);setSelected('');setPendingScan(null);setModelLookup(null);setRaw('');setLabel(null);setVersions([]);setPhotoVersion('');setFile(null);setPreview(null);setConfirmed(false);setRevokeConfirmed(false);setSlot('');setCamera(false);},[]);
  useEffect(()=>{
   const ctl=new AbortController(),n=++epoch.current;
   void post('/api/hft/employee-account',{action:'CONTEXT'},ctl.signal).then(r=>{
@@ -74,6 +75,8 @@ export default function StoresIdentity(){
   if(busyRef.current){setStatus('A scan is being checked. Scan this label again after the result.');return;}
   if(pendingScan){setStatus('Choose or cancel the pending ambiguous scan first.');return;}
   await run(async call=>{const result=await call({action:'RESOLVE',code});
+   setModelLookup(null);
+   if(result.kind==='DRONE_MODEL'){setModelLookup(readRegisteredDroneModel(result,{legalEntityId:ctx.legalEntityId,siteId:ctx.siteId,warehouseId:warehouse}));setRaw('');setStatus('Drone model identity resolved. Not an individual aircraft or stock line.');return;}
    const source=lines.length?lines:newLine([],crypto.randomUUID());
    const next=routeRegisteredScan(source,result,{legalEntityId:ctx.legalEntityId,siteId:ctx.siteId,warehouseId:warehouse},mode,slot||undefined);
    setRaw('');
@@ -143,6 +146,7 @@ export default function StoresIdentity(){
  <button type="button" disabled={busy||!raw} onClick={()=>void scan(raw)}>Resolve scan</button> <button type="button" disabled={busy} onClick={()=>setCamera(v=>!v)}>{camera?'Stop camera':'Scan with camera'}</button> <button type="button" disabled={busy||!lines.length} onClick={()=>{if(window.confirm('Discard all unposted draft lines?')){setLines([]);setSelected('');setPendingScan(null);setRaw('');}}}>Clear all draft lines</button>
  {camera&&<video className={styles.video} ref={video} muted playsInline aria-label="QR camera preview"/>}
  {pendingScan&&<div role="alert"><p>Choose the line for this scan:</p>{pendingScan.candidates.map(id=><button key={id} type="button" disabled={busy} onClick={()=>choosePending(id)}>Apply to line {lines.findIndex(l=>l.id===id)+1}</button>)} <button type="button" disabled={busy} onClick={()=>{setPendingScan(null);setStatus('Pending scan canceled.');}}>Cancel pending scan</button></div>}
+ {modelLookup&&<p role="status">Drone model: {modelLookup.modelName} / {modelLookup.variantName} · {modelLookup.droneModelId}. Model reference only; no finished-unit identity.</p>}
  <MultilinePanel lines={lines} scope={{legalEntityId:ctx!.legalEntityId,siteId:ctx!.siteId,warehouseId:warehouse}} mode={mode} disabled={busy||!!pendingScan} selected={selected} onSelect={setSelected}
  onAdd={()=>{try{const id=crypto.randomUUID();setLines(newLine(lines,id));setSelected(id);}catch(e){setStatus(e instanceof Error?e.message:'Cannot add line');}}}
  onRemove={id=>{setLines(removeLine(lines,id));if(selected===id)setSelected('');}}
