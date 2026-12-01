@@ -42,6 +42,7 @@ export default function StoresIdentity(){
  const [label,setLabel]=useState<{code:string;image:string;kind:string}|null>(null),[revokeConfirmed,setRevokeConfirmed]=useState(false);
  const [photoItem,setPhotoItem]=useState(''),[photoVersion,setPhotoVersion]=useState(''),[angle,setAngle]=useState('PRIMARY'),[versions,setVersions]=useState<Version[]>([]),[file,setFile]=useState<File|null>(null),[rights,setRights]=useState(''),[approval,setApproval]=useState(''),[approvalReason,setApprovalReason]=useState(''),[confirmed,setConfirmed]=useState(false),[preview,setPreview]=useState<{id:string;src:string;approved:boolean}|null>(null);
  const busyRef=useRef(false),epoch=useRef(0),abort=useRef<AbortController|null>(null),video=useRef<HTMLVideoElement>(null);
+ const invalidate=useCallback(()=>{epoch.current++;abort.current?.abort();busyRef.current=false;},[]);
  const owner=!!ctx?.registrationWarehouses.includes(warehouse);
  const allowed=!!ctx&&ctx.expiresAt>Date.now()/1000&&ctx.scopes.some(s=>s.warehouseId===warehouse&&s.permissions.length>0);
  const reset=useCallback(()=>{setDraft({});setRaw('');setLabel(null);setVersions([]);setPhotoVersion('');setFile(null);setPreview(null);setConfirmed(false);setRevokeConfirmed(false);setSlot('');setCamera(false);},[]);
@@ -53,8 +54,8 @@ export default function StoresIdentity(){
    const w=c.scopes.find(s=>Array.isArray(s.permissions)&&s.permissions.length>0)?.warehouseId??'';
    setCtx(c);setWarehouse(w);setStatus(w?'Verified employee scope loaded.':'No assigned operational scope.');
   }).catch(()=>{if(!ctl.signal.aborted)setStatus('Sign in with your registered employee email.');});
-  return()=>{ctl.abort();epoch.current++;abort.current?.abort();busyRef.current=false;};
- },[]);
+  return()=>{ctl.abort();invalidate();};
+ },[invalidate]);
  useEffect(()=>{if(!ctx)return;const timer=setTimeout(()=>{epoch.current++;abort.current?.abort();busyRef.current=false;setBusy(false);setCtx(null);reset();setStatus('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(timer);},[ctx,reset]);
  async function run(task:(call:(p:Record<string,unknown>)=>Promise<Record<string,unknown>>)=>Promise<void>,write=false){
   if(!allowed||busyRef.current||write&&held)return;
@@ -109,7 +110,7 @@ export default function StoresIdentity(){
  function upload(){if(!current||!file)return;void run(async call=>{const imageBase64=await cameraFile(file);const r=await call({action:'CAPTURE',itemCode:photoItem,productVersion:photoVersion,photoRole:angle,expectedPreviousId:head?.captureId??'',imageBase64,rightsEvidenceSha256:rights});if(r.state!=='PENDING_CAPTURE_SAVED')throw Error('HF102_CAPTURE_UNCONFIRMED');setFile(null);await census(call);setStatus('Photo saved and independently read back. Approval remains separate.');},true);}
  function view(id:string,approved:boolean){void run(async call=>{setPreview(null);const r=await call({action:approved?'PHOTO_APPROVED':'PHOTO_READ',itemCode:photoItem,productVersion:photoVersion,[approved?'mediaId':'captureId']:id});if(r[approved?'mediaId':'captureId']!==id||r.itemCode!==photoItem||r.productVersion!==photoVersion)throw Error('HF102_PHOTO_IDENTITY_DENIED');setPreview({id,src:await verifiedImage(r),approved});setConfirmed(false);setStatus(approved?'Approved primary bytes verified.':'Stored capture bytes verified.');});}
  function publish(){if(!head||!current||!confirmed||preview?.id!==head.captureId||preview.approved)return;void run(async call=>{const r=await call({action:'PUBLISH_PRIMARY',itemCode:photoItem,productVersion:photoVersion,captureId:head.captureId,expectedPrimaryId:current.approvedPrimaryMediaId??'',approvalEvidenceSha256:approval,reason:approvalReason,confirm:true});if(r.state!=='PRIMARY_PUBLISHED')throw Error('HF102_PUBLICATION_UNCONFIRMED');await census(call);setStatus('Approved primary published; previous associations and bytes preserved.');},true);}
- return <main className="masters-shell">
+ return <main className={"masters-shell "+styles.printRoot}>
  <header className="masters-head"><div><Link href="/employee/account">Employee account</Link><h1>Stores identity and photographs</h1><p>Registered QR lookup, label issuance and version-specific evidence. No stock posting from this workspace.</p></div></header>
  {!ctx&&<a href="/api/hft/live-masters/auth/start?return=employee">Sign in with registered email</a>}
  {ctx&&<section className="panel"><label>Assigned warehouse <select value={warehouse} disabled={busy} onChange={e=>{setWarehouse(e.target.value);reset();}}>{ctx.scopes.map(s=><option key={s.warehouseId}>{s.warehouseId}</option>)}</select></label></section>}

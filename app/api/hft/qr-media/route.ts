@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import QRCode from 'qrcode';
 import {qrMediaProfileAdmitted} from '../../../../lib/hft/stores/qr-media-profile.ts';
 import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
@@ -52,7 +53,7 @@ export async function POST(req:Request){
   if(result.state==='PENDING_CAPTURE_SAVED'||result.state==='PRIMARY_PUBLISHED'){
    try{const pending=result.state==='PENDING_CAPTURE_SAVED',id=pending?result.captureId:result.mediaId;
     const reread=await qrMediaRequest(process.env,a,w,{action:pending?'PHOTO_READ':'PHOTO_APPROVED',itemCode:p.itemCode,productVersion:p.productVersion,[pending?'captureId':'mediaId']:id});
-    if(reread.sha256!==result.sha256||reread[pending?'captureId':'mediaId']!==id||typeof reread.imageBase64!=='string')throw Error('READBACK');
+    if(reread.sha256!==result.sha256||reread[pending?'captureId':'mediaId']!==id||typeof reread.imageBase64!=='string'||createHash('sha256').update(Buffer.from(reread.imageBase64,'base64')).digest('hex')!==result.sha256)throw Error('READBACK');
    }catch{return fail(409,'HF102_COMMIT_UNCONFIRMED_RECONCILE');}
   }
   if(a.exp<=Date.now()/1000)return fail(401,'HF102_SESSION_REQUIRED');
