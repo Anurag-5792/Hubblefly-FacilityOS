@@ -1,0 +1,28 @@
+name: HF103 multi-line Stores workflow
+on:
+  push:
+    branches:
+      - engineering/hft-r1-stores-multiline-103
+permissions:
+  contents: read
+jobs:
+  multiline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - name: Install exact dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Test line routing and original protected request validation
+        run: node --experimental-strip-types --test tests/unit/hft-multiline-draft.test.ts tests/unit/hft-qr-media.test.ts tests/unit/hft-stores-scan-first.test.ts
+      - name: Lint and typecheck
+        run: npm run lint && npm run typecheck
+      - name: Exact application build
+        run: npm run build
+      - name: Actual signed-out and stock-route denial
+        run: node tests/browser/hf102-identity-http.mjs
