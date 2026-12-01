@@ -134,6 +134,10 @@ GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text
         assert q("SELECT count(*) FROM hft_qr_media.label_event;").stdout.strip()=="4"
         denied=q("SELECT * FROM hft_qr_media.photo_capture;",user="hf102_gateway",check=False);assert denied.returncode and "permission denied" in denied.stderr
         denied=q("UPDATE hft_qr_media.photo_capture SET width=128;",check=False);assert denied.returncode and "HF102_IMMUTABLE_EVIDENCE" in denied.stderr
+        pins=json.loads((ROOT/"lib/hft/stores/qr-media-pins.ts").read_text().split(">>=",1)[1].strip().rstrip(";"))
+        observed=json.loads(q("SELECT jsonb_object_agg(n.nspname||'.'||p.proname,jsonb_build_object('args',oidvectortypes(p.proargtypes),'sha256',encode(sha256(convert_to(p.prosrc,'UTF8')),'hex'),'definer',p.prosecdef,'volatility',p.provolatile)) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_qr_media' OR (n.nspname='hft' AND p.proname IN('hf102_primary_link_v1','hf102_primary_revoke_v1'));").stdout)
+        assert observed==pins,(observed,pins)
+        print("HF102_EXACT_NATIVE_FUNCTION_PINS=PASS")
         print("HF102_QR_MEDIA_PG18=PASS; actual issue/alias/resolve/reprint/revoke, current scope/version denial, byte persistence/replacement/history, retired coverage, no stock mutation")
     finally:f.run("rm","-f",f.C,check=False)
 if __name__=="__main__":main()

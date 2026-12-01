@@ -19,10 +19,12 @@ jobs:
       - name: Install exact dependencies
         run: npm ci --no-audit --no-fund
       - name: Focused scan order and protected readback tests
-        run: node --experimental-strip-types --test tests/unit/hft-stores-scan-first.test.ts
+        run: node tools/hft_check_lockfile.mjs && node --experimental-strip-types --test tests/unit/hft-stores-scan-first.test.ts tests/unit/hft-qr-media.test.ts
       - name: Actual disposable PostgreSQL QR and photo persistence
         run: python3 tests/postgres/hf102_qr_media_fixture.py
       - name: Application lint and typecheck
         run: npm run lint && npm run typecheck
       - name: Build exact application candidate
         run: npm run build
+      - name: Production dependency audit
+        run: npm audit --omit=dev --audit-level=moderate

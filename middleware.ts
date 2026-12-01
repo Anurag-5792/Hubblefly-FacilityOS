@@ -1,4 +1,5 @@
 import {employeeLoginAttempt,employeeLoginPathAdmitted} from './lib/hft/live/employee-login-profile';
+import {qrMediaPathAdmitted} from './lib/hft/stores/qr-media-profile';
 import { NextResponse, type NextRequest } from 'next/server';
 import {hostedOperatorAttempt,hostedOperatorPathAdmitted,hostedOperatorMode} from './lib/hft/roles/hosted-operator-profile';
 import {liveWorkspaceRoutesAdmitted,intakeWorkspaceRouteAdmitted,misPresentationAdmitted} from './lib/hft/ui-reuse/workspace-profile';
@@ -40,7 +41,7 @@ const liveRoutes=new Set(['/','/masters/live','/api/hft/live-masters',
 export function middleware(request:NextRequest){
  const path=request.nextUrl.pathname;
  if(employeeLoginAttempt(process.env)){
-  if(employeeLoginPathAdmitted(path,request.method,process.env))return NextResponse.next();
+  if(employeeLoginPathAdmitted(path,request.method,process.env)||qrMediaPathAdmitted(path,request.method,process.env))return NextResponse.next();
   return NextResponse.json({state:'UNAVAILABLE',code:'HF101_ROUTE_NOT_ADMITTED'},{status:503,headers:{'Cache-Control':'no-store'}});
  }
  if(hostedOperatorAttempt(process.env)){
