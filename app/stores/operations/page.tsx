@@ -3,6 +3,8 @@ import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {parseOperatorContext,operatorPending,operatorOtherPending,writeOperatorPending,clearOperatorPending,type OperatorContext,type PendingOperatorRequest} from '../../../lib/hft/roles/hosted-operator-client.ts';
 import styles from './operations.module.css';
+import ScanFirst from './scan-first';
+import type {ScanIdentity} from '../../../lib/hft/stores/scan-draft.ts';
 
 type Kind='IN'|'OUT'|'COUNT'|'TRANSFER'|'RETURN';
 type FormData={
@@ -97,6 +99,14 @@ export default function StoresOperationsPage(){
  async function signOut(){clearAccess();try{const r=await fetch('/api/hft/live-masters/signout',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!r.ok||(await r.json()).state!=='SIGNED_OUT')throw Error('SIGNOUT_UNCONFIRMED');setFeedback('Signed out. Original request evidence retained.');}catch{setFeedback('Sign-out could not be confirmed. Close this tab or sign in again.');}}
  function update<K extends keyof FormData>(key:K,value:FormData[K]){
   if(busy||readBusy)return;setForm(current=>({...current,[key]:value}));setLast(null);
+ }
+ function applyScannedIdentity(identity:ScanIdentity){
+  if(!context||!selected?.stockRead||context.expiresAt<=Date.now()/1000||busy||readBusy||pending||trackingBlocked||posting.current||activeContext.current!==context.contextId)throw Error('SCAN_ACCESS_OR_REQUEST_CHANGED');
+  const keys=['itemCode','productVersion','leafLocationId','serialNo','batchNo'] as const;
+  if(keys.some(k=>form[k]&&form[k]!==identity[k]))throw Error('SCAN_CONFLICT_CLEAR_EXISTING_FIELDS_FIRST');
+  const tracking=identity.serialNo?'SERIAL':identity.batchNo?'BATCH':'NONE';
+  if(form.controlType!=='NONE'&&form.controlType!==tracking)throw Error('SCAN_CONFLICT_TRACKING');
+  setForm(current=>({...current,...identity,controlType:tracking}));setLast(null);setReadResult(null);
  }
  function switchKind(next:Kind){setKind(next);setLast(null);
   setFeedback('Mode changed. No pending data have been saved or posted.');}
@@ -197,6 +207,7 @@ export default function StoresOperationsPage(){
     aria-pressed={kind===x} onClick={()=>switchKind(x)} className={kind===x?styles.selected:undefined}>
      {captions[x].title}</button>)}
   </nav>
+  {context&&selected?.stockRead?<ScanFirst key={context.contextId+':'+form.legalEntityId+':'+form.siteId+':'+form.warehouseId} scope={selected.scope} contextId={context.contextId} expiresAt={context.expiresAt} disabled={busy||readBusy||!!pending||trackingBlocked||kind!=='IN'} apply={applyScannedIdentity}/>:null}
   <form onSubmit={e=>void submit(e)} className={styles.form}>
    <section className="panel"><h2>Authority scope</h2><div className={styles.fields}>
     <label>Assigned warehouse<select disabled={!context||busy||readBusy||!!pending} value={form.warehouseId} onChange={e=>{const next=context?.capabilities.find(x=>x.scope.warehouseId===e.target.value&&(x.receive||x.stockRead));if(next){setForm({...initial,...next.scope});setLast(null);setReadResult(null);}}}>

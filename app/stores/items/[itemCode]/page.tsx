@@ -2,7 +2,7 @@
 import Link from 'next/link';
 /* eslint-disable @next/next/no-img-element -- Blob URLs are identity-scoped,
  * SHA-256 verified HFT-owned image bytes; Next optimizer cannot handle them. */
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {useParams} from 'next/navigation';
 
 type Angle='PRIMARY'|'FRONT'|'BACK'|'SIDE'|'LABEL'|'DETAIL';
@@ -36,6 +36,9 @@ function PhotoTile({photo,scope,itemCode}:{photo:Photo;scope:{
     const blob=await response.blob();
     if(!['image/jpeg','image/png','image/webp'].includes(blob.type))
      throw new Error('Verified image content type invalid');
+    if(blob.size<1||blob.size>15000000||response.headers.get('X-Content-SHA256')!==photo.sha256)throw Error('Verified image evidence mismatch');
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+    if(digest!==photo.sha256||blob.type!==photo.mimeType)throw Error('Verified image bytes mismatch');
     if(abort.signal.aborted)return;
     url=URL.createObjectURL(blob);setSrc(url);setStatus('Approved image');
    }catch(error){
@@ -43,7 +46,7 @@ function PhotoTile({photo,scope,itemCode}:{photo:Photo;scope:{
    }
   })();
   return ()=>{abort.abort();if(url)URL.revokeObjectURL(url);};
- },[photo.mediaId,photo.versionCode,itemCode,scope]);
+ },[photo.mediaId,photo.versionCode,photo.sha256,photo.mimeType,itemCode,scope]);
  return <figure className="item-photo-tile">
   {src?<img src={src} alt={photo.role.toLowerCase()+' view of '+itemCode+
    ' product version '+photo.versionCode} loading="lazy" />:
@@ -62,9 +65,12 @@ export default function ItemVersionGallery(){
  const [message,setMessage]=useState('No verified item version census loaded.');
  const scope=useMemo(()=>({legalEntityId:legalEntityId.trim(),siteId:siteId.trim(),
   warehouseId:warehouseId.trim()}),[legalEntityId,siteId,warehouseId]);
+ const loadEpoch=useRef(0);
+ function resetScope(){loadEpoch.current++;setGallery(null);setSelected('');setBusy(false);setMessage('Scope changed. Reload the verified item version register.');}
+ useEffect(()=>()=>{loadEpoch.current++;},[]);
  const version=gallery?.versions.find(v=>v.versionCode===selected);
  async function load(){
-  setBusy(true);setGallery(null);setSelected('');
+  const epoch=++loadEpoch.current;setBusy(true);setGallery(null);setSelected('');
   setMessage('Checking verified session, HFT version census and photo approvals.');
   try{
    const response=await fetch('/api/hft/items/gallery',{
@@ -73,6 +79,7 @@ export default function ItemVersionGallery(){
     body:JSON.stringify({action:'LIST',...scope,itemCode})
    });
    const result=await response.json() as JsonReply;
+   if(epoch!==loadEpoch.current)return;
    if(!response.ok)throw new Error(result.code||'Item version source unavailable');
    if(result.state!=='AVAILABLE'||!result.gallery||
      result.gallery.itemCode!==itemCode||!Array.isArray(result.gallery.versions)||
@@ -83,8 +90,8 @@ export default function ItemVersionGallery(){
    setMessage(data.status==='COMPLETE'?
     'Every recorded version has approved primary metadata. Image bytes are separately verified when viewed.':
     'One or more versions lack approved primary metadata. Actual image bytes remain separately verified.');
-  }catch(error){setMessage(error instanceof Error?error.message:'Item gallery unavailable');}
-  finally{setBusy(false);}
+  }catch(error){if(epoch===loadEpoch.current)setMessage(error instanceof Error?error.message:'Item gallery unavailable');}
+  finally{if(epoch===loadEpoch.current)setBusy(false);}
  }
  return <main className="masters-shell">
   <header className="masters-head">
@@ -101,11 +108,11 @@ export default function ItemVersionGallery(){
     <h2>Verified version register</h2></div><span className="status">SIGNED READ ONLY</span></div>
    <div className="masters-scope">
     <label>Legal entity ID<input required value={legalEntityId}
-     onChange={e=>setEntity(e.target.value)} placeholder="Authorized entity"/></label>
+     onChange={e=>{resetScope();setEntity(e.target.value);}} placeholder="Authorized entity"/></label>
     <label>Site ID<input required value={siteId}
-     onChange={e=>setSite(e.target.value)} placeholder="Authorized site"/></label>
+     onChange={e=>{resetScope();setSite(e.target.value);}} placeholder="Authorized site"/></label>
     <label>Warehouse ID<input required value={warehouseId}
-     onChange={e=>setWarehouse(e.target.value)} placeholder="Authorized warehouse"/></label>
+     onChange={e=>{resetScope();setWarehouse(e.target.value);}} placeholder="Authorized warehouse"/></label>
    </div>
    <p className="masters-help">Scope selectors never grant permission. The server validates
     your signed session and current warehouse grant before any data is returned.</p>
