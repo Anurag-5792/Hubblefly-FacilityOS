@@ -2,8 +2,10 @@
 /* eslint-disable @next/next/no-img-element -- verified local image/QR bytes, not remote assets. */
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {mergeRegisteredScan,QR_KINDS,SCAN_MODES,type QrKind,type ScanMode,type RegisteredDraft} from '../../../lib/hft/stores/registered-scan.ts';
+import {QR_KINDS,SCAN_MODES,type QrKind,type ScanMode} from '../../../lib/hft/stores/registered-scan.ts';
 import styles from './identity.module.css';
+import MultilinePanel from './multiline-panel';
+import {newLine,editLine,removeLine,routeRegisteredScan,type Line} from '../../../lib/hft/stores/multiline-draft.ts';
 type Context={legalEntityId:string;siteId:string;expiresAt:number;scopes:{warehouseId:string;permissions:string[]}[];registrationWarehouses:string[]};
 type Capture={captureId:string;photoRole:string;sha256:string;previousCaptureId:string|null;published:boolean};
 type Version={productVersion:string;versionState:string;approvedPrimaryCount:number;approvedPrimaryMediaId:string|null;pendingCaptures:Capture[]};
@@ -37,7 +39,7 @@ async function verifiedImage(result:Record<string,unknown>):Promise<string>{
 }
 export default function StoresIdentity(){
  const [ctx,setCtx]=useState<Context|null>(null),[warehouse,setWarehouse]=useState(''),[busy,setBusy]=useState(false),[held,setHeld]=useState(false),[status,setStatus]=useState('Checking registered employee session…');
- const [mode,setMode]=useState<ScanMode>('IN'),[slot,setSlot]=useState<''|'sourceLeafId'|'destinationLeafId'>(''),[draft,setDraft]=useState<RegisteredDraft>({}),[raw,setRaw]=useState(''),[camera,setCamera]=useState(false);
+ const [mode,setMode]=useState<ScanMode>('IN'),[slot,setSlot]=useState<''|'sourceLeafId'|'destinationLeafId'>(''),[lines,setLines]=useState<readonly Line[]>([]),[selected,setSelected]=useState(''),[pendingScan,setPendingScan]=useState<{reply:Record<string,unknown>;candidates:readonly string[]}|null>(null),[raw,setRaw]=useState(''),[camera,setCamera]=useState(false);
  const [kind,setKind]=useState<QrKind>('ITEM'),[objectId,setObjectId]=useState(''),[item,setItem]=useState(''),[version,setVersion]=useState(''),[trace,setTrace]=useState(''),[alias,setAlias]=useState(''),[reason,setReason]=useState(''),[evidence,setEvidence]=useState('');
  const [label,setLabel]=useState<{code:string;image:string;kind:string}|null>(null),[revokeConfirmed,setRevokeConfirmed]=useState(false);
  const [photoItem,setPhotoItem]=useState(''),[photoVersion,setPhotoVersion]=useState(''),[angle,setAngle]=useState('PRIMARY'),[versions,setVersions]=useState<Version[]>([]),[file,setFile]=useState<File|null>(null),[rights,setRights]=useState(''),[approval,setApproval]=useState(''),[approvalReason,setApprovalReason]=useState(''),[confirmed,setConfirmed]=useState(false),[preview,setPreview]=useState<{id:string;src:string;approved:boolean}|null>(null);
@@ -45,7 +47,7 @@ export default function StoresIdentity(){
  const invalidate=useCallback(()=>{epoch.current++;abort.current?.abort();busyRef.current=false;},[]);
  const owner=!!ctx?.registrationWarehouses.includes(warehouse);
  const allowed=!!ctx&&ctx.expiresAt>Date.now()/1000&&ctx.scopes.some(s=>s.warehouseId===warehouse&&s.permissions.length>0);
- const reset=useCallback(()=>{setDraft({});setRaw('');setLabel(null);setVersions([]);setPhotoVersion('');setFile(null);setPreview(null);setConfirmed(false);setRevokeConfirmed(false);setSlot('');setCamera(false);},[]);
+ const reset=useCallback(()=>{setLines([]);setSelected('');setPendingScan(null);setRaw('');setLabel(null);setVersions([]);setPhotoVersion('');setFile(null);setPreview(null);setConfirmed(false);setRevokeConfirmed(false);setSlot('');setCamera(false);},[]);
  useEffect(()=>{
   const ctl=new AbortController(),n=++epoch.current;
   void post('/api/hft/employee-account',{action:'CONTEXT'},ctl.signal).then(r=>{
@@ -69,9 +71,27 @@ export default function StoresIdentity(){
  }
  async function scan(code:string){
   if(!ctx||!code)return;
+  if(busyRef.current){setStatus('A scan is being checked. Scan this label again after the result.');return;}
+  if(pendingScan){setStatus('Choose or cancel the pending ambiguous scan first.');return;}
   await run(async call=>{const result=await call({action:'RESOLVE',code});
-   const next=mergeRegisteredScan(draft,result,{legalEntityId:ctx.legalEntityId,siteId:ctx.siteId,warehouseId:warehouse},mode,slot||undefined);
-   setDraft(next);setRaw('');setStatus('Resolved '+String(result.kind)+'. Fields populated; no transaction posted.');
+   const source=lines.length?lines:newLine([],crypto.randomUUID());
+   const next=routeRegisteredScan(source,result,{legalEntityId:ctx.legalEntityId,siteId:ctx.siteId,warehouseId:warehouse},mode,slot||undefined);
+   setRaw('');
+   if(next.state==='CHOOSE_LINE'){setLines(source);setPendingScan({reply:result,candidates:next.candidates});setStatus('Multiple compatible lines. Choose where to apply this scan.');}
+   else{setLines(next.lines);setSelected(next.lineId);setStatus('Resolved '+String(result.kind)+'. Fields populated; no transaction posted.');}
+  });
+ }
+ function choosePending(id:string){
+  if(!ctx||!pendingScan||busyRef.current)return;
+  // Re-resolve the original registered code rather than trust a held
+  // result across a later decision (revocation/scope may have changed).
+  const code=pendingScan.reply.code;
+  if(typeof code!=='string')return;
+  void run(async call=>{
+   const result=await call({action:'RESOLVE',code});
+   const next=routeRegisteredScan(lines,result,{legalEntityId:ctx.legalEntityId,siteId:ctx.siteId,warehouseId:warehouse},mode,slot||undefined,id);
+   if(next.state!=='APPLIED')throw Error('HF103_LINE_CHOICE_DENIED');
+   setLines(next.lines);setSelected(id);setPendingScan(null);setStatus('Scan applied to selected line. No transaction posted.');
   });
  }
  const scanRef=useRef(scan);
@@ -113,16 +133,20 @@ export default function StoresIdentity(){
  return <main className={"masters-shell "+styles.printRoot}>
  <header className="masters-head"><div><Link href="/employee/account">Employee account</Link><h1>Stores identity and photographs</h1><p>Registered QR lookup, label issuance and version-specific evidence. No stock posting from this workspace.</p></div></header>
  {!ctx&&<a href="/api/hft/live-masters/auth/start?return=employee">Sign in with registered email</a>}
- {ctx&&<section className="panel"><label>Assigned warehouse <select value={warehouse} disabled={busy} onChange={e=>{setWarehouse(e.target.value);reset();}}>{ctx.scopes.map(s=><option key={s.warehouseId}>{s.warehouseId}</option>)}</select></label></section>}
+ {ctx&&<section className="panel"><label>Assigned warehouse <select value={warehouse} disabled={busy} onChange={e=>{if(lines.length&&!window.confirm('Discard all unposted lines and change warehouse?'))return;setWarehouse(e.target.value);reset();}}>{ctx.scopes.map(s=><option key={s.warehouseId}>{s.warehouseId}</option>)}</select></label></section>}
  <p role="status" aria-live="polite">{status}</p>{held&&<p role="alert">A write was unconfirmed. Reconcile the original operation before further writes.</p>}
  {allowed&&<section className="panel"><h2>Universal scan preparation</h2><div className={styles.fields}>
- <label>Operation <select value={mode} disabled={busy} onChange={e=>{setMode(e.target.value as ScanMode);setDraft({});setSlot('');}}>{SCAN_MODES.map(x=><option key={x}>{x}</option>)}</select></label>
- {mode==='TRANSFER'&&<label>For a new bin scan, select its purpose <select value={slot} disabled={busy} onChange={e=>setSlot(e.target.value as typeof slot)}><option value="">Choose if ambiguous</option><option value="sourceLeafId">Source</option><option value="destinationLeafId">Destination</option></select></label>}
+ <label>Operation <select value={mode} disabled={busy} onChange={e=>{if(lines.length&&!window.confirm('Discard all unposted draft lines and change operation?'))return;setMode(e.target.value as ScanMode);setLines([]);setSelected('');setPendingScan(null);setSlot('');}}>{SCAN_MODES.map(x=><option key={x}>{x}</option>)}</select></label>
+ {mode==='TRANSFER'&&<label>For a new bin scan, select its purpose <select value={slot} disabled={busy||!!pendingScan} onChange={e=>setSlot(e.target.value as typeof slot)}><option value="">Choose if ambiguous</option><option value="sourceLeafId">Source</option><option value="destinationLeafId">Destination</option></select></label>}
  <label>Registered code or alias <input value={raw} maxLength={128} disabled={busy} onChange={e=>setRaw(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void scan(raw);}}}/></label></div>
  <p>Handheld F9 prefix and Enter suffix, or use the camera. Scan in any order.</p>
- <button type="button" disabled={busy||!raw} onClick={()=>void scan(raw)}>Resolve scan</button> <button type="button" disabled={busy} onClick={()=>setCamera(v=>!v)}>{camera?'Stop camera':'Scan with camera'}</button> <button type="button" disabled={busy} onClick={()=>{setDraft({});setRaw('');}}>Clear / new line</button>
+ <button type="button" disabled={busy||!raw} onClick={()=>void scan(raw)}>Resolve scan</button> <button type="button" disabled={busy} onClick={()=>setCamera(v=>!v)}>{camera?'Stop camera':'Scan with camera'}</button> <button type="button" disabled={busy||!lines.length} onClick={()=>{if(window.confirm('Discard all unposted draft lines?')){setLines([]);setSelected('');setPendingScan(null);setRaw('');}}}>Clear all draft lines</button>
  {camera&&<video className={styles.video} ref={video} muted playsInline aria-label="QR camera preview"/>}
- <dl className={styles.fields}>{Object.entries(draft).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+ {pendingScan&&<div role="alert"><p>Choose the line for this scan:</p>{pendingScan.candidates.map(id=><button key={id} type="button" disabled={busy} onClick={()=>choosePending(id)}>Apply to line {lines.findIndex(l=>l.id===id)+1}</button>)} <button type="button" disabled={busy} onClick={()=>{setPendingScan(null);setStatus('Pending scan canceled.');}}>Cancel pending scan</button></div>}
+ <MultilinePanel lines={lines} scope={{legalEntityId:ctx!.legalEntityId,siteId:ctx!.siteId,warehouseId:warehouse}} mode={mode} disabled={busy||!!pendingScan} selected={selected} onSelect={setSelected}
+ onAdd={()=>{try{const id=crypto.randomUUID();setLines(newLine(lines,id));setSelected(id);}catch(e){setStatus(e instanceof Error?e.message:'Cannot add line');}}}
+ onRemove={id=>{setLines(removeLine(lines,id));if(selected===id)setSelected('');}}
+ onEdit={(id,key,value)=>{try{setLines(editLine(lines,id,mode,key,value));}catch(e){setStatus(e instanceof Error?e.message:'Invalid field');}}}/>
  <p>Actual quantity, approval, QC result and final posting must be supplied through the protected transaction workflow.</p></section>}
  {allowed&&owner&&<section className="panel"><h2>Governed labels</h2><div className={styles.fields}>
  <label>Label type <select value={kind} disabled={busy} onChange={e=>setKind(e.target.value as QrKind)}>{QR_KINDS.map(x=><option key={x}>{x}</option>)}</select></label>
