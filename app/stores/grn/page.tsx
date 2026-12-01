@@ -100,7 +100,7 @@ export default function GrnWorkflow(){
   throw Error('HF105_SCAN_KIND_OR_CONTEXT_UNAVAILABLE');
  });}
  return <main className="masters-shell">
- <header className="masters-head"><div><Link href="/stores/identity">Stores QR and photographs</Link><h1>Goods receipt and QC</h1><p>Canonical invoice-linked drafts and inspection observations. Posting is not enabled here.</p></div></header>
+ <header className="masters-head"><div><Link href="/stores/identity">Stores QR and photographs</Link><h1>Goods receipt and QC</h1><Link href="/stores/receiving">Invoice admission and partial inspections</Link><p>Canonical invoice-linked drafts and inspection observations. Posting is not enabled here.</p></div></header>
  {!ctx&&<Link href="/employee/account">Open employee account</Link>}
  <p role="status" aria-live="polite">{status}</p>
  {ctx&&<section className="panel"><label>Assigned warehouse <select disabled={busy||held} value={warehouse} onChange={e=>{if((invoice||doc)&&!window.confirm('Discard unposted screen input and change warehouse?'))return;setWarehouse(e.target.value);clear();}}>{ctx.scopes.map(s=><option key={s.warehouseId}>{s.warehouseId}</option>)}</select></label></section>}
