@@ -1,3 +1,4 @@
+import {grnWorkflowProfileAdmitted} from '../../../../lib/hft/stores/grn-workflow-profile.ts';
 import {qrMediaProfileAdmitted} from '../../../../lib/hft/stores/qr-media-profile.ts';
 import {employeeLoginProfileAdmitted} from '../../../../lib/hft/live/employee-login-profile.ts';
 import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
@@ -24,7 +25,7 @@ export async function POST(req:Request){
    exactKeys(p,['action']);const c=await currentEmployee(process.env,a),at=new Date().toISOString(),access=employeeAccess(c,at);
    const registrationWarehouses=c.assignments.filter(x=>rolesAt(x,at).includes('OWNER_ADMIN')).map(x=>x.scope.warehouseId);
    if(a.exp<=Date.now()/1000)return fail(401,'HF101_SESSION_REQUIRED');
-   return Response.json({...access,employeeId:c.employeeId,fullName:c.fullName,email:c.email,legalEntityId:c.legalEntityId,siteId:c.siteId,expiresAt:a.exp,registrationWarehouses,...(qrMediaProfileAdmitted(process.env)?{qrMediaAvailable:true}:{})},{headers});
+   return Response.json({...access,employeeId:c.employeeId,fullName:c.fullName,email:c.email,legalEntityId:c.legalEntityId,siteId:c.siteId,expiresAt:a.exp,registrationWarehouses,...(qrMediaProfileAdmitted(process.env)?{qrMediaAvailable:true}:{}),...(grnWorkflowProfileAdmitted(process.env)?{grnWorkflowAvailable:true}:{})},{headers});
   }
   if(p.action==='DIRECTORY'){
    exactKeys(p,['action','warehouseId','query']);const warehouseId=identifier(p.warehouseId);
