@@ -31,7 +31,7 @@ test('manual quantity and existing P0 validation, QR cannot approve or post',()=
   assert.throws(()=>prepareLine(lines[0],scope,mode));
   for(const [key,v] of Object.entries({quantity:'2.5',receiptKey:'REC1',qcState:'PENDING'}))lines=editLine(lines,a,mode,key,v);
   const p=prepareLine(lines[0],scope,mode);assert.equal(p.state,'VALIDATED_NOT_POSTED');assert.equal(p.stockChanged,false);assert.equal(p.durable,false);assert.equal(p.request.quantity,'2.5');
-  if(p.request.kind==='IN'){assert.equal(p.request.grnId,'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA');assert.equal(p.request.qcState,'PENDING');}
+  if('grnId' in p.request){assert.equal(p.request.grnId,'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA');assert.equal(p.request.qcState,'PENDING');}
  }
 });
 test('manual conflict and transfer ambiguity, independent line validation',()=>{
@@ -42,4 +42,24 @@ test('manual conflict and transfer ambiguity, independent line validation',()=>{
  transfer=apply(transfer,r('LOCATION',{locationId:'BIN2',leaf:true}),'TRANSFER',b,'destinationLeafId');
  assert.equal(transfer[0].resolved.sourceLeafId,'BIN1');assert.equal(transfer[0].resolved.destinationLeafId,'BIN2');
  assert.throws(()=>prepareLine(transfer[0],scope,'TRANSFER'));
+});
+
+test('complete OUT, return, transfer and count requests reuse exact existing contracts',()=>{
+ const employee=r('EMPLOYEE',{employeeId:'EMP1'});
+ const issue=r('ISSUE',{issueDocumentId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',employeeId:'EMP1'});
+ const ret=r('RETURN',{returnDocumentId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',employeeId:'EMP1'});
+ const transfer=r('TRANSFER',{transferDocumentId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',itemCode:'PART1',productVersion:'V1',sourceLeafId:'BIN1',destinationLeafId:'BIN2'});
+ const count=r('COUNT',{sessionId:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',stockEpoch:'EPOCH1'});
+ const scenarios:{mode:ScanMode;scans:unknown[];manual:Record<string,string>}[]=[
+  {mode:'OUT',scans:[issue,bin,employee,item('PART1')],manual:{quantity:'1',fragmentId:'FRAG1',purpose:'Fixture issue only'}},
+  {mode:'RETURN',scans:[ret,bin,employee,item('PART1')],manual:{quantity:'1',returnLineKey:'RET1',originalIssueId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',inspectionEvidenceId:'INSPECT1',inspectedCondition:'GOOD'}},
+  {mode:'TRANSFER',scans:[transfer,item('PART1')],manual:{quantity:'1',reason:'Fixture transfer only'}},
+  {mode:'COUNT',scans:[count,item('PART1'),bin],manual:{quantity:'0',lineId:'LINE1',condition:'GOOD',inventoryState:'LOOSE',evidenceId:'COUNT1'}}
+ ];
+ for(const scenario of scenarios){
+  let lines=newLine([],a);for(const v of scenario.scans)lines=apply(lines,v,scenario.mode);
+  for(const [k,v] of Object.entries(scenario.manual))lines=editLine(lines,a,scenario.mode,k,v);
+  const p=prepareLine(lines[0],scope,scenario.mode);
+  assert.equal(p.request.kind,scenario.mode);assert.equal(p.stockChanged,false);assert.equal(p.durable,false);assert.equal(p.businessAuthorityVerified,false);
+ }
 });

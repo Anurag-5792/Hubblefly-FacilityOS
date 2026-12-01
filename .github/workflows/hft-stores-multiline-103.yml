@@ -26,3 +26,5 @@ jobs:
         run: npm run build
       - name: Actual signed-out and stock-route denial
         run: node tests/browser/hf102-identity-http.mjs
+      - name: Mounted Chromium multi-line scanner and print workflow
+        run: node tests/browser/hf103-multiline-mounted.mjs
