@@ -26,5 +26,7 @@ jobs:
         run: npm run lint && npm run typecheck
       - name: Build exact application candidate
         run: npm run build
+      - name: Actual application HTTP signed-out and stock denial
+        run: node tests/browser/hf102-identity-http.mjs
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=moderate
