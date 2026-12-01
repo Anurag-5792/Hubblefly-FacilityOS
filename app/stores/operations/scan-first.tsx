@@ -9,6 +9,9 @@ export default function ScanFirst({scope,contextId,expiresAt,disabled,apply}:Pro
  const [draft,setDraft]=useState(emptyScanDraft),[raw,setRaw]=useState(''),[status,setStatus]=useState('Scan typed locator codes in any order. Nothing is verified yet.'),[busy,setBusy]=useState(false),[camera,setCamera]=useState(false);
  const draftRef=useRef(emptyScanDraft),active=useRef(true),abort=useRef<AbortController|null>(null);
  const video=useRef<HTMLVideoElement>(null);
+ const currentApply=useRef(apply);
+ useEffect(()=>{currentApply.current=apply;},[apply]);
+ useEffect(()=>{if(disabled)abort.current?.abort();},[disabled]);
  const usable=!disabled&&expiresAt>Date.now()/1000;
  const accept=useCallback((value:string)=>{
   if(!usable||busy)return;
@@ -68,7 +71,7 @@ export default function ScanFirst({scope,contextId,expiresAt,disabled,apply}:Pro
    if(!res.ok)throw Error(res.status===401||res.status===403?'SCAN_ACCESS_ENDED':'SCAN_PROTECTED_SOURCE_UNAVAILABLE');
    const identity=verifiedScanIdentity(current,scope,await res.json());
    if(!active.current||ctl.signal.aborted||expiresAt<=Date.now()/1000||draftRef.current!==current)return;
-   apply(identity);setStatus('Exact existing stock identity verified and populated. Enter actual quantity, UOM and required transaction evidence separately.');
+   currentApply.current(identity);setStatus('Exact existing stock identity verified and populated. Enter actual quantity, UOM and required transaction evidence separately.');
   }catch(e){if(active.current&&!ctl.signal.aborted)setStatus(e instanceof Error?e.message:'SCAN_READBACK_UNAVAILABLE');}
   finally{if(active.current)setBusy(false);}
  }
