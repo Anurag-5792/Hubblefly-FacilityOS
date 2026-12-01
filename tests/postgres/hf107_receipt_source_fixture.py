@@ -292,8 +292,20 @@ GRANT EXECUTE ON FUNCTION hft_grn_workflow.receiving_v3(text,text,text,text,bigi
         assert q("SELECT sum(received_micro) FROM hft.supplier_invoice_line;").stdout.strip()=="0"
         for table in ("protected_stock_approval","stock_entry","stock_command","stock_account","serial_registry"):
             assert q("SELECT count(*) FROM hft."+table+";").stdout.strip()=="0"
-        denied=q("SELECT has_function_privilege(current_user,'hft.hf107_issue_receipt_source_v1(text,text,text,text,bigint,bigint,text,text,jsonb)','EXECUTE');",user="hft_r1_grn_workflow_np_login");assert denied.stdout.strip()=="f"
+        denied=q("SELECT has_function_privilege(current_user,p.oid,'EXECUTE') FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft' AND p.proname='hf107_issue_receipt_source_v1';",user="hft_r1_grn_workflow_np_login");assert denied.stdout.strip()=="f"
         denied=q("INSERT INTO hft.grn_partial_receipt(grn_id) VALUES(gen_random_uuid());",user="hft_r1_grn_workflow_np_login",check=False);assert denied.returncode and "permission denied" in denied.stderr
+        # Exact type-discriminated revision triggers work on original ISSUE
+        # and RETURN headers too. No stock source or authorization created.
+        q("INSERT INTO hft.material_issue(id,legal_entity_id,warehouse_id,employee_id,purpose,status,prepared_by) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','HF102-HFT','HF102-WH','HF102-BUYER','Fixture draft','DRAFT','FIXTURE');")
+        q("UPDATE hft.material_issue SET status='CHECKED' WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';")
+        assert q("SELECT authorization_revision FROM hft.material_issue WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';").stdout.strip()=="1"
+        q("UPDATE hft.material_issue SET purpose='Fixture changed purpose' WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';")
+        assert q("SELECT authorization_revision FROM hft.material_issue WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';").stdout.strip()=="2"
+        q("INSERT INTO hft.material_return(id,issue_id,condition,status,legal_entity_id,warehouse_id) VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','PENDING_INSPECTION','DRAFT','HF102-HFT','HF102-WH');")
+        q("UPDATE hft.material_return SET status='INSPECTED' WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';")
+        assert q("SELECT authorization_revision FROM hft.material_return WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';").stdout.strip()=="1"
+        q("UPDATE hft.material_return SET condition='GOOD' WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';")
+        assert q("SELECT authorization_revision FROM hft.material_return WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';").stdout.strip()=="2"
         print("HF107_RECEIPT_SOURCE_PG18=PASS; actual canonical two partial receipt rows, original P2 revision and typed source resolver, independent role/leaf/duplicate/replay/atomic rollback denial; no approvals or stock/counter mutations; full writer not installed or executed")
     finally:f.run("rm","-f",f.C,check=False)
 if __name__=="__main__":main()
