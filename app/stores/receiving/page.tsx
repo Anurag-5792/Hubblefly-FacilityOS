@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {formatQuantity} from '../../../lib/hft/domain/quantity.ts';
+import {prepareIssuedReceive,assertReceiptSourceBatch} from '../../../lib/hft/stores/receipt-source-contract.ts';
 import {receivingWrites} from '../../../lib/hft/stores/receiving-contract.ts';
 import styles from '../identity/identity.module.css';
 type Context={legalEntityId:string;siteId:string;expiresAt:number;scopes:{warehouseId:string;permissions:string[]}[];grnWorkflowAvailable?:boolean};
@@ -27,10 +28,11 @@ export default function Receiving(){
  const [ctx,setCtx]=useState<Context|null>(null),[warehouse,setWarehouse]=useState(''),[busy,setBusy]=useState(false),[status,setStatus]=useState('Checking current employee access…'),[held,setHeld]=useState(false),[original,setOriginal]=useState('');
  const [supplier,setSupplier]=useState(''),[supplierName,setSupplierName]=useState(''),[number,setNumber]=useState(''),[date,setDate]=useState(''),[lines,setLines]=useState<InvoiceLine[]>([blank()]),[invoiceId,setInvoiceId]=useState(''),[invoice,setInvoice]=useState<AdmittedInvoice|null>(null);
  const [grnId,setGrnId]=useState(''),[grn,setGrn]=useState<Grn|null>(null),[fragments,setFragments]=useState<Fragment[]>([]),[lineNo,setLineNo]=useState(''),[fragmentKey,setFragmentKey]=useState(''),[quantity,setQuantity]=useState(''),[batch,setBatch]=useState(''),[serial,setSerial]=useState(''),[qcResult,setQcResult]=useState(''),[reference,setReference]=useState('');
+ const [receiptBatch,setReceiptBatch]=useState<Record<string,unknown>|null>(null),[destinations,setDestinations]=useState<Record<string,string>>({}),[receiptRequest,setReceiptRequest]=useState(''),[prepared,setPrepared]=useState('');
  const [selected,setSelected]=useState(''),[reason,setReason]=useState(''),[digest,setDigest]=useState(''),[label,setLabel]=useState('');
  const active=useRef(0),lock=useRef(false),abort=useRef<AbortController|null>(null);
  const invalidate=useCallback(()=>{active.current++;abort.current?.abort();lock.current=false;},[]);
- const reset=useCallback(()=>{setSupplier('');setSupplierName('');setNumber('');setDate('');setLines([blank()]);setInvoiceId('');setInvoice(null);setGrnId('');setGrn(null);setFragments([]);setLineNo('');setFragmentKey('');setQuantity('');setBatch('');setSerial('');setQcResult('');setReference('');setSelected('');setReason('');setDigest('');setLabel('');},[]);
+ const reset=useCallback(()=>{setSupplier('');setSupplierName('');setNumber('');setDate('');setLines([blank()]);setInvoiceId('');setInvoice(null);setGrnId('');setGrn(null);setFragments([]);setLineNo('');setFragmentKey('');setQuantity('');setBatch('');setSerial('');setQcResult('');setReference('');setSelected('');setReason('');setDigest('');setLabel('');setReceiptBatch(null);setDestinations({});setPrepared('');},[]);
  useEffect(()=>{const ctl=new AbortController(),n=++active.current;void post('/api/hft/employee-account',{action:'CONTEXT'},ctl.signal).then(x=>{
   if(ctl.signal.aborted||n!==active.current)return;
   const c=x as unknown as Context;if(c.grnWorkflowAvailable!==true||!Array.isArray(c.scopes)||!c.scopes.every(s=>typeof s.warehouseId==='string'&&Array.isArray(s.permissions))||c.expiresAt<=Date.now()/1000)throw Error('HF106_CONTEXT_DENIED');
@@ -56,7 +58,7 @@ export default function Receiving(){
  async function readGrn(call:(p:Record<string,unknown>)=>Promise<Record<string,unknown>>,id:string){
   const x=await call({action:'READ_GRN',grnId:id});
   if(x.state!=='GRN_READ'||x.grnId!==id||x.durable!==true||!Array.isArray(x.lines)||!x.lines.every(l=>l&&typeof l.orderedMicro==='string'&&/^\d+$/.test(l.orderedMicro)))throw Error('HF106_GRN_READBACK_DENIED');
-  const f=fragmentRead(await call({action:'READ_FRAGMENTS',grnId:id}),id);setGrn(x as unknown as Grn);setGrnId(id);setFragments(f);setSelected('');
+  const f=fragmentRead(await call({action:'READ_FRAGMENTS',grnId:id}),id);setReceiptBatch(null);setDestinations({});setPrepared('');setGrn(x as unknown as Grn);setGrnId(id);setFragments(f);setSelected('');
  }
  function updateLine(index:number,key:keyof InvoiceLine,value:string){setLines(old=>old.map((x,i)=>i===index?{...x,[key]:value}:x));}
  function supplierLookup(){void run(async call=>{setSupplierName('');const x=await call({action:'LOOKUP_SUPPLIER',supplierId:supplier});if(x.state!=='ACTIVE_SUPPLIER_READ'||x.supplierId!==supplier||typeof x.legalName!=='string')throw Error('HF106_SUPPLIER_READBACK_DENIED');setSupplierName(x.legalName);setStatus('Active canonical supplier verified.');});}
@@ -72,6 +74,22 @@ export default function Receiving(){
    else{if(typeof x.grnId!=='string')throw Error('HF106_COMMIT_UNCONFIRMED');setFragments(fragmentRead(current,x.grnId));setSelected(String(x.fragmentId??''));}
    setReason('');setDigest('');setStatus(action==='RELEASE_FRAGMENT'?'Independent release evidence saved. Canonical receipt and protected posting still required.':'Persisted and independently read back. No stock changed.');
   },requestId);
+ }
+ function issueReceiptSources(){
+  if(!ctx||!grn||!owner||!canWrite||!fragments.some(f=>f.released)||fragments.filter(f=>f.released).some(f=>!destinations[f.fragmentId]))return;
+  if(!window.confirm('Authorize the selected exact released fragments and certified destination references as canonical receipt sources? This seals one source batch for this GRN. No stock is posted.'))return;
+  const requestId=crypto.randomUUID();setReceiptRequest(requestId);
+  void run(async call=>{const x=await call({action:'ISSUE_RECEIPT_SOURCE',requestId,grnId:grn.grnId,reason:reason.trim(),evidenceSha256:digest,confirm:true,fragments:fragments.filter(f=>f.released).map(f=>({fragmentId:f.fragmentId,expectedInspectionId:f.inspectionId,leafLocationId:destinations[f.fragmentId]}))});
+   const scope={legalEntityId:ctx.legalEntityId,siteId:ctx.siteId,warehouseId:warehouse};assertReceiptSourceBatch(x,scope,requestId);await readGrn(call,grn.grnId);setReceiptBatch(x);setReason('');setDigest('');setStatus('Canonical receipt sources authorized and independently read back. Protected posting still required.');},requestId);
+ }
+ function recoverReceiptSources(){
+  if(!ctx||!receiptRequest)return;
+  void run(async call=>{const x=await call({action:'READ_RECEIPT_SOURCE',requestId:receiptRequest});assertReceiptSourceBatch(x,{legalEntityId:ctx.legalEntityId,siteId:ctx.siteId,warehouseId:warehouse},receiptRequest);await readGrn(call,String(x.grnId));setReceiptBatch(x);if(original===receiptRequest)setHeld(false);setStatus('Canonical receipt source batch reconciled. No posting performed.');});
+ }
+ function prepareReceipt(id:string){
+  if(!ctx||!receiptBatch||!receiptRequest)return;
+  try{const op=prepareIssuedReceive(receiptBatch,{legalEntityId:ctx.legalEntityId,siteId:ctx.siteId,warehouseId:warehouse},receiptRequest,id,crypto.randomUUID());setPrepared(JSON.stringify(op,null,2));setStatus('Exact protected RECEIVE request prepared. Separate operator authentication and protected approval are mandatory.');}
+  catch(e){setStatus(e instanceof Error?e.message:'HF107_PREPARATION_DENIED');}
  }
  function recover(){void run(async call=>{const x=await call({action:'READ_RECEIVING_REQUEST',requestId:original});
   if(x.state!=='RECEIVING_REQUEST_RECORDED'||x.requestId!==original||x.durable!==true)throw Error('HF106_RECOVERY_DENIED');
@@ -111,6 +129,12 @@ export default function Receiving(){
  {inspector&&current.result==='FAIL'&&current.reinspectionAuthorized&&<button type="button" disabled={!canWrite||!qcResult||!reference} onClick={()=>write('REINSPECT_FRAGMENT',{fragmentId:current.fragmentId,expectedInspectionId:current.inspectionId,result:qcResult,evidenceReference:reference})}>Record reinspection</button>}
  {checker&&current.result==='PASS'&&!current.checked&&<button type="button" disabled={!canWrite} onClick={()=>write('CHECK_FRAGMENT',{fragmentId:current.fragmentId,expectedInspectionId:current.inspectionId,confirm:true})}>Independently check fragment</button>}
  {owner&&current.checked&&current.result==='PASS'&&<button type="button" disabled={!canWrite} onClick={()=>write('RELEASE_FRAGMENT',{fragmentId:current.fragmentId,expectedInspectionId:current.inspectionId,confirm:true})}>Record independent release evidence</button>}</article>}</>}</section>}
+ {usable&&owner&&<section className="panel"><h2>Canonical partial receipt sources</h2><p>One source authorization batch per GRN. Each already released fragment needs a certified destination. No stock approval or posting is created.</p>
+ {grn?.documentStatus==='DRAFT'&&fragments.filter(f=>f.released).map(f=><label key={f.fragmentId}>Certified destination for {f.fragmentKey}<input value={destinations[f.fragmentId]??''} disabled={busy} onChange={e=>setDestinations(v=>({...v,[f.fragmentId]:e.target.value}))}/></label>)}
+ {grn?.documentStatus==='DRAFT'&&<button type="button" disabled={!canWrite||!fragments.some(f=>f.released)||fragments.filter(f=>f.released).some(f=>!destinations[f.fragmentId])} onClick={issueReceiptSources}>Authorize canonical receipt sources</button>}
+ <label>Receipt issuance request ID <input value={receiptRequest} disabled={busy||held} onChange={e=>{setReceiptRequest(e.target.value);setReceiptBatch(null);setPrepared('');}}/></label><button type="button" disabled={busy||!receiptRequest} onClick={recoverReceiptSources}>Read or reconcile receipt sources</button>
+ {receiptBatch&&<><p>Source revision: {String(receiptBatch.sourceRevision)} · GRN {String(receiptBatch.grnId)}</p>{(receiptBatch.receipts as Record<string,unknown>[]).map(r=><p key={String(r.receiptId)}>Receipt {String(r.receiptId)} · {String(r.sourceActionKey)} · {r.posted?'Posted':'Source authorized, unposted'} <button type="button" disabled={busy||r.posted!==false} onClick={()=>prepareReceipt(String(r.receiptId))}>Prepare protected RECEIVE payload</button></p>)}</>}
+ {prepared&&<><label>Validated existing P0 RECEIVE request<textarea rows={14} value={prepared} readOnly/></label><button type="button" onClick={()=>{void navigator.clipboard.writeText(prepared).then(()=>setStatus('Protected request copied. No posting performed.')).catch(()=>setStatus('Clipboard unavailable; select the request text.'));}}>Copy request</button></>}</section>}
  {usable&&<section className="panel"><h2>Request reconciliation</h2>{held&&<p role="alert">Write held. Reconcile the original request before another write.</p>}<label>Original request ID <input value={original} disabled={busy||held} onChange={e=>setOriginal(e.target.value)}/></label><button type="button" disabled={busy||!original} onClick={recover}>Reconcile original request</button></section>}
  </main>;
 }
