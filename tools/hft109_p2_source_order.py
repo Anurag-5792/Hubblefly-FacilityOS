@@ -33,4 +33,19 @@ def corrected_grammar_source(name,raw:bytes)->str:
     for key,count in expected.items():
         src,actual=re.subn(r"pg_catalog\."+key+r"(?=\s*\()",key,src)
         assert actual==count,(name,key,actual)
+    if name=="HFT-R1-OPS-A2-PG18-CONSOLIDATED-FORWARD-NONEXECUTABLE.sql":
+        # PL/pgSQL IF scanner needs parentheses around CASE expressions,
+        # particularly a final END immediately before THEN. Exact predicates
+        # and operands are unchanged.
+        pairs=[
+          ("NEW.status<>CASE WHEN NEW.moved_micro=OLD.authorized_micro\n  THEN 'MOVED' ELSE 'PARTIALLY_MOVED' END","NEW.status<>(CASE WHEN NEW.moved_micro=OLD.authorized_micro\n  THEN 'MOVED' ELSE 'PARTIALLY_MOVED' END)"),
+          ("a.location_id<>CASE WHEN b.action_kind='RECEIVE' THEN b.destination_leaf ELSE b.source_leaf END","a.location_id<>(CASE WHEN b.action_kind='RECEIVE' THEN b.destination_leaf ELSE b.source_leaf END)"),
+          ("source.custodian_employee_id<>\n       CASE WHEN action='RETURN' THEN custodian ELSE '' END","source.custodian_employee_id<>(\n       CASE WHEN action='RETURN' THEN custodian ELSE '' END)"),
+          ("target.location_key<>CASE WHEN action='ISSUE' THEN p->>'sourceLeafId'\n   ELSE p->>'destinationLeafId' END","target.location_key<>(CASE WHEN action='ISSUE' THEN p->>'sourceLeafId'\n   ELSE p->>'destinationLeafId' END)"),
+          ("target.custodian_employee_id<>CASE WHEN action='ISSUE' THEN custodian ELSE '' END","target.custodian_employee_id<>(CASE WHEN action='ISSUE' THEN custodian ELSE '' END)"),
+          ("target.condition<>CASE WHEN target_bucket IN('DAMAGED','QUARANTINE')\n  THEN target_bucket ELSE 'GOOD' END","target.condition<>(CASE WHEN target_bucket IN('DAMAGED','QUARANTINE')\n  THEN target_bucket ELSE 'GOOD' END)"),
+        ]
+        for before,after in pairs:
+            assert src.count(before)==1,before
+            src=src.replace(before,after,1)
     return src
