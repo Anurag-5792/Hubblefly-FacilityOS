@@ -1,10 +1,10 @@
 {
   "schema": "HF102_FORWARD_SCHEMA_NOLOGIN_V1",
-  "state": "PREPARED_NOT_AUTHORIZED_NOT_EXECUTED",
+  "state": "CORRECTED_PREPARED_NOT_AUTHORIZED_NOT_EXECUTED",
   "action": "ADDITIVE_ITEM_VERSION_PHOTO_EFFECTIVE_PRIMARY_QR_MEDIA_ONLY",
   "application_commit": "684fcd1d633a5c6439b7220b2369975c9a0b5b95",
   "source_chain_sha256": "ef34dedf06416246f342e6c8587faf9a4623f760fffeec84a5a2fea703a56b64",
-  "sql_sha256": "a33c458c15a9a84c0faf92d3ba21b1db68348baf25e6ba07001cfde32d2a6218",
+  "sql_sha256": "7540ec0b099aed63f2a6d89a9d189353198c371788cfa0a0f6d27f78120ea867",
   "statement_count": 78,
   "source_manifest": "source-chain.json",
   "target": {
@@ -63,7 +63,16 @@
     "fix": "Replace empty ACL array input to aclexplode with NULL for columns lacking ACL; read-only checks pass on retained and isolated restore.",
     "retained_ddl_executed": false,
     "wrapper_native_ddl_not_executed": true,
-    "recovery_refresh_only": true,
-    "retained_data_and_catalog_unchanged_from_prior_receipt": true
+    "recovery_refresh_only": false,
+    "retained_data_and_catalog_unchanged_from_prior_receipt": true,
+    "postflight_record_collision_correction": {
+      "failed_commit": "4e72ef65cbfdf101c4c07c8ae59f40027930a2d5",
+      "failed_sql_sha256": "a33c458c15a9a84c0faf92d3ba21b1db68348baf25e6ba07001cfde32d2a6218",
+      "failed_execution_comment": 7337783203,
+      "master_comment": 7337986820,
+      "changed_native_statement_index_zero_based": 76,
+      "reverse_rename_exactly_restores_failed_source": true,
+      "isolated_complete_execution": "PENDING"
+    }
   }
 }
