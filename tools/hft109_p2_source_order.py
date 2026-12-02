@@ -60,9 +60,8 @@ def corrected_grammar_source(name,raw:bytes)->str:
         assert src.count(old)==2
         src=src.replace(old,"FROM hft.p3_master_read_v1 master_row")
         for field in ("legal_entity_id","kind","record_id","site_id","warehouse_id"):
-            old="v."+field
-            assert src.count(old)==2
-            src=src.replace(old,"master_row."+field)
+            src,n=re.subn(r"\bv\."+field+r"\b","master_row."+field,src)
+            assert n==2,(field,n)
     if name=="HFT-R1-OPS-A2-PG18-CONSOLIDATED-FORWARD-NONEXECUTABLE.sql":
         # PL/pgSQL IF scanner needs parentheses around CASE expressions,
         # particularly a final END immediately before THEN. Exact predicates
