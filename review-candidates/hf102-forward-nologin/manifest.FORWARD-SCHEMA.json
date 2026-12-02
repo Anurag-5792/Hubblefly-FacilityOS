@@ -1,6 +1,6 @@
 {
   "schema": "HF102_FORWARD_SCHEMA_NOLOGIN_V1",
-  "state": "CORRECTED_PREPARED_NOT_AUTHORIZED_NOT_EXECUTED",
+  "state": "DISPOSABLE_FULLY_QUALIFIED_RETAINED_AUTHORITY_PENDING",
   "action": "ADDITIVE_ITEM_VERSION_PHOTO_EFFECTIVE_PRIMARY_QR_MEDIA_ONLY",
   "application_commit": "684fcd1d633a5c6439b7220b2369975c9a0b5b95",
   "source_chain_sha256": "ef34dedf06416246f342e6c8587faf9a4623f760fffeec84a5a2fea703a56b64",
@@ -53,7 +53,8 @@
     "verified": true,
     "expires_at": "2026-12-02T10:38:06Z",
     "previous_recovery_sha256": "7d22a3ce6e82f04797b3dbb5e5967679240ecd86cf932fc7436fd7ec156e2b62",
-    "refreshed_at": "2026-12-02T06:39:34.536Z"
+    "refreshed_at": "2026-12-02T06:39:34.536Z",
+    "revalidated_after_isolated_execution_at": "2026-12-02T07:27:36.097Z"
   },
   "validation": {
     "compiler_pass": true,
@@ -62,7 +63,7 @@
     "read_only_catalog_guard_pass": true,
     "fix": "Replace empty ACL array input to aclexplode with NULL for columns lacking ACL; read-only checks pass on retained and isolated restore.",
     "retained_ddl_executed": false,
-    "wrapper_native_ddl_not_executed": true,
+    "wrapper_native_ddl_not_executed": false,
     "recovery_refresh_only": false,
     "retained_data_and_catalog_unchanged_from_prior_receipt": true,
     "postflight_record_collision_correction": {
@@ -72,7 +73,18 @@
       "master_comment": 7337986820,
       "changed_native_statement_index_zero_based": 76,
       "reverse_rename_exactly_restores_failed_source": true,
-      "isolated_complete_execution": "PENDING"
+      "isolated_complete_execution": "PASS"
+    },
+    "isolated_ddl_executed": true,
+    "qualification": {
+      "file": "qualification.RECEIPT.json",
+      "sha256": "f77b24384a8343d8475bebc0fa1cd85e424abf43c91f5b29172dcd20514eed44",
+      "qualified_sql_commit": "869ea22fe2c8f8c5413e91723a8b591128f49743",
+      "terminal": "HF102_FORWARD_SCHEMA_NOLOGIN_CATALOG_ACL_PASS",
+      "independent_postflight_pass": 11,
+      "existing_catalog_preserved": 484,
+      "existing_tables_preserved": 41,
+      "sibling_tables_preserved": 7
     }
   }
 }

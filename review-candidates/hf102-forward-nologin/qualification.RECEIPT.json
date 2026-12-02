@@ -1,0 +1,99 @@
+{
+  "schema": "HF102_FULL_DISPOSABLE_FORWARD_QUALIFICATION_V1",
+  "state": "COMMITTED_DISPOSABLE_CATALOG_ACL_READBACK_PASS",
+  "master_decision": 7337986820,
+  "coordination_comment": 7338056096,
+  "fixture_authority_comment": 7338140668,
+  "fixture_authority_sha256": "f02fea8b83d100d0524ded9dd99b2113bfaa8044913ec8c244b75587c9c9bc8e",
+  "authority_type": "current user instruction for disposable qualification only; no retained authority",
+  "qualified_sql_commit": "869ea22fe2c8f8c5413e91723a8b591128f49743",
+  "sql_blob": "7ebed88e7446f80fd6a6b93204000bab468b25e7",
+  "sql_sha256": "7540ec0b099aed63f2a6d89a9d189353198c371788cfa0a0f6d27f78120ea867",
+  "source_chain_sha256": "ef34dedf06416246f342e6c8587faf9a4623f760fffeec84a5a2fea703a56b64",
+  "previous_failed_commit": "4e72ef65cbfdf101c4c07c8ae59f40027930a2d5",
+  "previous_failed_attempt": 7337783203,
+  "correction": {
+    "lines": [
+      452,
+      457,
+      458,
+      459
+    ],
+    "changed_native_statement_index_zero_based": 76,
+    "reverse_rename_exact_match": true
+  },
+  "target": {
+    "project": "wandering-cake-50222227",
+    "branch": "br-young-dream-b3862yet",
+    "endpoint": "ep-soft-lab-b3b1w32w",
+    "database": "hft_r1_retained_masters_np077",
+    "provider_database_id": 942668,
+    "sibling_database_id": 942669,
+    "oid": 16397,
+    "server_version_num": 180007,
+    "snapshot": "snap-old-fog-b3si3lcz",
+    "expires_at": "2026-12-02T10:38:06Z"
+  },
+  "excluded_branches": [
+    "br-shiny-night-b3qgsj8t",
+    "br-rapid-paper-b3vxa97i"
+  ],
+  "preflight": {
+    "catalog_entries": 484,
+    "canonical_tables": 41,
+    "sibling_tables": 7,
+    "guards_pass": 6,
+    "all_three_baselines_equal": true,
+    "checked_at": "2026-12-02T07:23:43.673Z"
+  },
+  "execution": {
+    "started_at": "2026-12-02T07:24:54.797Z",
+    "attempts": 1,
+    "native_statements": 78,
+    "admission_markers": 6,
+    "returned_statement_results": 84,
+    "terminal": "HF102_FORWARD_SCHEMA_NOLOGIN_CATALOG_ACL_PASS"
+  },
+  "postflight": {
+    "checked_at": "2026-12-02T07:27:36.097Z",
+    "read_only_predicates_pass": 11,
+    "new_canonical_tables": 5,
+    "new_qr_tables": 4,
+    "coverage_view": 1,
+    "new_native_function_pins": 5,
+    "new_roles": 4,
+    "new_roles_all_nologin_noinherit_zero_memberships": true,
+    "gateway_only_dispatch": true,
+    "new_function_public_execute": 0,
+    "existing_catalog_entries_preserved": 484,
+    "existing_table_digests_preserved": 41,
+    "sibling_digests_preserved": 7,
+    "retained_and_recovery_baselines_unchanged": true,
+    "items": 4,
+    "locations": 42,
+    "stock_entries": 0,
+    "serials": 0,
+    "registry_rows": 3,
+    "schema_revisions": 6
+  },
+  "digests": {
+    "retained_table_aggregate_sha256": "7cf2a07eb6452854a98131431cef278efef2c36faa14f620bcdf01e94d7161bb",
+    "catalog_sha256": "8f9e1a710c1677b20d88627be8e990607aa5dc8198d8791034791478bfb157a1",
+    "sibling_aggregate_sha256": "c9e179502ba0dd8132db626dc3a5db8ccab82087db246ce8aa9063a61dd0f60a"
+  },
+  "recovery": {
+    "receipt_sha256": "2e696986ad674b93300d94d4ecf693b68511e4b5952fbf6add19cc098a09e4ee",
+    "protected_branch": "br-rapid-paper-b3vxa97i",
+    "snapshot": "snap-old-fog-b3si3lcz",
+    "expires_at": "2026-12-02T10:38:06Z",
+    "revalidated": true,
+    "not_mutated": true
+  },
+  "retained_install_executed": false,
+  "retained_owner_authorization_pending": true,
+  "prior_retained_authority_consumed": true,
+  "no_runtime_login": true,
+  "no_credential_changes": true,
+  "no_stock_posting": true,
+  "no_paid_plan_change": true
+}
