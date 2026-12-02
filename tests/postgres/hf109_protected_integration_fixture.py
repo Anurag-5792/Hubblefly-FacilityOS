@@ -13,7 +13,7 @@ import hashlib,json,re,subprocess,time,uuid,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"tools"))
-from hft109_p2_source_order import corrected_p2_source
+from hft109_p2_source_order import corrected_p2_source,corrected_grammar_source
 C="hf109-"+uuid.uuid4().hex[:12]
 DB="hft_r1_disposable_hf109_"+uuid.uuid4().hex[:8]
 # Exact HF108 inherited Git blobs; independently compute actual bytes.
@@ -38,6 +38,8 @@ def source(name):
     b=(ROOT/"db/security"/name).read_bytes()
     assert hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()==SOURCES[name],name
     return b.decode()
+def corrected(name):
+    return corrected_grammar_source(name,source(name).encode())
 def fixture_guarded(name,tag,code):
     s=source(name)
     rejected=q(s,check=False)
@@ -52,7 +54,8 @@ def fixture_guarded(name,tag,code):
            +" OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>"+quoted(oid)
            +" OR inet_server_addr() IS NOT NULL OR current_setting('server_version_num')<>'180007'"
            +" THEN RAISE EXCEPTION 'HF109_ISOLATED_FIXTURE_REQUIRED'; END IF; END $fixture_only$;")
-    return re.sub(rx,lambda _:guard,s,count=1)
+    derived=corrected(name) if name!="HFT-R1-OPS-A-VERSIONED-FORWARD-NONEXECUTABLE-CANDIDATE.sql" else s
+    return re.sub(rx,lambda _:guard,derived,count=1)
 def main():
     try:
         run("run","-d","--rm","--network","none","--name",C,"-e","POSTGRES_HOST_AUTH_METHOD=trust","postgres:18.7")
@@ -86,18 +89,20 @@ GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
         p2=source("HFT-R1-P2-ONE-WRITER-REVIEW.sql")
         failure=q(p2,check=False);assert failure.returncode and 'relation "hft.parent_hold_clearance_policy" does not exist' in failure.stderr,failure.stderr
         assert q("SELECT to_regclass('hft.posting_session') IS NULL;").stdout.strip()=="t"
-        q(corrected_p2_source(p2.encode()))
+        intermediate=q(corrected_p2_source(p2.encode()),check=False)
+        assert intermediate.returncode and 'syntax error at or near "FROM"' in intermediate.stderr,intermediate.stderr
+        q(corrected("HFT-R1-P2-ONE-WRITER-REVIEW.sql"))
         assert q("SELECT count(*) FROM pg_trigger WHERE tgrelid='hft.parent_hold_clearance_policy'::regclass AND tgname='immutable_parent_hold_clearance_policy_v1';").stdout.strip()=="1"
         print("HF109_P2_ORDER_CORRECTION=PASS",flush=True)
         print("HF109_FULL_P2_INSTALL=PASS",flush=True)
-        q(source("HFT-R1-P3-MASTERS-REVIEW.sql"))
+        q(corrected("HFT-R1-P3-MASTERS-REVIEW.sql"))
         print("HF109_FULL_P3_INSTALL=PASS",flush=True)
         q(fixture_guarded("HFT-R1-P3-NONEMPLOYEE-APPLY-NONEXECUTABLE.sql","P3_R77_NONEMPLOYEE_STOP","P3_R77_NONEMPLOYEE_APPLY_INSTALLATION_NOT_AUTHORIZED"))
         q(source("HFT-R1-ITEM-VERSION-PHOTOS-REVIEW.sql"))
         q(fixture_guarded("HFT-R1-OPS-A-VERSIONED-FORWARD-NONEXECUTABLE-CANDIDATE.sql","ops_a_unapproved","OPS_A_PROTECTED_MIGRATION_NOT_AUTHORIZED"))
         print("HF109_FULL_VERSIONED_INSTALL=PASS",flush=True)
         q("GRANT CREATE ON SCHEMA hft_secret TO hft_engineering;",user="postgres")
-        q(source("HFT-R1-P0-STORES-PERSISTENCE-REVIEW.sql"))
+        q(corrected("HFT-R1-P0-STORES-PERSISTENCE-REVIEW.sql"))
         q(fixture_guarded("HFT-R1-OPS-A2-PG18-CONSOLIDATED-FORWARD-NONEXECUTABLE.sql","OPS_A2_CONSOLIDATED_STOP","OPS_A2_PROTECTED_SQL_EXECUTION_NOT_AUTHORIZED"))
         # Final original source explicitly leaves writer helper EXECUTE denied.
         assert q("SELECT has_function_privilege('hf109_stock_login','hft.ops_a2_post_stock_command_v2(jsonb,jsonb)','EXECUTE');").stdout.strip()=="f"

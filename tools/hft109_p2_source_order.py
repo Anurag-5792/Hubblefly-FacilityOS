@@ -14,3 +14,23 @@ def corrected_p2_source(raw:bytes)->str:
     target="CREATE TABLE hft.posting_parent_hold_clearance ("
     assert src.count(target)==1
     return src.replace(target,guard+"\n\n"+target,1)
+
+# PostgreSQL SQL special forms are grammar constructs, not schema-qualified
+# ordinary function calls. Preserve operands, predicates and protected
+# search_path. Each accepted inherited blob/count is exact.
+GRAMMAR={
+ "HFT-R1-P2-ONE-WRITER-REVIEW.sql":("25489b56cbd5049e409d4ffebaf3c33635ea74b9",{"coalesce":4,"nullif":2,"extract":8}),
+ "HFT-R1-P3-MASTERS-REVIEW.sql":("5f6945c98e71adfb99f7db0b50425ecc60b62a86",{"coalesce":7,"extract":3}),
+ "HFT-R1-P3-NONEMPLOYEE-APPLY-NONEXECUTABLE.sql":("cc8ad2b4d67442e92854c4325b89cb697b4afc8d",{"extract":1}),
+ "HFT-R1-P0-STORES-PERSISTENCE-REVIEW.sql":("b47f82b5e4845d185caf995a03e6c702d059f0ff",{"extract":1,"coalesce":1,"trim":4}),
+ "HFT-R1-OPS-A2-PG18-CONSOLIDATED-FORWARD-NONEXECUTABLE.sql":("f17573ce348ab330dd488fedbe1821b5bbf56e9e",{"extract":10}),
+}
+def corrected_grammar_source(name,raw:bytes)->str:
+    import re
+    blob,expected=GRAMMAR[name]
+    assert hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()==blob,name
+    src=corrected_p2_source(raw) if name=="HFT-R1-P2-ONE-WRITER-REVIEW.sql" else raw.decode()
+    for key,count in expected.items():
+        src,actual=re.subn(r"pg_catalog\."+key+r"(?=\s*\()",key,src)
+        assert actual==count,(name,key,actual)
+    return src
