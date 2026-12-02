@@ -57,6 +57,7 @@ def fixture_guarded(name,tag,code):
     derived=corrected(name) if name!="HFT-R1-OPS-A-VERSIONED-FORWARD-NONEXECUTABLE-CANDIDATE.sql" else s
     return re.sub(rx,lambda _:guard,derived,count=1)
 def main():
+    bootstrap=None
     try:
         run("run","-d","--rm","--network","none","--name",C,"-e","POSTGRES_HOST_AUTH_METHOD=trust","postgres:18.7")
         for _ in range(60):
@@ -83,7 +84,16 @@ GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
         # throwaway cluster only, disable its login before the original ACL
         # census (superusers are effectively members of every role). Do not
         # exempt any role from the original census or modify the accepted SQL.
-        q("ALTER ROLE postgres NOLOGIN;",user="postgres",db="postgres")
+        # Keep a single, isolated bootstrap session for the transactional
+        # end of temporary installation membership. Future superuser logins
+        # are denied throughout all application-role qualification.
+        bootstrap=subprocess.Popen(["docker","exec","-i",C,"psql","-X","-Atq",
+            "-v","ON_ERROR_STOP=1","-U","postgres","-d",DB],
+            stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+        bootstrap.stdin.write("ALTER ROLE postgres NOLOGIN;\n\\echo HF109_BOOTSTRAP_READY\n")
+        bootstrap.stdin.flush()
+        assert bootstrap.stdout.readline().strip()=="HF109_BOOTSTRAP_READY"
+        assert q("SELECT rolcanlogin FROM pg_roles WHERE rolname='postgres';").stdout.strip()=="f"
         assert q("SHOW server_version_num;").stdout.strip()=="180007"
         q("CREATE SCHEMA hft_crypto; CREATE EXTENSION pgcrypto WITH SCHEMA hft_crypto; REVOKE ALL ON SCHEMA hft_crypto FROM PUBLIC;")
         manifest=json.loads((ROOT/"db/migrations/manifest.v1.json").read_text())
@@ -108,11 +118,33 @@ GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
         print("HF109_FULL_VERSIONED_INSTALL=PASS",flush=True)
         q("GRANT CREATE ON SCHEMA hft_secret TO hft_engineering;")
         q(corrected("HFT-R1-P0-STORES-PERSISTENCE-REVIEW.sql"))
-        q(fixture_guarded("HFT-R1-OPS-A2-PG18-CONSOLIDATED-FORWARD-NONEXECUTABLE.sql","OPS_A2_CONSOLIDATED_STOP","OPS_A2_PROTECTED_SQL_EXECUTION_NOT_AUTHORIZED"))
+        ops=fixture_guarded("HFT-R1-OPS-A2-PG18-CONSOLIDATED-FORWARD-NONEXECUTABLE.sql","OPS_A2_CONSOLIDATED_STOP","OPS_A2_PROTECTED_SQL_EXECUTION_NOT_AUTHORIZED")
+        # PostgreSQL role inheritance makes CREATE effective even after the
+        # direct grant is revoked. End the temporary inherited installation
+        # membership before the ORIGINAL unchanged final ACL postflight.
+        # Only the disposable bootstrap session may change that membership;
+        # no application login, owner or engineering login is made superuser.
+        anchor="DO $ops_a2_check_final_acl$"
+        assert ops.count(anchor)==1
+        ops=ops.replace(anchor,
+          "RESET SESSION AUTHORIZATION;\n"
+          "GRANT hft_r1_posting_owner TO hft_engineering WITH INHERIT FALSE;\n"
+          "SET SESSION AUTHORIZATION hft_engineering;\n"+anchor,1)
+        bootstrap.stdin.write("SET SESSION AUTHORIZATION hft_engineering;\n"+ops+"\n")
+        bootstrap.stdin.flush()
+        output,_=bootstrap.communicate(timeout=180)
+        assert bootstrap.returncode==0,output[-8000:]
+        assert q("SELECT has_schema_privilege('hft_engineering','hft_secret','CREATE');").stdout.strip()=="f"
+        assert q("SELECT rolcanlogin FROM pg_roles WHERE rolname='postgres';").stdout.strip()=="f"
+        print("HF109_TEMPORARY_OWNER_INHERITANCE_REVOKED=PASS",flush=True)
         # Final original source explicitly leaves writer helper EXECUTE denied.
         assert q("SELECT has_function_privilege('hf109_stock_login','hft.ops_a2_post_stock_command_v2(jsonb,jsonb)','EXECUTE');").stdout.strip()=="f"
         assert q("SELECT pg_get_userbyid(proowner)||':'||prosecdef::text FROM pg_proc WHERE oid='hft.ops_a2_post_stock_command_v2(jsonb,jsonb)'::regprocedure;").stdout.strip()=="hft_r1_posting_owner:true"
         assert q("SELECT count(*) FROM hft.stock_entry;").stdout.strip()=="0"
         print("HF109_FULL_OPS_A2_INSTALL=PASS; exact inherited full source preflight and ACL closure; stock writer still denied",flush=True)
-    finally:run("rm","-f",C,check=False)
+    finally:
+        if bootstrap is not None and bootstrap.poll() is None:
+            bootstrap.terminate()
+            bootstrap.wait(timeout=10)
+        run("rm","-f",C,check=False)
 if __name__=="__main__":main()
