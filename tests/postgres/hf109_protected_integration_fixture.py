@@ -84,6 +84,15 @@ REVOKE CREATE ON SCHEMA hft FROM hft_r1_p3_master_owner;
 GRANT EXECUTE ON FUNCTION hft.p3_nonemployee_decision_fields_v1(jsonb),hft.p3_nonemployee_decision_digest_v1(jsonb) TO hft_r1_p3_master_owner;
 GRANT SELECT,INSERT,UPDATE ON hft.supplier,hft.item TO hft_r1_p3_master_owner;
 GRANT SELECT ON hft.stock_command,hft.stock_account,hft.serial_registry,hft.grn_line,hft.item_version_photo_coverage_v1 TO hft_r1_p3_master_owner;
+-- PostgreSQL row locks require UPDATE on at least one column. Preserve the
+-- exact original lock clauses; grants are restricted to nonlogin owner and
+-- one identity column on each relation, never to runtime or PUBLIC.
+GRANT UPDATE(request_id) ON hft.p3_master_change_request TO hft_r1_p3_master_owner;
+GRANT UPDATE(policy_revision) ON hft.p3_master_action_policy TO hft_r1_p3_master_owner;
+GRANT UPDATE(warehouse_id) ON hft.warehouse TO hft_r1_p3_master_owner;
+GRANT UPDATE(id) ON hft.site,hft.legal_entity TO hft_r1_p3_master_owner;
+GRANT UPDATE(session_id) ON hft.posting_session TO hft_r1_p3_master_owner;
+GRANT UPDATE(key_version) ON hft_secret.p3_master_decision_key TO hft_r1_p3_master_owner;
 GRANT EXECUTE ON FUNCTION hft.p3_decide_apply_nonemployee_v1(jsonb,jsonb) TO hf109_p3_login;
 COMMIT;""")
     def enc(v):return quoted(json.dumps(v,separators=(',',':')))+"::jsonb"
