@@ -327,11 +327,11 @@ BEGIN
  THEN RAISE EXCEPTION 'HF108_SESSION_FENCE_REQUIRED' USING ERRCODE='42501'; END IF;
  ctx:=hft_employee_login.employee_login_context_v1(e,employee,subject,person,login_version,employee_version);
  act:=p->>'action';
- role_name:=CASE act WHEN 'PROPOSE_RECEIPT_CORRECTION' THEN 'STORES_CHECKER' WHEN 'APPROVE_RECEIPT_CORRECTION' THEN 'OWNER_ADMIN' WHEN 'READ_RECEIPT_CORRECTION' THEN 'OWNER_ADMIN' ELSE '' END;
+ role_name:=CASE act WHEN 'PROPOSE_RECEIPT_CORRECTION' THEN 'STORES_CHECKER' WHEN 'APPROVE_RECEIPT_CORRECTION' THEN 'OWNER_ADMIN' WHEN 'READ_RECEIPT_CORRECTION' THEN 'CORRECTION_READER' ELSE '' END;
  IF ctx->>'siteId' IS DISTINCT FROM s OR role_name='' OR NOT EXISTS(SELECT 1 FROM hft.warehouse WHERE legal_entity_id=e AND site_id=s AND warehouse_id=w AND active)
  OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(ctx->'assignments') a CROSS JOIN LATERAL jsonb_array_elements(a->'periods') period
  WHERE (a->'scope'->>'legalEntityId',a->'scope'->>'siteId',a->'scope'->>'warehouseId')=(e,s,w)
- AND period->'roles' ? role_name AND (period->>'from')::timestamptz<=clock_timestamp() AND (period->>'to' IS NULL OR (period->>'to')::timestamptz>clock_timestamp()))
+ AND (period->'roles' ? role_name OR (role_name='CORRECTION_READER' AND period->'roles' ?| ARRAY['OWNER_ADMIN','STORES_CHECKER'])) AND (period->>'from')::timestamptz<=clock_timestamp() AND (period->>'to' IS NULL OR (period->>'to')::timestamptz>clock_timestamp()))
  THEN RAISE EXCEPTION 'HF108_CORRECTION_ROLE_DENIED' USING ERRCODE='42501'; END IF;
  PERFORM pg_advisory_xact_lock(1212568624,105);
  PERFORM pg_advisory_xact_lock(hashtextextended('HFT:GATE:'||e||':'||s||':'||w,0));
@@ -342,12 +342,17 @@ BEGIN
    JOIN hft_grn_workflow.receipt_issuance i ON i.request_id=l.request_id
    WHERE cp.request_id::text=p->>'proposalId' AND (i.legal_entity_id,i.site_id,i.warehouse_id)=(e,s,w);
   IF NOT FOUND THEN RAISE EXCEPTION 'HF108_CORRECTION_PROPOSAL_UNAVAILABLE'; END IF;
+  IF (proposal.actor_subject,proposal.actor_employee,proposal.actor_person) IS DISTINCT FROM (subject,employee,person)
+   AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(ctx->'assignments') a CROSS JOIN LATERAL jsonb_array_elements(a->'periods') period
+    WHERE (a->'scope'->>'legalEntityId',a->'scope'->>'siteId',a->'scope'->>'warehouseId')=(e,s,w)
+    AND period->'roles' ? 'OWNER_ADMIN' AND (period->>'from')::timestamptz<=clock_timestamp() AND (period->>'to' IS NULL OR (period->>'to')::timestamptz>clock_timestamp()))
+   THEN RAISE EXCEPTION 'HF108_CORRECTION_ROLE_DENIED' USING ERRCODE='42501'; END IF;
   SELECT * INTO STRICT r FROM hft.grn_partial_receipt WHERE id=proposal.receipt_id AND legal_entity_id=e AND warehouse_id=w;
   SELECT * INTO STRICT g FROM hft.grn WHERE id=r.grn_id AND legal_entity_id=e AND warehouse_id=w;
   SELECT * INTO decision FROM hft_grn_workflow.receipt_correction_decision WHERE proposal_id=proposal.request_id;
   RETURN jsonb_build_object('state','RECEIPT_CORRECTION_READ','proposalId',proposal.request_id,'receiptId',proposal.receipt_id,'grnId',g.id,'beforeLeafId',proposal.before_leaf,'destinationLeafId',proposal.after_leaf,
    'currentLeafId',r.location_id,'quantityMicro',r.accepted_micro::text,'itemCode',r.ops_a2_item_code,'productVersion',r.ops_a2_product_version_code,'reason',proposal.reason,'evidenceSha256',proposal.evidence_sha256,
-   'expectedSourceRevision',proposal.expected_revision::text,'sourceRevision',g.authorization_revision::text,'appliedRequestId',decision.request_id,'posted',EXISTS(SELECT 1 FROM hft.stock_command c WHERE c.source_receipt_id=r.id),'durable',true,'stockChanged',false,'postingAuthorized',false);
+   'expectedSourceRevision',proposal.expected_revision::text,'sourceRevision',g.authorization_revision::text,'appliedRequestId',decision.request_id,'appliedSourceRevision',decision.source_revision::text,'posted',EXISTS(SELECT 1 FROM hft.stock_command c WHERE c.source_receipt_id=r.id),'durable',true,'stockChanged',false,'postingAuthorized',false);
  END IF;
  evidence:=p->>'evidenceSha256';why:=p->>'reason';
  IF p->>'requestId' IS NULL OR p->>'requestId'!~'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'

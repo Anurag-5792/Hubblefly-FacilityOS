@@ -354,6 +354,8 @@ INSERT INTO hft.p0_location_kind(legal_entity_id,warehouse_id,location_id,kind,c
         assert source_call(prop,actor="CHECKER")==proposed
         readp={"action":"READ_RECEIPT_CORRECTION","proposalId":proposed["proposalId"]}
         shown=source_call(readp,actor="OWNER")
+        assert source_call(readp,actor="CHECKER")==shown
+        source_call(readp,actor="QC",denied="HF108_CORRECTION_ROLE_DENIED")
         assert shown["beforeLeafId"]=="BIN1" and shown["destinationLeafId"]=="BIN2" and shown["currentLeafId"]=="BIN1" and not shown["posted"]
         stale=source_call(cmd("PROPOSE_RECEIPT_CORRECTION",receiptId=rid,expectedSourceRevision=str(current),destinationLeafId="BIN3"),actor="CHECKER")
         decision=cmd("APPROVE_RECEIPT_CORRECTION",proposalId=proposed["proposalId"],confirm=True)
@@ -398,6 +400,10 @@ INSERT INTO hft.p0_location_kind(legal_entity_id,warehouse_id,location_id,kind,c
             assert q("SELECT count(*) FROM hft."+table+";").stdout.strip()=="0"
         denied=q("SET ROLE hft_r1_grn_workflow_owner; UPDATE hft.stock_command SET quantity_micro=1;",check=False);assert denied.returncode and "permission denied" in denied.stderr
         denied=q("UPDATE hft_grn_workflow.receipt_correction_proposal SET reason='rewrite';",check=False);assert denied.returncode and "HF105_IMMUTABLE_EVIDENCE" in denied.stderr
+        expected=json.loads((ROOT/"lib/hft/stores/grn-workflow-pins.ts").read_text().split(">>=",1)[1].strip().rstrip(";"))
+        observed=json.loads(q("SELECT jsonb_object_agg(n.nspname||'.'||p.proname,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_grn_workflow' OR (n.nspname='hft' AND p.proname IN('hf107_issue_receipt_source_v1','p2_bump_source_revision_v1','p2_bump_unposted_receipt_revision_v1','p2_bump_line_revision_v1','hf108_current_receipt_revision_v1','hf108_correct_receipt_v1','p0_resolve_count_leaf_v1','ops_a2_resolve_signed_grn_line_v3'));").stdout)
+        assert observed=={k:v["sha256"] for k,v in expected.items()},(observed,expected)
+        print("HF108_NATIVE_PINS=PASS")
         print("HF108_RECEIPT_EVOLUTION_PG18=PASS; four issuance batches one GRN, late QC, stale revision and destination denial, independent correction, typed version invalidation, parent reassignment denial, new GRN after P2 trigger, atomic rollback and no stock or approval writes")
     finally:f.run("rm","-f",f.C,check=False)
 if __name__=="__main__":main()
