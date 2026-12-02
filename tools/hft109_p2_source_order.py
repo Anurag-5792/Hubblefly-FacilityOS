@@ -48,4 +48,14 @@ def corrected_grammar_source(name,raw:bytes)->str:
         for before,after in pairs:
             assert src.count(before)==1,before
             src=src.replace(before,after,1)
+        # GRANT is a reserved SQL keyword in PL/pgSQL record expressions.
+        # Change the local variable only, inside the exact recovery function.
+        lo=src.index("CREATE OR REPLACE FUNCTION hft.ops_a2_reconcile_post_v3(")
+        hi=src.index("\nCREATE OR REPLACE FUNCTION ",lo+1)
+        block=src[lo:hi]
+        assert block.count(" grant hft.ops_a2_recovery_reviewer_entitlement_v1%ROWTYPE;")==1
+        assert block.count("INTO grant FROM")==1
+        assert block.count("grant.")==38
+        block=block.replace(" grant hft.ops_a2_recovery_reviewer_entitlement_v1%ROWTYPE;"," recovery_grant hft.ops_a2_recovery_reviewer_entitlement_v1%ROWTYPE;").replace("INTO grant FROM","INTO recovery_grant FROM").replace("grant.","recovery_grant.")
+        src=src[:lo]+block+src[hi:]
     return src
