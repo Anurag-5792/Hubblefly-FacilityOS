@@ -19,7 +19,7 @@
   "authority": {
     "handoff_comment": 7304817563,
     "owner_order_sha256": null,
-    "recovery_sha256": "7d22a3ce6e82f04797b3dbb5e5967679240ecd86cf932fc7436fd7ec156e2b62",
+    "recovery_sha256": "2e696986ad674b93300d94d4ecf693b68511e4b5952fbf6add19cc098a09e4ee",
     "execution_until": null,
     "required": "Specific current owner authority bound to this exact source/SQL digest and valid fresh isolated snapshot recovery; verify outside SQL before any target mutation. No HF100 authority reuse."
   },
@@ -51,7 +51,9 @@
   "recovery": {
     "file": "recovery.RECEIPT.json",
     "verified": true,
-    "expires_at": "2026-12-01T13:47:27Z"
+    "expires_at": "2026-12-02T10:38:06Z",
+    "previous_recovery_sha256": "7d22a3ce6e82f04797b3dbb5e5967679240ecd86cf932fc7436fd7ec156e2b62",
+    "refreshed_at": "2026-12-02T06:39:34.536Z"
   },
   "validation": {
     "compiler_pass": true,
@@ -60,6 +62,8 @@
     "read_only_catalog_guard_pass": true,
     "fix": "Replace empty ACL array input to aclexplode with NULL for columns lacking ACL; read-only checks pass on retained and isolated restore.",
     "retained_ddl_executed": false,
-    "wrapper_native_ddl_not_executed": true
+    "wrapper_native_ddl_not_executed": true,
+    "recovery_refresh_only": true,
+    "retained_data_and_catalog_unchanged_from_prior_receipt": true
   }
 }
