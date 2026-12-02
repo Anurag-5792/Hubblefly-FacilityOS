@@ -79,6 +79,11 @@ GRANT hft_r1_app_runtime TO hf109_stock_login;
 GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
 """,user="postgres",db="postgres")
         q("CREATE DATABASE "+DB+" OWNER hft_engineering;",user="postgres",db="postgres")
+        # The bootstrap superuser is not an application runtime login. On this
+        # throwaway cluster only, disable its login before the original ACL
+        # census (superusers are effectively members of every role). Do not
+        # exempt any role from the original census or modify the accepted SQL.
+        q("ALTER ROLE postgres NOLOGIN;",user="postgres",db="postgres")
         assert q("SHOW server_version_num;").stdout.strip()=="180007"
         q("CREATE SCHEMA hft_crypto; CREATE EXTENSION pgcrypto WITH SCHEMA hft_crypto; REVOKE ALL ON SCHEMA hft_crypto FROM PUBLIC;")
         manifest=json.loads((ROOT/"db/migrations/manifest.v1.json").read_text())
@@ -101,7 +106,7 @@ GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
         q(source("HFT-R1-ITEM-VERSION-PHOTOS-REVIEW.sql"))
         q(fixture_guarded("HFT-R1-OPS-A-VERSIONED-FORWARD-NONEXECUTABLE-CANDIDATE.sql","ops_a_unapproved","OPS_A_PROTECTED_MIGRATION_NOT_AUTHORIZED"))
         print("HF109_FULL_VERSIONED_INSTALL=PASS",flush=True)
-        q("GRANT CREATE ON SCHEMA hft_secret TO hft_engineering;",user="postgres")
+        q("GRANT CREATE ON SCHEMA hft_secret TO hft_engineering;")
         q(corrected("HFT-R1-P0-STORES-PERSISTENCE-REVIEW.sql"))
         q(fixture_guarded("HFT-R1-OPS-A2-PG18-CONSOLIDATED-FORWARD-NONEXECUTABLE.sql","OPS_A2_CONSOLIDATED_STOP","OPS_A2_PROTECTED_SQL_EXECUTION_NOT_AUTHORIZED"))
         # Final original source explicitly leaves writer helper EXECUTE denied.
