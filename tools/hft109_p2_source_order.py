@@ -50,6 +50,19 @@ def corrected_grammar_source(name,raw:bytes)->str:
         arg="p" if name=="HFT-R1-P3-MASTERS-REVIEW.sql" else "d"
         assert src.count(before)==1
         src=src.replace(before,"'HFT:P3:MASTER:'||e||':'||("+arg+"->>'kind')||':'||("+arg+"->>'recordId')",1)
+    if name=="HFT-R1-P3-NONEMPLOYEE-APPLY-NONEXECUTABLE.sql":
+        # The local integer key-version v conflicts with the whole-row
+        # alias v in to_jsonb(v). Rename only the two view aliases.
+        old="SELECT v.version,v.active,pg_catalog.to_jsonb(v)"
+        assert src.count(old)==2
+        src=src.replace(old,"SELECT master_row.version,master_row.active,pg_catalog.to_jsonb(master_row)")
+        old="FROM hft.p3_master_read_v1 v"
+        assert src.count(old)==2
+        src=src.replace(old,"FROM hft.p3_master_read_v1 master_row")
+        for field in ("legal_entity_id","kind","record_id","site_id","warehouse_id"):
+            old="v."+field
+            assert src.count(old)==2
+            src=src.replace(old,"master_row."+field)
     if name=="HFT-R1-OPS-A2-PG18-CONSOLIDATED-FORWARD-NONEXECUTABLE.sql":
         # PL/pgSQL IF scanner needs parentheses around CASE expressions,
         # particularly a final END immediately before THEN. Exact predicates
