@@ -1,0 +1,17 @@
+name: HF109 full protected source integration
+on:
+  push:
+    branches:
+      - engineering/hft-r1-protected-runtime-109
+permissions:
+  contents: read
+jobs:
+  protected-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Actual full P2 P3 P0 OPS-A2 PostgreSQL compatibility
+        run: python3 tests/postgres/hf109_protected_integration_fixture.py
