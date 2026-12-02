@@ -33,6 +33,16 @@ def corrected_grammar_source(name,raw:bytes)->str:
     for key,count in expected.items():
         src,actual=re.subn(r"pg_catalog\."+key+r"(?=\s*\()",key,src)
         assert actual==count,(name,key,actual)
+    if name=="HFT-R1-P3-MASTERS-REVIEW.sql":
+        # Trigger records differ by relation. PL/pgSQL may resolve NEW fields
+        # before evaluating an AND predicate. Keep identical lock and check,
+        # but only resolve policy_revision in the policy trigger branch.
+        before="IF TG_TABLE_NAME='p3_master_action_policy' AND EXISTS("
+        assert src.count(before)==1
+        src=src.replace(before,"IF TG_RELID='hft.p3_master_action_policy'::regclass THEN\n IF EXISTS(",1)
+        after="THEN RAISE EXCEPTION 'P3_POLICY_REVISION_NOT_MONOTONIC'; END IF;"
+        assert src.count(after)==1
+        src=src.replace(after,after+"\n END IF;",1)
     if name=="HFT-R1-OPS-A2-PG18-CONSOLIDATED-FORWARD-NONEXECUTABLE.sql":
         # PL/pgSQL IF scanner needs parentheses around CASE expressions,
         # particularly a final END immediately before THEN. Exact predicates
