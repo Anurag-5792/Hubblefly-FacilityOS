@@ -56,6 +56,73 @@ def fixture_guarded(name,tag,code):
            +" THEN RAISE EXCEPTION 'HF109_ISOLATED_FIXTURE_REQUIRED'; END IF; END $fixture_only$;")
     derived=corrected(name) if name!="HFT-R1-OPS-A-VERSIONED-FORWARD-NONEXECUTABLE-CANDIDATE.sql" else s
     return re.sub(rx,lambda _:guard,derived,count=1)
+
+def exercise_p3():
+    # Fresh, synthetic evidence and two independent fixture-only principals.
+    # Neither application role gets relation or secret-schema access.
+    import hmac,secrets
+    k1,k2=secrets.token_bytes(32),secrets.token_bytes(32)
+    assert k1!=k2
+    q("""BEGIN;
+INSERT INTO hft.legal_entity(id,name) VALUES ('FIX109','Disposable fixture');
+INSERT INTO hft.site(legal_entity_id,id,name) VALUES ('FIX109','SITE1','Fixture');
+INSERT INTO hft.warehouse(legal_entity_id,warehouse_id,site_id,name) VALUES ('FIX109','WH1','SITE1','Fixture');
+INSERT INTO hft.approval_human(legal_entity_id,person_id,identity_evidence_sha256,verified_by,valid_from,valid_until)
+ SELECT 'FIX109',p,repeat('a',64),'fixture-only',now()-interval '1 day',now()+interval '1 day' FROM unnest(ARRAY['PERSON1','PERSON2']) p;
+INSERT INTO hft.approval_human_login VALUES ('FIX109','maker109','PERSON1'),('FIX109','reviewer109','PERSON2');
+INSERT INTO hft.posting_session(session_id,actor_subject,expires_at) VALUES ('sess-maker109','maker109',now()+interval '1 hour'),('sess-reviewer109','reviewer109',now()+interval '1 hour');
+INSERT INTO hft.p3_master_actor_grant VALUES ('FIX109','SITE1','WH1','maker109',true,true,true,repeat('b',64)),('FIX109','SITE1','WH1','reviewer109',true,false,true,repeat('c',64));
+INSERT INTO hft.p3_master_action_policy SELECT 'FIX109','SITE1','WH1',k,o,1,true,true,false,repeat('d',64),now()-interval '1 day',now()+interval '1 day' FROM unnest(ARRAY['SUPPLIER','ITEM']) k CROSS JOIN unnest(ARRAY['CREATE','ACTIVATE']) o;
+INSERT INTO hft.p3_master_approver_qualification SELECT 'FIX109','SITE1','WH1','PERSON2',k,o,now()-interval '1 day',now()+interval '1 day',repeat('e',64) FROM unnest(ARRAY['SUPPLIER','ITEM']) k CROSS JOIN unnest(ARRAY['CREATE','ACTIVATE']) o;
+COMMIT;""")
+    q("INSERT INTO hft_secret.p3_master_invocation_key VALUES (1,decode("+quoted(k1.hex())+",'hex'),now()-interval '1 day',now()+interval '1 day',NULL); INSERT INTO hft_secret.p3_master_decision_key VALUES (1,decode("+quoted(k2.hex())+",'hex'),now()-interval '1 day',now()+interval '1 day',NULL);")
+    # Exact function and owner ACL qualification, disposable fixture only.
+    q("""BEGIN;
+GRANT CREATE ON SCHEMA hft TO hft_r1_p3_master_owner;
+ALTER FUNCTION hft.p3_decide_apply_nonemployee_v1(jsonb,jsonb) OWNER TO hft_r1_p3_master_owner;
+REVOKE CREATE ON SCHEMA hft FROM hft_r1_p3_master_owner;
+GRANT EXECUTE ON FUNCTION hft.p3_nonemployee_decision_fields_v1(jsonb),hft.p3_nonemployee_decision_digest_v1(jsonb) TO hft_r1_p3_master_owner;
+GRANT SELECT,INSERT,UPDATE ON hft.supplier,hft.item TO hft_r1_p3_master_owner;
+GRANT SELECT ON hft.stock_command,hft.stock_account,hft.serial_registry,hft.grn_line,hft.item_version_photo_coverage_v1 TO hft_r1_p3_master_owner;
+GRANT EXECUTE ON FUNCTION hft.p3_decide_apply_nonemployee_v1(jsonb,jsonb) TO hf109_p3_login;
+COMMIT;""")
+    def enc(v):return quoted(json.dumps(v,separators=(',',':')))+"::jsonb"
+    def lp(values):
+        return b''.join(len(x.encode()).to_bytes(4,'big')+x.encode() for x in values)
+    def proof(domain,actor,digest,key):
+        now=int(time.time())
+        d=dict(proofVersion=domain,actorSubject=actor,sessionId="sess-"+actor, payloadSha256=digest,issuedAt=str(now),expiresAt=str(now+35),nonce=secrets.token_hex(24),keyVersion="1")
+        d['macSha256']=hmac.new(key,lp(list(d.values())),hashlib.sha256).hexdigest()
+        return d
+    def call(fn,p,pr,check=True):
+        return q("BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT hft."+fn+"("+enc(p)+","+enc(pr)+"); COMMIT;",user="hf109_p3_login",check=check)
+    def change(kind,op,record,version,values):
+        p=dict(contractVersion="HFT-R1-P3-MASTER-V1",requestId=str(uuid.uuid4()),kind=kind,operation=op,legalEntityId="FIX109",siteId="SITE1",warehouseId="WH1",recordId=record,expectedVersion=str(version),reason="Synthetic runtime qualification",values=values)
+        digest=hashlib.sha256(lp(list(p.values())[:-1]+list(values.values()))).hexdigest()
+        assert q("SELECT hft.p3_master_digest_v1("+enc(p)+");").stdout.strip()==digest
+        assert call("p3_submit_master_change_v1",p,proof("HFT-R1-P3-MASTER-HMAC-V1","maker109",digest,k1)).stdout.strip()==p["requestId"]
+        d=dict(decisionVersion="HFT-R1-P3-NONEMPLOYEE-DECISION-V1",kind=kind,requestId=p["requestId"],requestPayloadSha256=digest,recordId=record,expectedVersion=str(version),policyRevision="1",decision="APPROVED",evidenceSha256="f"*64,reason="Independent fixture reviewer",legalEntityId="FIX109",siteId="SITE1",warehouseId="WH1")
+        dd=hashlib.sha256(lp(list(d.values()))).hexdigest()
+        assert q("SELECT hft.p3_nonemployee_decision_digest_v1("+enc(d)+");").stdout.strip()==dd
+        bad=call("p3_decide_apply_nonemployee_v1",d,proof("HFT-R1-P3-NONEMPLOYEE-DECISION-HMAC-V1","maker109",dd,k2),check=False)
+        assert bad.returncode and "P3_R77_INDEPENDENT_HUMAN_REVIEW_REQUIRED" in bad.stderr,bad.stderr
+        pr=proof("HFT-R1-P3-NONEMPLOYEE-DECISION-HMAC-V1","reviewer109",dd,k2)
+        out=json.loads(call("p3_decide_apply_nonemployee_v1",d,pr).stdout.strip())
+        assert out["state"]=="APPLIED" and out["version"]==str(version+1) and out["active"]==(op=="ACTIVATE"),out
+        replay=call("p3_decide_apply_nonemployee_v1",d,pr,check=False)
+        assert replay.returncode and "P3_R77_SOURCE_ALREADY_DECIDED_OR_UNVERIFIED" in replay.stderr,replay.stderr
+    change("SUPPLIER","CREATE","SUP109",0,{"legalName":"Synthetic supplier"})
+    change("SUPPLIER","ACTIVATE","SUP109",1,{})
+    change("ITEM","CREATE","ITEM109",0,{"uom":"EA","controlType":"NONE"})
+    assert q("SELECT supplier_id||':'||active::text||':'||version FROM hft.supplier WHERE legal_entity_id='FIX109';").stdout.strip()=="SUP109:true:2"
+    assert q("SELECT item_code||':'||active::text||':'||version FROM hft.item WHERE legal_entity_id='FIX109';").stdout.strip()=="ITEM109:false:1"
+    assert q("SELECT count(*) FROM hft.p3_master_revision WHERE legal_entity_id='FIX109';").stdout.strip()=="3"
+    assert q("SELECT count(*) FROM hft.stock_entry;").stdout.strip()=="0"
+    assert q("SELECT count(*) FROM hft.stock_command;").stdout.strip()=="0"
+    denied=q("SELECT * FROM hft.supplier;",user="hf109_p3_login",check=False)
+    assert denied.returncode and "permission denied" in denied.stderr,denied.stderr
+    print("HF109_P3_GOVERNED_SUPPLIER_AND_ITEM_CREATE=PASS; supplier active revision 2; item inactive revision 1; maker self-approval and replay denied; zero stock entries",flush=True)
+
 def main():
     bootstrap=None
     try:
@@ -142,6 +209,7 @@ GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
         assert q("SELECT pg_get_userbyid(proowner)||':'||prosecdef::text FROM pg_proc WHERE oid='hft.ops_a2_post_stock_command_v2(jsonb,jsonb)'::regprocedure;").stdout.strip()=="hft_r1_posting_owner:true"
         assert q("SELECT count(*) FROM hft.stock_entry;").stdout.strip()=="0"
         print("HF109_FULL_OPS_A2_INSTALL=PASS; exact inherited full source preflight and ACL closure; stock writer still denied",flush=True)
+        exercise_p3()
     finally:
         if bootstrap is not None and bootstrap.poll() is None:
             bootstrap.terminate()
