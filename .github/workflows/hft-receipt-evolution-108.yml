@@ -1,0 +1,17 @@
+name: HF108 receiving evolution qualification
+on:
+  push:
+    branches:
+      - engineering/hft-r1-repeat-receipts-108
+permissions:
+  contents: read
+jobs:
+  receipt-evolution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Actual PostgreSQL repeated issuance and correction delta
+        run: python3 tests/postgres/hf108_receipt_evolution_fixture.py
