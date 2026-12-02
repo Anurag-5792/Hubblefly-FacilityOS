@@ -9,9 +9,11 @@ private disposable-cluster identity check. All substantive source preflights,
 DDL, trigger functions and ACL postflights remain intact. No generated SQL is
 retained as an installable artifact.
 """
-import hashlib,json,re,subprocess,time,uuid
+import hashlib,json,re,subprocess,time,uuid,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT/"tools"))
+from hft109_p2_source_order import corrected_p2_source
 C="hf109-"+uuid.uuid4().hex[:12]
 DB="hft_r1_disposable_hf109_"+uuid.uuid4().hex[:8]
 # Exact HF108 inherited Git blobs; independently compute actual bytes.
@@ -81,7 +83,12 @@ GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
             raw=(ROOT/"db/migrations"/m["file"]).read_bytes();assert hashlib.sha256(raw).hexdigest()==m["sha256"]
             q(raw.decode())
             q("INSERT INTO hft.schema_revision(version,sha256,applied_by) VALUES("+str(m["version"])+","+quoted(m["sha256"])+",'HF109-FIXTURE');")
-        q(source("HFT-R1-P2-ONE-WRITER-REVIEW.sql"))
+        p2=source("HFT-R1-P2-ONE-WRITER-REVIEW.sql")
+        failure=q(p2,check=False);assert failure.returncode and 'relation "hft.parent_hold_clearance_policy" does not exist' in failure.stderr,failure.stderr
+        assert q("SELECT to_regclass('hft.posting_session') IS NULL;").stdout.strip()=="t"
+        q(corrected_p2_source(p2.encode()))
+        assert q("SELECT count(*) FROM pg_trigger WHERE tgrelid='hft.parent_hold_clearance_policy'::regclass AND tgname='immutable_parent_hold_clearance_policy_v1';").stdout.strip()=="1"
+        print("HF109_P2_ORDER_CORRECTION=PASS",flush=True)
         print("HF109_FULL_P2_INSTALL=PASS",flush=True)
         q(source("HFT-R1-P3-MASTERS-REVIEW.sql"))
         print("HF109_FULL_P3_INSTALL=PASS",flush=True)
