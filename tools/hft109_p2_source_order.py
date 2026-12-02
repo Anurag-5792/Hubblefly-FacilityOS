@@ -43,6 +43,13 @@ def corrected_grammar_source(name,raw:bytes)->str:
         after="THEN RAISE EXCEPTION 'P3_POLICY_REVISION_NOT_MONOTONIC'; END IF;"
         assert src.count(after)==1
         src=src.replace(after,after+"\n END IF;",1)
+    if name in ("HFT-R1-P3-MASTERS-REVIEW.sql","HFT-R1-P3-NONEMPLOYEE-APPLY-NONEXECUTABLE.sql"):
+        # Concatenation and JSON extraction share operator precedence.
+        # Parenthesize the exact scope operands, preserving lock identities.
+        before="'HFT:P3:MASTER:'||e||':'||"+("p" if name=="HFT-R1-P3-MASTERS-REVIEW.sql" else "d")+"->>'kind'||':'||"+("p" if name=="HFT-R1-P3-MASTERS-REVIEW.sql" else "d")+"->>'recordId'"
+        arg="p" if name=="HFT-R1-P3-MASTERS-REVIEW.sql" else "d"
+        assert src.count(before)==1
+        src=src.replace(before,"'HFT:P3:MASTER:'||e||':'||("+arg+"->>'kind')||':'||("+arg+"->>'recordId')",1)
     if name=="HFT-R1-OPS-A2-PG18-CONSOLIDATED-FORWARD-NONEXECUTABLE.sql":
         # PL/pgSQL IF scanner needs parentheses around CASE expressions,
         # particularly a final END immediately before THEN. Exact predicates
