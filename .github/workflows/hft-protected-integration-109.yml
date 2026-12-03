@@ -15,3 +15,15 @@ jobs:
           persist-credentials: false
       - name: Actual full P2 P3 P0 OPS-A2 PostgreSQL compatibility
         run: python3 tests/postgres/hf109_protected_integration_fixture.py
+  trigger-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - name: Actual installed HF108 trigger admission and wrong-catalog denial
+        run: HF109_CATALOG_ONLY=1 python3 tests/postgres/hf108_receipt_evolution_fixture.py

@@ -311,6 +311,11 @@ GRANT EXECUTE ON FUNCTION hft_grn_workflow.receiving_v3(text,text,text,text,bigi
         assert ext.count(stop)==1
         blocked=q(ext,check=False);assert blocked.returncode and "HF108_RECEIPT_EVOLUTION_NOT_ADMITTED" in blocked.stderr
         q(ext.replace(stop,""))
+        # HF109 focused changed-dependency witness; original HF108 path remains unchanged.
+        import os,subprocess
+        if os.environ.get("HF109_CATALOG_ONLY")=="1":
+            subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/hf109_trigger_catalog_worker.mjs"),f.C,f.DB],check=True,timeout=120)
+            return
         q("""INSERT INTO hft.location(legal_entity_id,warehouse_id,location_id,parent_location_id) VALUES('HF102-HFT','HF102-WH','BIN2','AREA1'),('HF102-HFT','HF102-WH','BIN3','AREA1');
 INSERT INTO hft.p0_location_kind(legal_entity_id,warehouse_id,location_id,kind,certified_location_version,certified_by,certified_at) VALUES('HF102-HFT','HF102-WH','BIN2','BIN',1,'FIXTURE',clock_timestamp()),('HF102-HFT','HF102-WH','BIN3','BIN',1,'FIXTURE',clock_timestamp());""")
         old_revision=int(saved["sourceRevision"])
