@@ -1,5 +1,7 @@
 'use client';
-import Link from 'next/link';
+import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
+import {permissionLabel,roleDescription} from '../../../lib/hft/ui-reuse/access-labels.ts';
+import ui from '../../administration.module.css';
 import {useEffect,useRef,useState} from 'react';
 import {ROLE_CATALOG,CRUD_MODULES,CRUD_ACTIONS,modulePermission,moduleSet,permissionsFor,roleSet,rolesAt,sameScope,type CrudPermission,type Assignment,type AuditEvent,type Employee,type RoleId,type Scope} from '../../../lib/hft/roles/role-assignment.ts';
 import styles from './role-assignment.module.css';
@@ -153,11 +155,9 @@ export default function RoleAssignmentPage(){
  const entities=[...new Set(boot?.scopes.map(s=>s.legalEntityId)??[])];
  const sites=[...new Set(boot?.scopes.filter(s=>s.legalEntityId===scope?.legalEntityId).map(s=>s.siteId)??[])];
  const warehouses=boot?.scopes.filter(s=>s.legalEntityId===scope?.legalEntityId&&s.siteId===scope?.siteId)??[];
- return <main className="masters-shell">
-  <header className="masters-head"><div><p className="eyebrow">Settings / Users &amp; Roles / Role Assignment</p>
-   <h1>Users &amp; Roles</h1><p>Select an employee. Choose roles and scope. Review permissions before saving.</p></div>
-   <div><Link className="masters-back" href="/settings">Back to Settings</Link>{boot?<button type="button" disabled={busy} onClick={()=>void signOut()}>Sign out</button>:<a className="primary-button" href="/api/hft/live-masters/auth/start?return=roles">Corporate Google sign-in</a>}</div></header>
-  <div className={styles.notice} role="status" aria-live="polite"><strong>{boot?'Role source connected':'Backend not connected'}</strong><p>{message}</p>
+ return <WorkspaceShell title="Users & Roles" section="Settings / Role Assignment" description="Select an employee, review their current access and manage roles within the assigned scope." active="/settings/users-roles" links={accountNavigation(true)}
+  actions={boot?<button type="button" disabled={busy} onClick={()=>void signOut()}>Sign out</button>:<a className={ui.primary} href="/api/hft/live-masters/auth/start?return=roles">Corporate Google sign-in</a>}>
+  <div className={styles.notice} role="status" aria-live="polite" aria-busy={busy}><strong>{boot?'Role source connected':'Backend not connected'}</strong><p>{busy?'Verifying request…':message}</p>
    <small>Business roles do not grant database privileges or override stock approvals.</small></div>
   {trackingBlocked&&<p role="alert">An unresolved request or unavailable browser tracking blocks role changes. Preserve the original request for administrator review.</p>}
   {pending&&<section className={styles.notice}><strong>Unconfirmed save</strong><p>Original request: <code>{pending.requestId}</code></p>
@@ -182,7 +182,7 @@ export default function RoleAssignmentPage(){
    {view?<><h3>{view.employee.fullName}</h3><p>{view.employee.employeeId} · Revision {view.assignment.revision}</p>
     {view.assignment.periods.map((p,i)=><div key={i} className={styles.period}><strong>{p.roles.map(label).join(', ')}</strong>
      <small>{new Date(p.from).toLocaleString()} → {p.to?new Date(p.to).toLocaleString():'No end date'}</small>
-     <small>Module CRUD: {(p.modulePermissions??[]).join(', ')||'None'} · Role administration delegation: {p.administrationDelegated?'Explicitly delegated':'Not delegated'}</small></div>)}
+     <small>Module CRUD: {(p.modulePermissions??[]).map(permissionLabel).join(', ')||'None'} · Role administration delegation: {p.administrationDelegated?'Explicitly delegated':'Not delegated'}</small></div>)}
     {!view.assignment.periods.length&&<p>No current or scheduled roles.</p>}
     <button className="primary-button" onClick={edit} disabled={busy||!!pending||trackingBlocked||self||!view.employee.active}>Assign or change roles</button>
     {self&&<p className="masters-help">Self-change is blocked. Use another authorized administrator.</p>}
@@ -191,9 +191,9 @@ export default function RoleAssignmentPage(){
   </section></div>
   <section className="panel" style={{marginTop:16}}><h2>Permission preview</h2>
    <label className={styles.field}>Role<select value={preview} onChange={e=>setPreview(e.target.value as RoleId)}>{ROLE_CATALOG.map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label>
-   <div className={styles.chips}>{permissionsFor([preview]).map(p=><code key={p}>{p}</code>)}</div>
-   {view&&<><h3>Actual effective permissions for selected employee</h3><div className={styles.chips}>{view.effectivePermissions.map(p=><code key={p}>{p}</code>)}</div></>}
-   <p className="masters-help">These are this module’s application permission definitions, not a claim of current access. Existing protected stock controls remain mandatory; live enforcement awaits backend activation.</p>
+   <p className="masters-help">{roleDescription[preview]}</p><div className={styles.chips}>{permissionsFor([preview]).map(p=><span className={ui.permission} key={p} title={p}>{permissionLabel(p)}</span>)}</div>
+   {view&&<><h3>Actual effective permissions for selected employee</h3><div className={styles.chips}>{view.effectivePermissions.map(p=><span className={ui.permission} key={p} title={p}>{permissionLabel(p)}</span>)}</div></>}
+   <p className="masters-help">Role preview describes the selected role. Actual effective permissions above are separately read from the verified assignment. Protected stock controls remain mandatory.</p>
   </section>
   <section className="panel" style={{marginTop:16}}><h2>Assignment history</h2>
    <div className="masters-table-wrap"><table className="data-table"><thead><tr><th>Revision</th><th>Action</th><th>Actor</th><th>Recorded</th><th>Reason</th></tr></thead>
@@ -208,7 +208,7 @@ export default function RoleAssignmentPage(){
      <div className={styles.add}><label>Role<select value={chosen} onChange={e=>setChosen(e.target.value as RoleId)}>{ROLE_CATALOG.filter(r=>view?.grantableRoles.includes(r.id)).map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label>
       <button type="button" onClick={addRole} disabled={roles.includes(chosen)}>Add role</button></div>
      <div className={styles.chips}>{roles.map(r=><button type="button" key={r} onClick={()=>setRoles(roles.filter(x=>x!==r))}>{label(r)} ×</button>)}</div>
-     <h3>Permissions for this selection</h3><div className={styles.chips}>{permissionsFor(roles).map(p=><code key={p}>{p}</code>)}</div>
+     <h3>Permissions for this selection</h3>{roles.map(r=><p key={r} className="masters-help"><strong>{label(r)}:</strong> {roleDescription[r]}</p>)}<div className={styles.chips}>{permissionsFor(roles).map(p=><span className={ui.permission} key={p} title={p}>{permissionLabel(p)}</span>)}</div>
      <h3>Module Create / Read / Update / Delete</h3>
      <p className="masters-help">Only Owner Admin may alter these scoped application permissions. Delete never permits removal of immutable stock, transactions or audit records.</p>
      <div className="masters-table-wrap"><table className="data-table"><thead><tr><th>Module</th>{CRUD_ACTIONS.map(a=><th key={a}>{a.toUpperCase()}</th>)}</tr></thead>
@@ -217,7 +217,7 @@ export default function RoleAssignmentPage(){
        onChange={()=>toggleCrud(permission)}/></td>;})}</tr>)}</tbody></table></div>
      <label className={styles.check}><input type="checkbox" checked={delegateAdmin} disabled={!view?.canDelegateAdministration||!roles.includes('ROLE_ADMINISTRATOR')||busy||!!pending}
       onChange={e=>setDelegateAdmin(e.target.checked)}/>Explicitly delegate role administration (owner decision, audited and revocable)</label>
-     <p className="masters-help">Effective module grants: {moduleGrants.length?moduleGrants.join(', '):'None'}.</p>
+     <p className="masters-help">Effective module grants: {moduleGrants.length?moduleGrants.map(permissionLabel).join(', '):'None'}.</p>
      <label className={styles.check}><input type="checkbox" checked={startsNow} onChange={e=>setStartsNow(e.target.checked)}/>Starts now</label>
      {!startsNow&&<label className={styles.field}>Effective from (your local time)<input type="datetime-local" value={start} onChange={e=>setStart(e.target.value)} required/></label>}
      <label className={styles.field}>Effective until (optional, your local time)<input type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)}/></label>
@@ -231,5 +231,5 @@ export default function RoleAssignmentPage(){
     {pending&&<button type="button" disabled={busy} onClick={()=>void reconcile()}>Check original save outcome</button>}
    </form>
   </dialog>
- </main>;
+ </WorkspaceShell>;
 }

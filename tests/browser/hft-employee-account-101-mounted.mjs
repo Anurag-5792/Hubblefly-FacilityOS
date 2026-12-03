@@ -71,6 +71,12 @@ try{
  assert.equal(await has('Employee email registration'),false);assert.equal(await has('Synthetic Owner'),false);
  await run('sessionStorage.setItem("hf101-mode","owner")');await send('Page.reload');
  await wait(()=>has('Employee email registration'),'OWNER_FORM');assert.ok(await has('Synthetic Owner'));
+ assert.ok(await has('Manage employee role assignments'));assert.equal(await has('roles.manage-admin'),false);
+ assert.equal(await run('document.querySelectorAll("nav[aria-label=\\"Application navigation\\"]").length'),1);
+ assert.equal(await run('Boolean(document.querySelector("a[aria-current=page][href=\\"/employee/account\\"]"))'),true);
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ assert.equal(await run('document.documentElement.scrollWidth<=window.innerWidth'),true);
+ await send('Emulation.clearDeviceMetricsOverride');
  await field('Search canonical employees','Synthetic');await click('Search employees');await wait(()=>has('Canonical Employee Master'),'DIRECTORY');
  assert.ok(await has('Synthetic Employee C'));assert.equal(await run('[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Select FIXTURE-C").disabled'),true);
  await click('Select FIXTURE-B');await wait(()=>has('Provider identity will bind after verified first sign-in.'),'TARGET');
