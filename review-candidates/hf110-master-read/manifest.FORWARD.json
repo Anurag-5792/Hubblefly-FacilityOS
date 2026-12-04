@@ -1,0 +1,52 @@
+{
+  "schema": "HF110_SCOPED_MASTER_READ_FORWARD_V1",
+  "state": "PROVIDER_QUALIFICATION_PENDING_RETAINED_NOT_AUTHORIZED",
+  "application_commit": "e559e45d4530e8ac812fa153a70a060cc9cb8de5",
+  "source_sql_blob": "74d52de98475bc5fba0036915ad19e4bd830d1f6",
+  "source_sql_sha256": "2ad57ecbe420db20fcf1d78c3a0c6693165a8f579d3bc894da24929f886fc1d0",
+  "native_body_sha256": "ffa0edef465cd0ffa4732ce3c26742553ecbe39cbbeb54ada7b373c6dbd93cda",
+  "master_decision": 7403186282,
+  "compiler_commit": "bc22c4d9c601d7095b638d1fee31e2125539025d",
+  "compiler_sha256": "bba2d9a92121bb9496c1f8d8d82acf3d0a4529ed984da28b24ecb23d799224bd",
+  "sql_sha256": "1e208cfe116e25362b6d1105ae51dd1cf02ce7f3cf919bc56b203e5f895ec3d8",
+  "native_statements": 37,
+  "target": {
+    "project": "wandering-cake-50222227",
+    "branch": "br-shiny-night-b3qgsj8t",
+    "endpoint": "ep-hidden-fire-b324s21q",
+    "database": "hft_r1_retained_masters_np077",
+    "provider_database_id": 860001,
+    "oid": 16397,
+    "version": 180007
+  },
+  "disposable": {
+    "branch": "br-noisy-tree-b316vpxg",
+    "endpoint": "ep-falling-sound-b36n9skm",
+    "provider_database_id": 950706,
+    "snapshot": "snap-small-mountain-b32m5gkl",
+    "expires_at": "2026-12-04T10:24:56Z",
+    "retained_excluded": true
+  },
+  "recovery": {
+    "canonical_digest": "8945d7afab2969976e35485461ef80cd502a0001db66169a48fb4b3a71f4d138",
+    "sibling_digest": "c9e179502ba0dd8132db626dc3a5db8ccab82087db246ce8aa9063a61dd0f60a",
+    "canonical_tables": 50,
+    "sibling_tables": 7,
+    "snapshot": "snap-small-mountain-b32m5gkl",
+    "protected_restore": "PENDING",
+    "expires_at": "2026-12-04T10:24:56Z"
+  },
+  "authority": {
+    "retained_owner_order": null,
+    "execution_until": null
+  },
+  "rollback": "Revoke reader EXECUTE before restoring old source/profile/pin; no data rewind",
+  "prohibited": [
+    "stock",
+    "write gateway",
+    "credentials",
+    "runtime role expansions outside exact reader ACL",
+    "production",
+    "existing HF101/HF102 modifications"
+  ]
+}
