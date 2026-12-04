@@ -18,7 +18,9 @@ export function employeeLoginProfileAdmitted(e:Env):boolean{
  pin(e.HFT_EMPLOYEE_LOGIN_ADMISSION_SHA256)&&conflicts.every(k=>e[k]===undefined);
 }
 export const MASTER_READ_PROFILE='HFT_R1_EMPLOYEE_SCOPED_MASTER_READ_V1';
-export const masterReadProfileAdmitted=(e:Env)=>employeeLoginProfileAdmitted(e)&&e.HFT_EMPLOYEE_MASTER_READ_PROFILE===MASTER_READ_PROFILE;
+export const MASTER_DESCRIPTION_PROFILE='HFT_R1_EMPLOYEE_MASTER_DESCRIPTION_READ_V2';
+export const masterReadProfileAdmitted=(e:Env)=>employeeLoginProfileAdmitted(e)&&e.HFT_EMPLOYEE_MASTER_READ_PROFILE===MASTER_READ_PROFILE&&(e.HFT_EMPLOYEE_MASTER_DESCRIPTION_PROFILE===undefined||e.HFT_EMPLOYEE_MASTER_DESCRIPTION_PROFILE===MASTER_DESCRIPTION_PROFILE);
+export const masterDescriptionProfileAdmitted=(e:Env)=>masterReadProfileAdmitted(e)&&e.HFT_EMPLOYEE_MASTER_DESCRIPTION_PROFILE===MASTER_DESCRIPTION_PROFILE;
 export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boolean{
  if(!employeeLoginProfileAdmitted(e))return false;
  if(masterReadProfileAdmitted(e)&&((path==='/masters/catalog'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/masters/catalog'&&method==='POST')))return true;

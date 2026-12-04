@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import styles from '../../administration.module.css';
 import type {MasterReadKind,MasterReadResult} from '../../../lib/hft/live/master-read-contract.ts';
-type Access={registrationWarehouses:string[];expiresAt:number;masterReadEnabled?:boolean};
+type Access={registrationWarehouses:string[];expiresAt:number;masterReadEnabled?:boolean;masterDescriptionEnabled?:boolean};
 const titles:Record<MasterReadKind,string>={ITEM:'Item Master',LOCATION:'Location Master',SUPPLIER:'Supplier Master'};
 async function request(path:string,body:unknown,signal:AbortSignal){
  const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
@@ -39,7 +39,7 @@ export default function CanonicalCatalog(){
  <h2>{titles[kind]}</h2><p>Read only. {kind==='LOCATION'?'Warehouse-scoped locations; rack grouping does not certify posting destinations.':'Entity-level master records under the selected authorized warehouse scope.'}</p>
  <form className={styles.form+' '+styles.formRow} onSubmit={e=>{e.preventDefault();setResult(null);setAfter('');setRecordId('');setSearch(query.trim());setRefresh(v=>v+1);}}>
  <label>Authorized warehouse<select value={warehouse} onChange={e=>{clearSelection();setWarehouse(e.target.value);}}>{access.registrationWarehouses.map(w=><option key={w}>{w}</option>)}</select></label>
- <label>Search records<input maxLength={80} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Code or supplier name"/></label><button>Search</button></form>
+ <label>Search records<input maxLength={80} value={query} onChange={e=>setQuery(e.target.value)} placeholder={kind==='ITEM'&&access.masterDescriptionEnabled?'Item code or recorded description':kind==='SUPPLIER'?'Code or supplier name':'Search code'}/></label><button>Search</button></form>
  {result&&<><p>{result.legalEntityId} / {result.siteId} / {result.warehouseId} · {result.rows.length} records on this page.</p>
  <div className={styles.tableWrap}><table><thead><tr><th>Code</th><th>Name / description</th>{kind==='ITEM'&&<><th>UOM</th><th>Tracking</th></>}{kind==='LOCATION'&&<th>Parent</th>}<th>Status</th><th>Revision</th><th>Action</th></tr></thead>
  <tbody>{result.rows.map(row=><tr key={row.code}><td>{row.code}</td><td>{row.name??(kind==='ITEM'?'Description not recorded':'—')}</td>{kind==='ITEM'&&<><td>{row.uom}</td><td>{row.tracking}</td></>}{kind==='LOCATION'&&<td>{row.parent??'No parent recorded'}</td>}<td>{row.active?'Active':'Inactive'}</td><td>{row.revision}</td><td><button type="button" disabled={recordId!==''} onClick={()=>{setResult(null);setSearch('');setQuery('');setAfter('');setRecordId(row.code);}}>View</button></td></tr>)}</tbody></table></div>
