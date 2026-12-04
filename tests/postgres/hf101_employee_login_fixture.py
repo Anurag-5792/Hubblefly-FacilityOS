@@ -225,7 +225,7 @@ INSERT INTO hft.supplier(legal_entity_id,supplier_id,legal_name,active) VALUES('
         # exercised above. Install the exact shared guarded description DDL
         # from PR39 (synthetic fixture data only).
         shared=(ROOT/"review-candidates/hf109-item-description/10-item-description.NONEXECUTABLE.sql").read_bytes()
-        assert hashlib.sha1(b"blob "+str(len(shared)).encode()+b"\\0"+shared).hexdigest()=="e028928bf77d7cf013d90821a96f29d3707b5952"
+        assert hashlib.sha1(b"blob "+str(len(shared)).encode()+b"\0"+shared).hexdigest()=="e028928bf77d7cf013d90821a96f29d3707b5952"
         shared=shared.decode()
         stop="""DO $STOP_HF109_ITEM_DESCRIPTION$ BEGIN
  RAISE EXCEPTION 'HF109_ITEM_DESCRIPTION_INSTALLATION_NOT_ADMITTED';
@@ -249,7 +249,7 @@ END $STOP_HF110_DESCRIPTION$;"""
         deny(read("ITEM",warehouse="WRONG-WH"),"HF110_READ_SCOPE_DENIED")
         deny(read("ITEM"),"permission denied",user="hf101_role_runtime")
         deny("UPDATE hft.item SET description='unauthorized'","permission denied")
-        new_body=json.loads(admission.split("MASTER_READ_DESCRIPTION_BODY=",1)[1].split(";\\nexport async",1)[0])
+        new_body=json.loads(admission.split("MASTER_READ_DESCRIPTION_BODY=",1)[1].split(";\nexport async",1)[0])
         for user,expected in (("hf101_gateway",True),("hf101_role_runtime",False)):
             rows=json.loads(q("SELECT jsonb_agg(to_jsonb(t)) FROM ("+sql+") t;",user=user).stdout)
             assert len(rows)==1 and rows[0]["body"]==new_body and rows[0]["body"]!=body and rows[0]["safe"] is True and rows[0]["executable"] is expected and rows[0]["grantable"] is False,rows
