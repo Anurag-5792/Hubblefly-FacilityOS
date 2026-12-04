@@ -205,7 +205,7 @@ COMMIT;""")
             assert direct.returncode and "permission denied" in direct.stderr,direct.stderr
     print("HF109_SIGNED_UOM_PROOF=PASS; real P0 and RETURN proof verifier exact canonical literal, valid wrong-case MAC denied, runtime helper EXECUTE denied; no stock post",flush=True)
 
-def main():
+def main(bridge=False):
     bootstrap=None
     try:
         run("run","-d","--rm","--network","none","--name",C,"-e","POSTGRES_HOST_AUTH_METHOD=trust","postgres:18.7")
@@ -228,6 +228,13 @@ GRANT hft_r1_posting_owner,hft_r1_p3_master_owner TO hft_engineering;
 GRANT hft_r1_app_runtime TO hf109_stock_login;
 GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
 """,user="postgres",db="postgres")
+        if bridge:
+            q("""CREATE ROLE hft_r1_employee_login_owner NOLOGIN NOINHERIT;
+CREATE ROLE hft_r1_employee_login_np_login LOGIN NOINHERIT;
+CREATE ROLE hft_r1_p3_employee_bridge_owner NOLOGIN NOINHERIT;
+CREATE ROLE hft_r1_p3_employee_np_login LOGIN NOINHERIT;
+GRANT hft_r1_employee_login_owner,hft_r1_p3_employee_bridge_owner TO hft_engineering;
+GRANT hft_r1_p3_master_runtime TO hft_r1_p3_employee_np_login WITH ADMIN FALSE, INHERIT FALSE, SET FALSE;""",user="postgres",db="postgres")
         q("CREATE DATABASE "+DB+" OWNER hft_engineering;",user="postgres",db="postgres")
         # The bootstrap superuser is not an application runtime login. On this
         # throwaway cluster only, disable its login before the original ACL
@@ -310,7 +317,11 @@ GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
         oid=q("SELECT oid::text FROM pg_database WHERE datname=current_database();").stdout.strip()
         guard="DO $hf109_lock_fixture$ BEGIN IF current_database()<>"+quoted(DB)+" OR session_user<>'hft_engineering' OR inet_server_addr() IS NOT NULL OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>"+quoted(oid)+" THEN RAISE EXCEPTION 'HF109_ISOLATED_FIXTURE_REQUIRED'; END IF; END $hf109_lock_fixture$;"
         q(lock_source.replace(stop,guard,1))
-        exercise_p3()
+        if bridge:
+            from hf111_employee_bridge_fixture import exercise
+            exercise(q,DB,C,ROOT,quoted)
+        else:
+            exercise_p3()
     finally:
         if bootstrap is not None and bootstrap.poll() is None:
             bootstrap.terminate()
