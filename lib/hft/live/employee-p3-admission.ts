@@ -1,3 +1,4 @@
+import {providerAdminOnly,providerCompatibleCatalog} from './provider-crypto-admission.ts';
 import {createHash} from 'node:crypto';
 import type {RoleSqlClient} from '../roles/role-postgres.ts';
 import {EMPLOYEE_P3_BODY} from './employee-p3-pin.ts';
@@ -52,10 +53,19 @@ export const employeeP3CatalogSql=`SELECT p.prosrc AS body,
  AND f.prosrc=E'\\nBEGIN RAISE EXCEPTION ''HF111_BINDING_AUDIT_IMMUTABLE''; END ')
  ) AS safe FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles o ON o.oid=p.proowner
  JOIN pg_roles u ON u.rolname=current_user WHERE n.nspname='hft_p3_employee' AND p.proname='execute_v1'`;
-export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:string;oid:string}){
- const {rows}=await c.query<{body:string;context_sha:string;db:string;db_oid:string;safe:boolean}>(employeeP3CatalogSql);
+export function compatibleEmployeeP3CatalogSql(sql:string,e:Readonly<Record<string,string|undefined>>={}){
+ const member="NOT EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=o.oid)";
+ if(sql.split(member).length!==2)throw Error('HF111_OWNER_CENSUS_ANCHOR_DENIED');
+ return providerCompatibleCatalog(sql.replace(member,()=>providerAdminOnly('o')),e,[
+  {alias:'f',anchor:"(has_function_privilege(o.oid,f.oid,'EXECUTE WITH GRANT OPTION')"},
+  {alias:'f',anchor:"f.oid<>p.oid AND has_function_privilege(u.oid,f.oid,'EXECUTE')"}
+ ]);
+}
+export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:string;oid:string},e:Readonly<Record<string,string|undefined>>={}){
+
+ const {rows}=await c.query<{body:string;context_sha:string;db:string;db_oid:string;safe:boolean;crypto_safe:boolean}>(compatibleEmployeeP3CatalogSql(employeeP3CatalogSql,e));
  const a=rows[0];
- if(rows.length!==1||!a||a.body!==EMPLOYEE_P3_BODY||a.context_sha!=='60f09abd2701c1dda282ff648a0fe8cd7cf0a58d241a6c02022238bcdebf5d29'||a.db!==expected.db||a.db_oid!==expected.oid||a.safe!==true)
+ if(rows.length!==1||!a||a.body!==EMPLOYEE_P3_BODY||a.context_sha!=='60f09abd2701c1dda282ff648a0fe8cd7cf0a58d241a6c02022238bcdebf5d29'||a.db!==expected.db||a.db_oid!==expected.oid||a.safe!==true||a.crypto_safe!==true)
  throw Error('HF111_CATALOG_DENIED');
  // The independently accepted installer supplies the native dependency digest.
  // Include all application-schema functions invoked by the bridge, their

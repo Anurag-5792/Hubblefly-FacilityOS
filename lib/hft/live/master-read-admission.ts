@@ -1,3 +1,4 @@
+import {providerCompatibleCatalog} from './provider-crypto-admission.ts';
 import type {RoleSqlClient} from '../roles/role-postgres.ts';
 // The only permitted nonzero edge is Neon's existing privileged DB installer's
 // provider-created ADMIN-only grant. It is not a zero-administration claim.
@@ -40,8 +41,12 @@ export const masterReadCatalogSql=`SELECT p.prosrc AS body,
  has_function_privilege(current_user,p.oid,'EXECUTE WITH GRANT OPTION') AS grantable
  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles r ON r.oid=p.proowner
  WHERE n.nspname='hft_master_read' AND p.proname='master_list_v1'`;
-export async function assertMasterReadCatalog(c:RoleSqlClient,employeeGateway:boolean){
- const rows=(await c.query<{body:string;safe:boolean;executable:boolean;grantable:boolean}>(masterReadCatalogSql)).rows;
- if(rows.length!==1||rows[0].body!==MASTER_READ_BODY||rows[0].safe!==true||
+export function compatibleMasterReadCatalogSql(e:Readonly<Record<string,string|undefined>>={}){
+ return providerCompatibleCatalog(masterReadCatalogSql,e,[{alias:'f',anchor:"has_function_privilege(r.oid,f.oid,'EXECUTE')"}]);
+}
+export async function assertMasterReadCatalog(c:RoleSqlClient,employeeGateway:boolean,e:Readonly<Record<string,string|undefined>>={}){
+
+ const rows=(await c.query<{body:string;safe:boolean;executable:boolean;grantable:boolean;crypto_safe:boolean}>(compatibleMasterReadCatalogSql(e))).rows;
+ if(rows.length!==1||rows[0].body!==MASTER_READ_BODY||rows[0].safe!==true||rows[0].crypto_safe!==true||
  rows[0].executable!==employeeGateway||rows[0].grantable!==false)throw Error('HF110_READ_CATALOG_DENIED');
 }

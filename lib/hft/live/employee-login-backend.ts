@@ -1,3 +1,4 @@
+import {providerCompatibleCatalog} from './provider-crypto-admission.ts';
 import {createHash,X509Certificate} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {assertVerifiedLiveTls} from './live-tls.ts';
@@ -29,6 +30,9 @@ function aclSql(all:boolean):string{
  const scope=all?"left(n.nspname,3)<>'pg_' AND n.nspname<>'information_schema'":"n.nspname='hft_employee_login'";
  return "SELECT (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE "+scope+" AND ((c.relkind IN('r','p','v','m','f') AND has_table_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')) OR (c.relkind='S' AND has_sequence_privilege(current_user,c.oid,'USAGE,SELECT,UPDATE')))) AS tables, (SELECT count(*)::int FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE "+scope+" AND c.relkind IN('r','p','v','m','f') AND a.attnum>0 AND NOT a.attisdropped AND has_column_privilege(current_user,c.oid,a.attnum,'SELECT,INSERT,UPDATE,REFERENCES')) AS columns, (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname NOT IN('pg_catalog','information_schema','hft_employee_login') AND left(n.nspname,3)<>'pg_' AND has_function_privilege(current_user,p.oid,'EXECUTE')) AS other_functions";
 }
+export function compatibleEmployeeAclSql(all:boolean,e:Env={}){
+ return providerCompatibleCatalog(aclSql(all),e,[{alias:'p',anchor:"has_function_privilege(current_user,p.oid,'EXECUTE')"}]);
+}
 const ownerAclSql="SELECT (SELECT count(*)::int FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname='hft_r1_employee_login_owner')) AS memberships, (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN('hft_employee_login','pg_catalog','information_schema') AND left(n.nspname,3)<>'pg_' AND ((c.relkind IN('r','p','v','m','f') AND (has_table_privilege('hft_r1_employee_login_owner',c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,MAINTAIN') OR (has_table_privilege('hft_r1_employee_login_owner',c.oid,'SELECT') AND (n.nspname,c.relname) NOT IN (('hft','employee'),('hft','legal_entity'),('hft','site'),('hft','warehouse'),('hft_app_roles','identity_binding'),('hft_app_roles','scope_lock'),('hft_app_roles','assignment'))) OR (has_table_privilege('hft_r1_employee_login_owner',c.oid,'REFERENCES') AND (n.nspname,c.relname)<>('hft_app_roles','identity_binding')))) OR (c.relkind='S' AND has_sequence_privilege('hft_r1_employee_login_owner',c.oid,'SELECT,USAGE,UPDATE')))) AS excess, (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE (n.nspname,c.relname) IN (('hft','employee'),('hft','legal_entity'),('hft','site'),('hft','warehouse'),('hft_app_roles','identity_binding'),('hft_app_roles','scope_lock'),('hft_app_roles','assignment')) AND has_table_privilege('hft_r1_employee_login_owner',c.oid,'SELECT')) AS reads";
 const triggerSql="SELECT c.relname AS relation,t.tgname AS name,t.tgenabled AS enabled,t.tgtype::int AS type,p.proname AS fn,pg_get_userbyid(c.relowner) AS owner, t.tgqual IS NULL AND t.tgnargs=0 AS unfiltered FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname='hft_employee_login' AND NOT t.tgisinternal";
 async function admit(c:RoleSqlClient,e:Env,role:boolean){
@@ -44,10 +48,10 @@ async function admit(c:RoleSqlClient,e:Env,role:boolean){
    f.owner!==owner||f.secure_owner!==true||f.definer!==expected.definer||f.kind!=='f'||f.volatility!=='v'||JSON.stringify(f.config)!=='["search_path=pg_catalog, pg_temp"]'||
    f.public_execute!==false||f.executable!==(role?f.name==='employee_session_assert_v1':gatewayFunctions.includes(String(f.name))))throw Error('HF101_FUNCTION_CATALOG_DENIED');
  }
- const a=(await c.query(aclSql(!role))).rows;
+ const a=(await c.query(compatibleEmployeeAclSql(!role,e))).rows;
  const extra=a[0]?.other_functions;
- if(a.length!==1||a[0].tables!==0||a[0].columns!==0||!(extra===0||(!role&&masterReadProfileAdmitted(e)&&extra===1)))throw Error('HF101_GATEWAY_ACL_DENIED');
- if(extra===1)await assertMasterReadCatalog(c,true);
+ if(a.length!==1||a[0].crypto_safe!==true||a[0].tables!==0||a[0].columns!==0||!(extra===0||(!role&&masterReadProfileAdmitted(e)&&extra===1)))throw Error('HF101_GATEWAY_ACL_DENIED');
+ if(extra===1)await assertMasterReadCatalog(c,true,e);
  const ownerAcl=(await c.query(ownerAclSql)).rows;
  if(ownerAcl.length!==1||ownerAcl[0].memberships!==0||ownerAcl[0].excess!==0||ownerAcl[0].reads!==7)throw Error('HF101_DEFINER_ACL_DENIED');
  const t=(await c.query(triggerSql)).rows;
@@ -70,7 +74,7 @@ async function gatewayQuery<T>(e:Env,sql:string,args:unknown[],readOnly=false,re
   const held=await c.query<{pid:number;held:boolean}>("SELECT pg_backend_pid() AS pid,EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND pid=pg_backend_pid() AND classid=1212568624::oid AND objid=77::oid AND objsubid=2 AND mode=$1 AND granted) AS held",[readOnly?'ShareLock':'ExclusiveLock']);
   if(held.rows.length!==1||held.rows[0].pid!==pid||held.rows[0].held!==true)throw Error('HF101_SESSION_FENCE_DENIED');
   await admit(c,e,false);
-  if(requireMasterReader)await assertMasterReadCatalog(c,true);
+  if(requireMasterReader)await assertMasterReadCatalog(c,true,e);
   const out=await c.query<{value:T}>(sql,args);if(out.rows.length!==1||out.rows[0].value===null||out.rows[0].value===undefined)throw Error('HF101_GATEWAY_READBACK_DENIED');
   committing=true;await c.query('COMMIT');begun=false;return out.rows[0].value;
  }catch(err){if(c&&begun&&!committing)try{await c.query('ROLLBACK');}catch{/* connection discarded */}
