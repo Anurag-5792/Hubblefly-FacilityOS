@@ -6,7 +6,7 @@ import os,sys,tempfile,subprocess,shutil
 ROOT=Path(__file__).resolve().parents[2]
 accepted=Path(sys.argv[1]).resolve()
 assert subprocess.check_output(["git","rev-parse","HEAD"],cwd=accepted,text=True).strip()=="8b3ac80b7bcbbe03645c13988aec4bbd84cca4b9"
-for name in ("employee-p3-admission.ts","employee-p3-backend.ts"):
+for name in ("employee-p3-admission.ts","employee-p3-backend.ts","provider-crypto-admission.ts"):
     shutil.copyfile(ROOT/"lib/hft/live"/name,accepted/"lib/hft/live"/name)
 shutil.copyfile(ROOT/"tests/postgres/hf111_application_transport_worker.mjs",accepted/"tests/postgres/hf111_application_transport_worker.mjs")
 crypto_path="review-candidates/hf111-app-admission/10-crypto-public-acl.NONEXECUTABLE.sql"

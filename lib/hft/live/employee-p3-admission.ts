@@ -1,3 +1,4 @@
+import {providerAdminOnly,providerCompatibleCatalog} from './provider-crypto-admission.ts';
 import {createHash} from 'node:crypto';
 import type {RoleSqlClient} from '../roles/role-postgres.ts';
 import {EMPLOYEE_P3_BODY} from './employee-p3-pin.ts';
@@ -58,10 +59,18 @@ export const governedMastersCatalogSql=employeeP3CatalogSql
  .replace("=13\n AND NOT EXISTS(SELECT 1 FROM pg_class","=15\n AND NOT EXISTS(SELECT 1 FROM pg_class")
  .replaceAll("('hft_employee_login','employee_login_context_v1','text, text, text, text, bigint, bigint')","('hft_employee_login','employee_login_context_v1','text, text, text, text, bigint, bigint'),('hft','p3_nonemployee_decision_fields_v1','jsonb'),('hft','p3_nonemployee_decision_digest_v1','jsonb'),('hft','p3_decide_apply_nonemployee_v1','jsonb, jsonb')")
  .replace("=13\n AND NOT EXISTS(SELECT 1 FROM pg_proc","=16\n AND NOT EXISTS(SELECT 1 FROM pg_proc");
-export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:string;oid:string},governed=false){
- const {rows}=await c.query<{body:string;context_sha:string;db:string;db_oid:string;safe:boolean}>(governed?governedMastersCatalogSql:employeeP3CatalogSql);
+export function compatibleEmployeeP3CatalogSql(sql:string,e:Readonly<Record<string,string|undefined>>={}){
+ const member="NOT EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=o.oid)";
+ if(sql.split(member).length!==2)throw Error('HF111_OWNER_CENSUS_ANCHOR_DENIED');
+ return providerCompatibleCatalog(sql.replace(member,()=>"(CASE WHEN EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='hft_crypto_native') THEN ("+providerAdminOnly('o')+") ELSE "+member+" END)"),e,[
+  {alias:'f',anchor:"(has_function_privilege(o.oid,f.oid,'EXECUTE WITH GRANT OPTION')"},
+  {alias:'f',anchor:"f.oid<>p.oid AND has_function_privilege(u.oid,f.oid,'EXECUTE')"}
+ ]);
+}
+export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:string;oid:string},governed=false,e:Readonly<Record<string,string|undefined>>={}){
+ const {rows}=await c.query<{body:string;context_sha:string;db:string;db_oid:string;safe:boolean;crypto_safe:boolean}>(compatibleEmployeeP3CatalogSql(governed?governedMastersCatalogSql:employeeP3CatalogSql,e));
  const a=rows[0];
- if(rows.length!==1||!a||a.body!==(governed?GOVERNED_MASTERS_BODY:EMPLOYEE_P3_BODY)||a.context_sha!=='60f09abd2701c1dda282ff648a0fe8cd7cf0a58d241a6c02022238bcdebf5d29'||a.db!==expected.db||a.db_oid!==expected.oid||a.safe!==true)
+ if(rows.length!==1||!a||a.body!==(governed?GOVERNED_MASTERS_BODY:EMPLOYEE_P3_BODY)||a.context_sha!=='60f09abd2701c1dda282ff648a0fe8cd7cf0a58d241a6c02022238bcdebf5d29'||a.db!==expected.db||a.db_oid!==expected.oid||a.safe!==true||a.crypto_safe!==true)
  throw Error('HF111_CATALOG_DENIED');
  // The independently accepted installer supplies the native dependency digest.
  // Include all application-schema functions invoked by the bridge, their
