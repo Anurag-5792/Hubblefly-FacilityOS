@@ -16,7 +16,7 @@ async function run(expression){const r=await send('Runtime.evaluate',{expression
 const has=t=>run('document.body.innerText.includes('+JSON.stringify(t)+')');
 async function click(t){await wait(()=>run('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==='+JSON.stringify(t)+'&&!b.disabled)'),'BUTTON_'+t);await run('[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==='+JSON.stringify(t)+'&&!b.disabled).click()');}
 async function field(label,value){await run('(()=>{const l=[...document.querySelectorAll("label")].find(l=>l.textContent.trim()===('+JSON.stringify(label)+'));const e=l?.querySelector("input,textarea");if(!e||e.disabled)throw Error("FIELD");Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),"value").set.call(e,'+JSON.stringify(value)+');e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));})()');}
-const mock=(()=>{
+const mock='('+(()=>{
  const original=window.fetch.bind(window);window.__calls=[];window.__deny=false;window.__reviewer=false;window.__uncertain=false;
  let row=null,pending=null,bound=false,registered=false;
  const actor=()=>window.__reviewer?'REVIEWER':'OWNER';
@@ -52,7 +52,7 @@ const mock=(()=>{
   }
   return Response.json({state:'UNAVAILABLE',code:'HF111_ACCESS_DENIED'},{status:403});
  };
-}).toString()+'()';
+}).toString()+')()';
 try{
  const commit=process.env.GITHUB_SHA;if(!/^[0-9a-f]{40}$/.test(commit||''))throw Error('EXACT_SOURCE_REQUIRED');
  tmp=await mkdtemp(join(tmpdir(),'hf111-ui-'));

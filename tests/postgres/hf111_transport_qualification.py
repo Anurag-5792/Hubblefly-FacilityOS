@@ -24,7 +24,18 @@ with tempfile.TemporaryDirectory(prefix="hf111-app-private-") as parent:
     s=once(s,'"--network","none","--name",C,"-e"', '"--network","none","--name",C,"-v",'+repr(str(sock)+":/var/run/postgresql")+'," -e"'.replace('" -e"','"-e"'))
     s=once(s,'        run("rm","-f",C,check=False)','        run("exec","--user","0",C,"chmod","0777","/var/run/postgresql",check=False)\n        run("rm","-f",C,check=False)')
     anchor='        manifest=json.loads((ROOT/"db/migrations/manifest.v1.json").read_text())'
-    extra='        crypto=(ROOT/"'+crypto_path+'").read_text()\n        stop="DO $STOP_HF111_CRYPTO$ BEGIN RAISE EXCEPTION \'HF111_CRYPTO_ACL_INSTALLATION_NOT_ADMITTED\'; END $STOP_HF111_CRYPTO$;"\n        refused=q(crypto,check=False)\n        assert refused.returncode and "HF111_CRYPTO_ACL_INSTALLATION_NOT_ADMITTED" in refused.stderr\n        assert crypto.count(stop)==1 and q("SELECT inet_server_addr() IS NULL;").stdout.strip()=="t"\n        oid=q("SELECT oid::text FROM pg_database WHERE datname=current_database();").stdout.strip()\n        guard="DO $hf111_crypto_fixture$ BEGIN IF current_database()<>"+quoted(DB)+" OR inet_server_addr() IS NOT NULL OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>"+quoted(oid)+" OR current_user<>\\x27postgres\\x27 THEN RAISE EXCEPTION \\'HF111_CRYPTO_FIXTURE_DENIED\\'; END IF; END $hf111_crypto_fixture$;"\n        bootstrap.stdin.write(crypto.replace(stop,guard)+"\\n\\\\echo HF111_CRYPTO_ACL_READY\\n");bootstrap.stdin.flush()\n        ready=bootstrap.stdout.readline().strip()\n        assert ready=="HF111_CRYPTO_ACL_READY",ready\n        print("HF111_CRYPTO_ACL=PASS; actual function owner revoked PUBLIC and granted only two exact crypto helpers to protected owners",flush=True)\n'
+    extra=r'''        crypto=(ROOT/"review-candidates/hf111-app-admission/10-crypto-public-acl.NONEXECUTABLE.sql").read_text()
+        stop="DO $STOP_HF111_CRYPTO$ BEGIN RAISE EXCEPTION 'HF111_CRYPTO_ACL_INSTALLATION_NOT_ADMITTED'; END $STOP_HF111_CRYPTO$;"
+        refused=q(crypto,check=False)
+        assert refused.returncode and "HF111_CRYPTO_ACL_INSTALLATION_NOT_ADMITTED" in refused.stderr
+        assert crypto.count(stop)==1 and q("SELECT inet_server_addr() IS NULL;").stdout.strip()=="t"
+        oid=q("SELECT oid::text FROM pg_database WHERE datname=current_database();").stdout.strip()
+        guard="DO $hf111_crypto_fixture$ BEGIN IF current_database()<>"+quoted(DB)+" OR inet_server_addr() IS NOT NULL OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>"+quoted(oid)+" OR current_user<>'postgres' THEN RAISE EXCEPTION 'HF111_CRYPTO_FIXTURE_DENIED'; END IF; END $hf111_crypto_fixture$;"
+        bootstrap.stdin.write(crypto.replace(stop,guard)+"\n\\echo HF111_CRYPTO_ACL_READY\n");bootstrap.stdin.flush()
+        ready=bootstrap.stdout.readline().strip()
+        assert ready=="HF111_CRYPTO_ACL_READY",ready
+        print("HF111_CRYPTO_ACL=PASS; actual function owner revoked PUBLIC and granted only two exact crypto helpers to protected owners",flush=True)
+'''
     s=once(s,anchor,extra+anchor)
     p.write_text(s)
     s=b.read_text()
