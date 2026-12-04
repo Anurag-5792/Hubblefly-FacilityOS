@@ -1,3 +1,4 @@
+import {validLiteralUom} from '../domain/uom.ts';
 /** Production R1 master-record contract. Independent of protected P3/stock authority. */
 export const LIVE_R1_VERSION='HFT-LIVE-R1-MASTERS-V1' as const;
 export const LIVE_KINDS=['EMPLOYEE','ITEM','SUPPLIER','WAREHOUSE','LOCATION','SITE'] as const;
@@ -63,7 +64,7 @@ export function validateLiveRequest(input:unknown):LiveRequest{
    if(typeof v!=='string'||v.length>160||v!==v.trim()||/[\u0000-\u001f\u007f]/.test(v)||
     (f!=='parentLocationId'&&v.length===0))throw Error('LIVE_R1_VALUE_INVALID');
   }
-  if(kind==='ITEM'&&action!=='DELETE'&&(!id.test(String(values.uom))||
+  if(kind==='ITEM'&&action!=='DELETE'&&(!validLiteralUom(values.uom)||
     !['NONE','BATCH','SERIAL'].includes(String(values.controlType))))
    throw Error('LIVE_R1_ITEM_INVALID');
   if(kind==='LOCATION'&&action!=='DELETE'&&values.parentLocationId!==''&&

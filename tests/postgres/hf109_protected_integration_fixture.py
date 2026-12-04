@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"tools"))
 from hft109_p2_source_order import corrected_p2_source,corrected_grammar_source
+from hft109_uom_source_delta import corrected_uom_and_employee_source
 C="hf109-"+uuid.uuid4().hex[:12]
 DB="hft_r1_disposable_hf109_"+uuid.uuid4().hex[:8]
 # Exact HF108 inherited Git blobs; independently compute actual bytes.
@@ -39,7 +40,7 @@ def source(name):
     assert hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()==SOURCES[name],name
     return b.decode()
 def corrected(name):
-    return corrected_grammar_source(name,source(name).encode())
+    return corrected_uom_and_employee_source(name,corrected_grammar_source(name,source(name).encode()))
 def fixture_guarded(name,tag,code):
     s=source(name)
     rejected=q(s,check=False)
@@ -72,8 +73,8 @@ INSERT INTO hft.approval_human(legal_entity_id,person_id,identity_evidence_sha25
 INSERT INTO hft.approval_human_login VALUES ('FIX109','maker109','PERSON1'),('FIX109','reviewer109','PERSON2');
 INSERT INTO hft.posting_session(session_id,actor_subject,expires_at) VALUES ('sess-maker109','maker109',now()+interval '1 hour'),('sess-reviewer109','reviewer109',now()+interval '1 hour');
 INSERT INTO hft.p3_master_actor_grant VALUES ('FIX109','SITE1','WH1','maker109',true,true,true,repeat('b',64)),('FIX109','SITE1','WH1','reviewer109',true,false,true,repeat('c',64));
-INSERT INTO hft.p3_master_action_policy SELECT 'FIX109','SITE1','WH1',k,o,1,true,true,false,repeat('d',64),now()-interval '1 day',now()+interval '1 day' FROM unnest(ARRAY['SUPPLIER','ITEM']) k CROSS JOIN unnest(ARRAY['CREATE','ACTIVATE']) o;
-INSERT INTO hft.p3_master_approver_qualification SELECT 'FIX109','SITE1','WH1','PERSON2',k,o,now()-interval '1 day',now()+interval '1 day',repeat('e',64) FROM unnest(ARRAY['SUPPLIER','ITEM']) k CROSS JOIN unnest(ARRAY['CREATE','ACTIVATE']) o;
+INSERT INTO hft.p3_master_action_policy SELECT 'FIX109','SITE1','WH1',k,o,1,true,true,false,repeat('d',64),now()-interval '1 day',now()+interval '1 day' FROM unnest(ARRAY['SUPPLIER','ITEM','EMPLOYEE']) k CROSS JOIN unnest(ARRAY['CREATE','EDIT','ACTIVATE']) o;
+INSERT INTO hft.p3_master_approver_qualification SELECT 'FIX109','SITE1','WH1','PERSON2',k,o,now()-interval '1 day',now()+interval '1 day',repeat('e',64) FROM unnest(ARRAY['SUPPLIER','ITEM','EMPLOYEE']) k CROSS JOIN unnest(ARRAY['CREATE','EDIT','ACTIVATE']) o;
 COMMIT;""")
     q("INSERT INTO hft_secret.p3_master_invocation_key VALUES (1,decode("+quoted(k1.hex())+",'hex'),now()-interval '1 day',now()+interval '1 day',NULL); INSERT INTO hft_secret.p3_master_decision_key VALUES (1,decode("+quoted(k2.hex())+",'hex'),now()-interval '1 day',now()+interval '1 day',NULL);")
     # Exact function and owner ACL qualification, disposable fixture only.
@@ -110,22 +111,42 @@ COMMIT;""")
         digest=hashlib.sha256(lp(list(p.values())[:-1]+list(values.values()))).hexdigest()
         assert q("SELECT hft.p3_master_digest_v1("+enc(p)+");").stdout.strip()==digest
         assert call("p3_submit_master_change_v1",p,proof("HFT-R1-P3-MASTER-HMAC-V1","maker109",digest,k1)).stdout.strip()==p["requestId"]
-        d=dict(decisionVersion="HFT-R1-P3-NONEMPLOYEE-DECISION-V1",kind=kind,requestId=p["requestId"],requestPayloadSha256=digest,recordId=record,expectedVersion=str(version),policyRevision="1",decision="APPROVED",evidenceSha256="f"*64,reason="Independent fixture reviewer",legalEntityId="FIX109",siteId="SITE1",warehouseId="WH1")
+        d=dict(decisionVersion="HFT-R1-P3-EMPLOYEE-DECISION-V1" if kind=="EMPLOYEE" else "HFT-R1-P3-NONEMPLOYEE-DECISION-V1")
+        if kind!="EMPLOYEE":d["kind"]=kind
+        d.update(requestId=p["requestId"],requestPayloadSha256=digest,recordId=record,expectedVersion=str(version),policyRevision="1",decision="APPROVED",evidenceSha256="f"*64,reason="Independent fixture reviewer",legalEntityId="FIX109",siteId="SITE1",warehouseId="WH1")
+        domain="HFT-R1-P3-EMPLOYEE-DECISION-HMAC-V1" if kind=="EMPLOYEE" else "HFT-R1-P3-NONEMPLOYEE-DECISION-HMAC-V1"
+        fn="p3_decide_apply_employee_v1" if kind=="EMPLOYEE" else "p3_decide_apply_nonemployee_v1"
+        codec="p3_employee_decision_digest_v1" if kind=="EMPLOYEE" else "p3_nonemployee_decision_digest_v1"
         dd=hashlib.sha256(lp(list(d.values()))).hexdigest()
-        assert q("SELECT hft.p3_nonemployee_decision_digest_v1("+enc(d)+");").stdout.strip()==dd
-        bad=call("p3_decide_apply_nonemployee_v1",d,proof("HFT-R1-P3-NONEMPLOYEE-DECISION-HMAC-V1","maker109",dd,k2),check=False)
-        assert bad.returncode and "P3_R77_INDEPENDENT_HUMAN_REVIEW_REQUIRED" in bad.stderr,bad.stderr
-        pr=proof("HFT-R1-P3-NONEMPLOYEE-DECISION-HMAC-V1","reviewer109",dd,k2)
-        out=json.loads(call("p3_decide_apply_nonemployee_v1",d,pr).stdout.strip())
+        assert q("SELECT hft."+codec+"("+enc(d)+");").stdout.strip()==dd
+        bad=call(fn,d,proof(domain,"maker109",dd,k2),check=False)
+        assert bad.returncode and ("P3_ELIGIBLE_INDEPENDENT_PERSON_REQUIRED" if kind=="EMPLOYEE" else "P3_R77_INDEPENDENT_HUMAN_REVIEW_REQUIRED") in bad.stderr,bad.stderr
+        pr=proof(domain,"reviewer109",dd,k2)
+        out=json.loads(call(fn,d,pr).stdout.strip())
         assert out["state"]=="APPLIED" and out["version"]==str(version+1) and out["active"]==(op=="ACTIVATE"),out
-        replay=call("p3_decide_apply_nonemployee_v1",d,pr,check=False)
-        assert replay.returncode and "P3_R77_SOURCE_ALREADY_DECIDED_OR_UNVERIFIED" in replay.stderr,replay.stderr
+        replay=call(fn,d,pr,check=False)
+        assert replay.returncode and ("P3_DECISION_SOURCE_OR_REVISION_CONFLICT" if kind=="EMPLOYEE" else "P3_R77_SOURCE_ALREADY_DECIDED_OR_UNVERIFIED") in replay.stderr,replay.stderr
+        return p
     change("SUPPLIER","CREATE","SUP109",0,{"legalName":"Synthetic supplier"})
     change("SUPPLIER","ACTIVATE","SUP109",1,{})
-    change("ITEM","CREATE","ITEM109",0,{"uom":"EA","controlType":"NONE"})
+    # Generic mixed-case fixture, not a corporate literal or record.
+    item=change("ITEM","CREATE","ITEM109",0,{"uom":"mL","controlType":"NONE"})
+    change("EMPLOYEE","CREATE","EMP109",0,{"fullName":"Synthetic employee","department":"QA","designation":"Operator","siteId":"SITE1"})
+    change("EMPLOYEE","EDIT","EMP109",1,{"fullName":"Synthetic employee revised","department":"QA","designation":"Technician","siteId":"SITE1"})
+    change("EMPLOYEE","ACTIVATE","EMP109",2,{})
+    assert q("SELECT active::text||':'||version||':'||designation FROM hft.employee WHERE employee_id='EMP109';").stdout.strip()=="true:3:Technician"
+    assert q("SELECT count(*) FROM hft.employee_revision WHERE employee_id='EMP109';").stdout.strip()=="3"
+    assert q("SELECT count(*) FROM hft.p3_master_revision WHERE kind='EMPLOYEE' AND record_id='EMP109';").stdout.strip()=="3"
+    assert q("SELECT count(*) FROM hft.p3_master_audit a JOIN hft.p3_master_change_request r ON r.request_id=a.request_id WHERE r.kind='EMPLOYEE' AND r.record_id='EMP109';").stdout.strip()=="9"
+    assert q("SELECT uom FROM hft.item WHERE item_code='ITEM109';").stdout.strip()=="mL"
+    assert q("SELECT hft.p3_master_digest_v1("+enc(item)+");").stdout.strip()!=q("SELECT hft.p3_master_digest_v1("+enc({**item,"values":{**item["values"],"uom":"ML"}})+");").stdout.strip()
+    invalid=q("SELECT hft.p3_master_digest_v1("+enc({**item,"recordId":"item109"})+");",check=False)
+    assert invalid.returncode and "P3_SCOPE_IDENTIFIER_INVALID" in invalid.stderr,invalid.stderr
+    print("HF109_EMPLOYEE_CREATE_EDIT_ACTIVATE=PASS; independently signed actual canonical employee revisions and audit; self-approval and replay denied",flush=True)
+    print("HF109_P3_LITERAL_UOM=PASS; exact persisted mixed-case UOM and case-sensitive SQL digest; unrelated identifier denied",flush=True)
     assert q("SELECT supplier_id||':'||active::text||':'||version FROM hft.supplier WHERE legal_entity_id='FIX109';").stdout.strip()=="SUP109:true:2"
     assert q("SELECT item_code||':'||active::text||':'||version FROM hft.item WHERE legal_entity_id='FIX109';").stdout.strip()=="ITEM109:false:1"
-    assert q("SELECT count(*) FROM hft.p3_master_revision WHERE legal_entity_id='FIX109';").stdout.strip()=="3"
+    assert q("SELECT count(*) FROM hft.p3_master_revision WHERE legal_entity_id='FIX109';").stdout.strip()=="6"
     assert q("SELECT count(*) FROM hft.stock_entry;").stdout.strip()=="0"
     assert q("SELECT count(*) FROM hft.stock_command;").stdout.strip()=="0"
     denied=q("SELECT * FROM hft.supplier;",user="hf109_p3_login",check=False)

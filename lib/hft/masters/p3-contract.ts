@@ -1,5 +1,6 @@
 /** P3 source-only typed master change contract. No operational stock posting. */
 import {createHash,createHmac,randomBytes} from 'node:crypto';
+import {literalUom} from '../domain/uom.ts';
 import {lengthPrefixedUtf8} from '../security/posting-invocation-proof.ts';
 import type {VerifiedRequestOperator} from '../security/verified-request.ts';
 import {assertVerifiedRequestOperator} from '../security/verified-request.ts';
@@ -86,7 +87,8 @@ export function validateMasterChange(input:unknown):MasterChange {
  for(const name of required){
   const value=raw[name];
   if(name==='parentLocationId'&&value===''){values[name]='';continue;}
-  if(name==='siteId'||name==='uom'||name==='parentLocationId')
+  if(name==='uom')values[name]=literalUom(value,'P3_MASTER_REFERENCE_INVALID');
+  else if(name==='siteId'||name==='parentLocationId')
     values[name]=ident(value,'P3_MASTER_REFERENCE_INVALID');
   else values[name]=string(value,'P3_MASTER_VALUE_INVALID');
  }
