@@ -220,6 +220,37 @@ INSERT INTO hft.supplier(legal_entity_id,supplier_id,legal_name,active) VALUES('
             rows=json.loads(q("SELECT jsonb_agg(to_jsonb(t)) FROM ("+sql+") t;",user=user).stdout)
             assert len(rows)==1 and rows[0]["body"]==body and rows[0]["safe"] is True and rows[0]["executable"] is expected and rows[0]["grantable"] is False,rows
 
+        # HF110 exact provider administration compatibility; simulated provider
+        # relationship in the network-isolated PG18 cluster, no retained roles.
+        q("CREATE ROLE cloud_admin SUPERUSER NOLOGIN; CREATE ROLE hft_r1_retained_masters_np077_owner LOGIN NOINHERIT; CREATE ROLE hf110_wrong_member NOLOGIN;")
+        owner="hft_r1_master_reader_owner"
+        installer="hft_r1_retained_masters_np077_owner"
+        def membership(role=installer,admin="TRUE",inherit="FALSE",set_option="FALSE"):
+            return "SET LOCAL ROLE cloud_admin; GRANT "+owner+" TO "+role+" WITH ADMIN "+admin+", INHERIT "+inherit+", SET "+set_option+" GRANTED BY CURRENT_USER; RESET ROLE;"
+        def catalog_case(label,mutation,expected):
+            observed=q("BEGIN; "+mutation+" SET LOCAL ROLE hf101_gateway; SELECT safe::text FROM ("+sql+") x; ROLLBACK;").stdout.strip()
+            assert observed==("true" if expected else "false"),(label,observed)
+        catalog_case("zero memberships","",True)
+        catalog_case("exact cloud_admin admin-only grant",membership(),True)
+        catalog_case("wrong ADMIN",membership(admin="FALSE"),False)
+        catalog_case("wrong INHERIT",membership(inherit="TRUE"),False)
+        catalog_case("wrong SET",membership(set_option="TRUE"),False)
+        catalog_case("wrong member",membership(role="hf110_wrong_member"),False)
+        catalog_case("wrong grantor","GRANT "+owner+" TO "+installer+" WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;",False)
+        catalog_case("extra inbound",membership()+membership(role="hf110_wrong_member"),False)
+        catalog_case("outbound","GRANT hf110_wrong_member TO "+owner+" WITH ADMIN FALSE, INHERIT FALSE, SET FALSE;",False)
+        catalog_case("transitive runtime membership",membership()+" GRANT "+installer+" TO hf101_gateway WITH ADMIN FALSE, INHERIT FALSE, SET FALSE;",False)
+        catalog_case("runtime membership",membership(role="hf101_gateway"),False)
+        catalog_case("unexpected function grant option","GRANT EXECUTE ON FUNCTION hft_master_read.master_list_v1(text,text,text,text,bigint,bigint,text,text,text,text,text,text) TO hf101_gateway WITH GRANT OPTION;",False)
+        catalog_case("unexpected schema grant option","GRANT USAGE ON SCHEMA hft_master_read TO hf101_gateway WITH GRANT OPTION;",False)
+        catalog_case("reader helper grant option","GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO "+owner+" WITH GRANT OPTION;",False)
+        # Keep exact provider grant in place during the original scoped read,
+        # cross-scope, pagination, grant-drift and rollback tests below.
+        q("BEGIN; "+membership()+" COMMIT;")
+        assert query(read("ITEM"))["rows"][0]["code"]=="TEST-ITEM"
+        assert q("SELECT pg_has_role('"+installer+"','"+owner+"','MEMBER') AND NOT pg_has_role('"+installer+"','"+owner+"','SET') AND NOT pg_has_role('"+installer+"','"+owner+"','USAGE');").stdout.strip()=="t"
+        print("HF110_PROVIDER_MEMBERSHIP_PG18=PASS; zero/exact provider grant accepted; 12 unauthorized membership/privilege variants denied; exact scoped read preserved",flush=True)
+
         # Existing scoped account and role checks remain independently usable
         # both before installation and after revoking the reader grant.
         q("INSERT INTO hft.legal_entity(id,name) VALUES('OTHER-HFT','Synthetic unrelated company'); INSERT INTO hft.item(legal_entity_id,item_code,uom,control_type) VALUES('OTHER-HFT','OTHER-ITEM','EA','NONE');")

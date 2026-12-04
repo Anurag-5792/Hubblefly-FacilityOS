@@ -6,11 +6,22 @@ export const masterReadCatalogSql=`SELECT p.prosrc AS body,
  AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND n.nspowner=r.oid
  AND r.rolname='hft_r1_master_reader_owner'
  AND NOT(r.rolcanlogin OR r.rolinherit OR r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)
- AND NOT EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid OR m.roleid=r.oid)
+ AND NOT EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid OR m.grantor=r.oid)
+ AND (SELECT count(*) FROM pg_auth_members m WHERE m.roleid=r.oid)<=1
+ AND NOT EXISTS(SELECT 1 FROM pg_auth_members m JOIN pg_roles mem ON mem.oid=m.member JOIN pg_roles g ON g.oid=m.grantor
+  WHERE m.roleid=r.oid AND NOT(mem.rolname='hft_r1_retained_masters_np077_owner' AND NOT mem.rolsuper
+   AND g.rolname='cloud_admin' AND g.rolsuper AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option))
+ AND NOT EXISTS(SELECT 1 FROM pg_roles rr WHERE rr.oid<>r.oid AND NOT rr.rolsuper
+  AND (pg_has_role(rr.oid,r.oid,'SET') OR pg_has_role(rr.oid,r.oid,'USAGE')
+   OR (rr.rolname<>'hft_r1_retained_masters_np077_owner' AND pg_has_role(rr.oid,r.oid,'MEMBER'))))
  AND NOT has_database_privilege(r.oid,current_database(),'CREATE')
  AND NOT EXISTS(SELECT 1 FROM pg_namespace sn WHERE sn.nspname NOT IN ('pg_catalog','information_schema','hft_master_read') AND left(sn.nspname,3)<>'pg_' AND has_schema_privilege(r.oid,sn.oid,'CREATE'))
  AND NOT EXISTS(SELECT 1 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
  AND NOT EXISTS(SELECT 1 FROM aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a WHERE a.grantee=0)
+ AND NOT EXISTS(SELECT 1 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee<>r.oid AND a.is_grantable)
+ AND NOT EXISTS(SELECT 1 FROM aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a WHERE a.grantee<>r.oid AND a.is_grantable)
+ AND NOT has_function_privilege(r.oid,'hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint)'::regprocedure,'EXECUTE WITH GRANT OPTION')
+ AND NOT EXISTS(SELECT 1 FROM pg_namespace sn WHERE sn.nspname IN ('hft','hft_employee_login') AND has_schema_privilege(r.oid,sn.oid,'USAGE WITH GRANT OPTION'))
  AND (SELECT count(*) FROM pg_proc f WHERE f.pronamespace=n.oid)=1
  AND NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.relnamespace=n.oid)
  AND (SELECT count(*) FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace WHERE s.nspname='hft' AND c.relname IN ('item','location','supplier') AND has_table_privilege(r.oid,c.oid,'SELECT'))=3
