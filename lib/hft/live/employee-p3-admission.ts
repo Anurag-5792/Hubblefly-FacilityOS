@@ -98,7 +98,7 @@ export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:strin
     fs.nspname='hft' AND t.tgenabled='A' AND t.tgqual IS NULL AND t.tgattr::text='' AND t.tgnargs=0 AND t.tgparentid=0
     AND ((t.tgname='hf113_version_transition' AND t.tgtype=31 AND NOT t.tgdeferrable AND t.tgconstraint=0 AND f.proname='hf113_version_transition_guard_v1' AND NOT f.prosecdef)
     OR (t.tgname='hf113_version_no_truncate' AND t.tgtype=34 AND NOT t.tgdeferrable AND t.tgconstraint=0 AND f.proname='hf113_version_transition_guard_v1' AND NOT f.prosecdef)
-    OR (t.tgname='hf113_version_audit' AND t.tgtype=21 AND t.tgdeferrable AND t.tginitdeferred AND t.tgconstraint<>0 AND f.proname='hf113_version_audit_guard_v1' AND f.prosecdef AND f.proowner=o.oid)))))
+    OR (t.tgname='hf113_version_audit' AND t.tgtype=21 AND t.tgdeferrable AND t.tginitdeferred AND t.tgconstraint<>0 AND f.proname='hf113_version_audit_guard_v1' AND f.prosecdef AND f.proowner=o.oid))))
   AND has_table_privilege(o.oid,c.oid,'SELECT') AND has_table_privilege(o.oid,c.oid,'INSERT')
   AND NOT has_table_privilege(o.oid,c.oid,'UPDATE,DELETE,TRUNCATE,TRIGGER,MAINTAIN,REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION')
   AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND has_column_privilege(o.oid,c.oid,a.attnum,'UPDATE'))=1
