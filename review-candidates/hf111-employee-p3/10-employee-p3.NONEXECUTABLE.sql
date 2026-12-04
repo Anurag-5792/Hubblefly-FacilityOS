@@ -35,7 +35,7 @@ BEGIN
  OR (mode='READ' AND (current_setting('transaction_read_only')<>'on' OR current_setting('transaction_isolation')<>'repeatable read'))
  OR (mode<>'READ' AND (current_setting('transaction_read_only')<>'off' OR current_setting('transaction_isolation')<>'serializable'))
  OR NOT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
-  AND classid=1212568624::oid AND objid=77::oid AND objsubid=2 AND granted AND (CASE WHEN mode='READ' THEN pg_locks.mode IN('ShareLock','ExclusiveLock') ELSE pg_locks.mode='ExclusiveLock' END))
+  AND classid=1212568624::oid AND objid=77::oid AND objsubid=2 AND granted AND (CASE WHEN execute_v1.mode='READ' THEN pg_locks.mode IN('ShareLock','ExclusiveLock') ELSE pg_locks.mode='ExclusiveLock' END))
  THEN RAISE EXCEPTION 'HF111_RUNTIME_FENCE_DENIED' USING ERRCODE='42501'; END IF;
  IF jsonb_typeof(a) IS DISTINCT FROM 'object' OR (SELECT count(*) FROM jsonb_object_keys(a))<>9
  OR jsonb_typeof(proof) IS DISTINCT FROM 'object' OR (SELECT count(*) FROM jsonb_object_keys(proof))<>9
