@@ -9,6 +9,9 @@ assert subprocess.check_output(["git","rev-parse","HEAD"],cwd=accepted,text=True
 for name in ("employee-p3-admission.ts","employee-p3-backend.ts"):
     shutil.copyfile(ROOT/"lib/hft/live"/name,accepted/"lib/hft/live"/name)
 shutil.copyfile(ROOT/"tests/postgres/hf111_application_transport_worker.mjs",accepted/"tests/postgres/hf111_application_transport_worker.mjs")
+crypto_path="review-candidates/hf111-app-admission/10-crypto-public-acl.NONEXECUTABLE.sql"
+(accepted/crypto_path).parent.mkdir(parents=True,exist_ok=True)
+shutil.copyfile(ROOT/crypto_path,accepted/crypto_path)
 p=accepted/"tests/postgres/hf109_protected_integration_fixture.py"
 b=accepted/"tests/postgres/hf111_employee_bridge_fixture.py"
 def once(s,a,b):
@@ -20,6 +23,9 @@ with tempfile.TemporaryDirectory(prefix="hf111-app-private-") as parent:
     s=p.read_text()
     s=once(s,'"--network","none","--name",C,"-e"', '"--network","none","--name",C,"-v",'+repr(str(sock)+":/var/run/postgresql")+'," -e"'.replace('" -e"','"-e"'))
     s=once(s,'        run("rm","-f",C,check=False)','        run("exec","--user","0",C,"chmod","0777","/var/run/postgresql",check=False)\n        run("rm","-f",C,check=False)')
+    anchor='        manifest=json.loads((ROOT/"db/migrations/manifest.v1.json").read_text())'
+    extra='        crypto=(ROOT/"'+crypto_path+'").read_text()\n        stop="DO $STOP_HF111_CRYPTO$ BEGIN RAISE EXCEPTION \'HF111_CRYPTO_ACL_INSTALLATION_NOT_ADMITTED\'; END $STOP_HF111_CRYPTO$;"\n        refused=q(crypto,check=False)\n        assert refused.returncode and "HF111_CRYPTO_ACL_INSTALLATION_NOT_ADMITTED" in refused.stderr\n        assert crypto.count(stop)==1 and q("SELECT inet_server_addr() IS NULL;").stdout.strip()=="t"\n        q(crypto.replace(stop,""))\n'
+    s=once(s,anchor,extra+anchor)
     p.write_text(s)
     s=b.read_text()
     at='    stale=sign("READ",dict(intent="LIST",kind="EMPLOYEE",**scope,search=""))'

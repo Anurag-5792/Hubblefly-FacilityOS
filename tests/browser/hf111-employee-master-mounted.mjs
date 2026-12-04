@@ -78,7 +78,7 @@ try{
  ws=new WebSocket(tab.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
  ws.addEventListener('message',event=>{const m=JSON.parse(String(event.data)),p=pending.get(m.id);if(p){pending.delete(m.id);if(m.error)p.reject(Error(JSON.stringify(m.error)));else p.resolve(m.result);}});
  await send('Page.enable');await send('Runtime.enable');await send('Page.addScriptToEvaluateOnNewDocument',{source:mock});await send('Page.navigate',{url:base+'/masters/employees'});
- await wait(()=>has('Employee access verified.'),'ACCESS');
+ await wait(()=>has('Canonical records verified.'),'ACCESS');
  await click('Add Employee');await field('Employee ID','EMP111');await field('Full name','Synthetic employee');await field('Department','QA');await field('Designation','Operator');await field('Change reason','Synthetic create request');await click('Submit for approval');
  await wait(()=>has('Awaiting independent approval.'),'PENDING_CREATE');
  assert.equal(await run('window.__calls.at(-1).payload.operation'),'CREATE');
@@ -98,5 +98,5 @@ try{
  assert.equal(await run('[...document.querySelectorAll("button")].find(x=>x.textContent.trim()==="Add Employee").disabled'),true);
  await run('window.__deny=true');await click('Refresh directory');await wait(()=>has('Your session is no longer valid.'),'SESSION_LOSS');assert.equal(await has('Synthetic employee'),false);
  console.log('HF111_EMPLOYEE_MASTER_MOUNTED=PASS; actual signed-out HTTP deny; synthetic UI create/edit/activate independent queue, bind, email, uncertain outcome, mobile and access loss');
-}catch(e){console.error('HF111_EMPLOYEE_MASTER_MOUNTED=FAIL',e);process.exitCode=1;}
+}catch(e){console.error('HF111_EMPLOYEE_MASTER_MOUNTED=FAIL',e);if(ws)try{console.error('SYNTHETIC_UI_STATE',await run('document.body.innerText.slice(0,1800)'),await run('JSON.stringify((window.__calls||[]).map(x=>({path:x.path,action:x.action,intent:x.payload?.intent})))'));}catch{}process.exitCode=1;}
 finally{if(ws)ws.close();for(const c of [browser,server])if(c?.pid)try{process.kill(-c.pid,'SIGTERM');}catch{}await sleep(350);if(tmp)await rm(tmp,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
