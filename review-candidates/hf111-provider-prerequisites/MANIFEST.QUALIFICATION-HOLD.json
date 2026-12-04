@@ -1,0 +1,200 @@
+{
+  "schema": "HF111_PROVIDER_PREREQUISITE_QUALIFICATION_HOLD_V1",
+  "state": "CRYPTO_ADAPTER_COMPONENT_PROBE_PASS_COMBINED_RETAINED_INSTALLATION_NOT_QUALIFIED",
+  "master_comment": 7406072908,
+  "coordination_comment": 7406287015,
+  "application_commit": "39d4ef21023507cdc3d5fa27c5522c44d6833a60",
+  "ci": {
+    "run": 47297627749,
+    "ui_job": 144920980678,
+    "transport_job": 144920981928,
+    "result": "success",
+    "prior_scope": "accepted application/isolated transport only"
+  },
+  "source_chain": {
+    "bridge_source_commit": "8b3ac80b7bcbbe03645c13988aec4bbd84cca4b9",
+    "sources": [
+      {
+        "path": "db/security/HFT-R1-P2-ONE-WRITER-REVIEW.sql",
+        "blob": "25489b56cbd5049e409d4ffebaf3c33635ea74b9",
+        "sha256": "2cef3309608781a5a02ac3158d3886e847bb7d6b2acd9e5f2007ef69d21bf443"
+      },
+      {
+        "path": "db/security/HFT-R1-P3-MASTERS-REVIEW.sql",
+        "blob": "5f6945c98e71adfb99f7db0b50425ecc60b62a86",
+        "sha256": "33eac12f493ca70463ffe50cfec62377e904d9a84d51e1c6eedb6797f34bb4c1"
+      },
+      {
+        "path": "review-candidates/hf111-employee-p3/10-employee-p3.NONEXECUTABLE.sql",
+        "blob": "4bbae1382c0ed93aacf0b9aec0b446dbec93da76",
+        "sha256": "c67bb402e543896f3825b7d21bf9204f8dcfe758dcbbb8dc1affe1d4a83e658f"
+      },
+      {
+        "path": "tools/hft109_p2_source_order.py",
+        "blob": "f5e14294e04dffe0db55579bb7af9ced1bb5dcdb",
+        "sha256": "eb49d876d77ec8dfe448ec7c7a81c462f36bd9cddf621e28946e71377b634da4"
+      },
+      {
+        "path": "tools/hft109_uom_source_delta.py",
+        "blob": "f76c2a43c59bb38359467be5b401d43ffdc83b5f",
+        "sha256": "c1ba288a9d1ec11d7e460c2c1f165ef4579210a9e079a7a93182d907a832d06f"
+      },
+      {
+        "path": "review-candidates/hf109-lock-capability/10-lock-capability.NONEXECUTABLE.sql",
+        "blob": "52b56eda401e81190d3740e457090603ef45fa53",
+        "sha256": "b815d355659b4a8d0efca1bc504c70779c50fc30148587b21d69bec6ab9bfcf3"
+      },
+      {
+        "path": "review-candidates/hf109-item-description/10-item-description.NONEXECUTABLE.sql",
+        "blob": "e028928bf77d7cf013d90821a96f29d3707b5952",
+        "sha256": "dfd4c1979fe8c2fd0bae411a98c636d9c4436ac98e8f11d0863e1ab7efdf1881"
+      },
+      {
+        "path": "review-candidates/hf111-app-admission/10-crypto-public-acl.NONEXECUTABLE.sql",
+        "blob": "90ce09aca0e7ffc9b70bc07f96b687b4ed9de292",
+        "sha256": "c1ab6e2cf33d461dde482fc4c5dc99f219d8c826f7b3e5f13a3938670c8d285b"
+      }
+    ]
+  },
+  "minimum_dependency_slice": {
+    "direct_p2_objects": [
+      "posting_session",
+      "approval_human",
+      "approval_human_login",
+      "approval_human_revocation",
+      "employee_person_link",
+      "employee_person_link_revocation",
+      "p2_length_prefixed_v1"
+    ],
+    "required_transitive_controls": [
+      "exact immutable person/login/link/revocation triggers",
+      "human revocation and person-link enrollment/revocation scope locks and policy epoch bootstrap/bump dependencies",
+      "shared HF101 advisory fence compatibility and append-only governance"
+    ],
+    "existing_p3_roles": [
+      "hft_r1_p3_master_owner",
+      "hft_r1_p3_master_runtime"
+    ],
+    "new_roles_for_separate_admission": [
+      "hft_r1_posting_owner",
+      "hft_r1_audit_verify",
+      "hft_r1_governance_issuer",
+      "hft_r1_p3_employee_bridge_owner",
+      "hft_r1_p3_employee_np_login",
+      "hft_r1_crypto_adapter_owner"
+    ],
+    "exclude": "stock posting writer, P0/OPS-A2, item-version replay, duplicate canonical ledger; source dependency closure not yet fully executed"
+  },
+  "provider_probe": {
+    "disposable_branch": "br-noisy-tree-b316vpxg",
+    "provider_db": 950706,
+    "retained_db_excluded": 860001,
+    "existing_snapshot": "snap-small-mountain-b32m5gkl",
+    "extension_owner": "hft_r1_retained_masters_np077_owner",
+    "native_function_owner": "cloud_admin",
+    "extension_version": "1.4",
+    "native_functions": 37,
+    "public_execute": 37,
+    "installer_function_grant_options": 0,
+    "ordinary_revoke_result": "PUBLIC_EXECUTE_REMAINS",
+    "rolled_back": true
+  },
+  "adapter_probe": {
+    "state": "COMPONENT_PASS_INTENTIONAL_ROLLBACK",
+    "statements": 32,
+    "terminal": "HF111_CRYPTO_ADAPTER_PROBE_PASS_INTENTIONAL_ROLLBACK",
+    "raw_schema": "hft_crypto_native",
+    "adapter_schema": "hft_crypto",
+    "sha256_kat": true,
+    "hmac_sha256_rfc4231_kat": true,
+    "non_sha256_denied": true,
+    "raw_provider_functions": 37,
+    "adapter_functions": 2,
+    "protected_owner_raw_lookup_denied": true,
+    "employee_and_role_runtime_raw_and_wrapper_lookup_denied": true,
+    "runtime_schema_usage_denied": true,
+    "public_wrapper_execute_denied": true,
+    "temporary_privileges_closed": true,
+    "membership_provider_admin_only": true,
+    "rollback_verified": true,
+    "source_status": "proposed STOP-guarded capsule preserves tested wrapper bodies; combined postflight and bridge-owner grants not qualified by rollback-only probe"
+  },
+  "blockers": [
+    {
+      "code": "HF111_PROVIDER_CRYPTO_ADMISSION",
+      "detail": "Raw provider functions cannot be revoked by installer. Require exact schema/extension-owner/member/signature census and scoped effective schema-access denial; admission must distinguish only verified private native schema, not general function exclusions."
+    },
+    {
+      "code": "HF111_HF101_ROLE_SECRET_COMPAT",
+      "detail": "lib/hft/roles/role-backend.ts 234,242-246 requires hft_secret absent for employee profile; add narrowly admitted compatibility and rollback while preserving existing protected relation/column/ACL controls. Existing ACL counts raw pgcrypto execute regardless of schema usage; correct only exact admitted private native capsule."
+    },
+    {
+      "code": "HF111_COMBINED_CHAIN",
+      "detail": "P2/P3/HF111 minimum closure, key/actor/role enrollment, lock-only grants, exact actual runtime dependency digest and full same-provider execution remain unqualified."
+    },
+    {
+      "code": "HF111_FIRST_INDEPENDENT_REVIEWER",
+      "detail": "Only one existing active canonical actor. Private source workbook and current attendance source do not establish complete independent corporate appointment and canonical identity. Obtain genuine nominated reviewer HR record and explicit bootstrap admission, no self-approval."
+    }
+  ],
+  "key_custody": {
+    "profile": "HFT_R1_CANONICAL_EMPLOYEE_P3_V1",
+    "new_gateway": "hft_r1_p3_employee_np_login",
+    "needed_secret_names": [
+      "HFT_EMPLOYEE_P3_PG_PASSWORD",
+      "HFT_P3_SIGNING_KEY_BASE64",
+      "HFT_P3_DECISION_SIGNING_KEY_BASE64"
+    ],
+    "key_versions": [
+      "HFT_P3_SIGNING_KEY_VERSION",
+      "HFT_P3_DECISION_SIGNING_KEY_VERSION"
+    ],
+    "required_pins": [
+      "HFT_EMPLOYEE_P3_ADMISSION_SHA256",
+      "HFT_EMPLOYEE_P3_DEPENDENCY_SHA256"
+    ],
+    "state": "NO_KEYS_GENERATED_OR_RETRIEVED; private KES custody after exact package; distinct invocation/decision keys, key-version and validity metadata; no stock or governance signing key enrolled"
+  },
+  "post_probe": {
+    "retained_canonical_tables": 50,
+    "unchanged_vs_fixture": 49,
+    "one_changed_table": "hft_employee_login.employee_login_event",
+    "fixture_event_count": 8,
+    "retained_event_count": 9,
+    "existing_8_event_rows_preserved": true,
+    "added_event": "SIGN_IN",
+    "added_at": "2026-12-04T08:14:15.529Z",
+    "retained_canonical_sha256": "f8a9d106ea23f7fbbb038d4640e93c7e2b45100b6548e1c9e8b1fbfaea440e9d",
+    "sibling_tables": 7,
+    "sibling_sha256": "c9e179502ba0dd8132db626dc3a5db8ccab82087db246ce8aa9063a61dd0f60a",
+    "retained_and_fixture_hf110_preserved": true,
+    "existing_google_binding": 1,
+    "employee_count": 1,
+    "item_count": 4,
+    "location_count": 42,
+    "stock": 0,
+    "hosted": {
+      "commit": "8844aff162690855e4158fc440d6fa08abef607f",
+      "deployment": "dpl_3ZdHPSJUSKpgYzF5nLHfWpzYsWNC",
+      "state": "READY",
+      "google_auth_start": 302,
+      "branch_entries": 36,
+      "existing_secrets_branch_only": true
+    }
+  },
+  "recovery": {
+    "state": "FRESH_RECOVERY_REQUIRED_FOR_COMBINED_PACKAGE",
+    "reason": "New genuine SIGN_IN audit fact after prior HF110 snapshot; prior disposable still valid for bounded component tests only, not identical current data; preserve it and obtain fresh snapshot/restored baseline when combined source ready",
+    "no_new_resource_created": true
+  },
+  "retained_execution": {
+    "authorized": false,
+    "performed": false,
+    "reason": "No combined qualified candidate; no owner authorization requested for known incompatible source"
+  },
+  "no_secret_or_private_record_values_published": true,
+  "proposed_crypto_capsule": {
+    "file": "10-crypto-adapter.NONEXECUTABLE.sql",
+    "sha256": "361d9a0954ea4dad09c51ffa5ee73e5f6b4a2d5c44e3bc397cd4644c6552dd4a"
+  }
+}
