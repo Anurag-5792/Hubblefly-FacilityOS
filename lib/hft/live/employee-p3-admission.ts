@@ -1,0 +1,60 @@
+import {createHash} from 'node:crypto';
+import type {RoleSqlClient} from '../roles/role-postgres.ts';
+import {EMPLOYEE_P3_BODY} from './employee-p3-pin.ts';
+
+export const employeeP3CatalogSql=`SELECT p.prosrc AS body,
+ (SELECT encode(sha256(convert_to(f.prosrc,'UTF8')),'hex') FROM pg_catalog.pg_proc f
+ WHERE f.oid='hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint)'::regprocedure) AS context_sha,
+ current_database() AS db,(SELECT oid::text FROM pg_database WHERE datname=current_database()) AS db_oid,
+ (p.prosecdef AND p.prokind='f' AND p.provolatile='v' AND p.prorettype='pg_catalog.jsonb'::regtype
+ AND oidvectortypes(p.proargtypes)='text, jsonb, jsonb, jsonb, text'
+ AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND n.nspowner=o.oid
+ AND o.rolname='hft_r1_p3_employee_bridge_owner'
+ AND NOT(o.rolcanlogin OR o.rolinherit OR o.rolsuper OR o.rolcreatedb OR o.rolcreaterole OR o.rolreplication OR o.rolbypassrls)
+ AND NOT EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=o.oid)
+ AND current_user=session_user AND u.rolname='hft_r1_p3_employee_np_login'
+ AND u.rolcanlogin AND NOT(u.rolinherit OR u.rolsuper OR u.rolcreatedb OR u.rolcreaterole OR u.rolreplication OR u.rolbypassrls)
+ AND current_setting('server_version_num')='180007' AND NOT pg_is_in_recovery()
+ AND current_setting('session_replication_role')='origin'
+ AND (SELECT count(*) FROM pg_auth_members m WHERE m.member=u.oid)=1
+ AND EXISTS(SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid
+  WHERE m.member=u.oid AND r.rolname='hft_r1_p3_master_runtime' AND NOT m.admin_option AND NOT m.inherit_option AND NOT m.set_option)
+ AND NOT pg_has_role(u.oid,o.oid,'MEMBER')
+ AND NOT pg_has_role(u.oid,'hft_r1_p3_master_runtime','SET') AND NOT pg_has_role(u.oid,'hft_r1_p3_master_runtime','USAGE')
+ AND NOT has_database_privilege(u.oid,current_database(),'CREATE')
+ AND NOT EXISTS(SELECT 1 FROM pg_namespace s WHERE left(s.nspname,3)<>'pg_' AND s.nspname<>'information_schema' AND has_schema_privilege(u.oid,s.oid,'CREATE'))
+ AND has_schema_privilege(u.oid,n.oid,'USAGE') AND NOT has_schema_privilege(u.oid,n.oid,'USAGE WITH GRANT OPTION')
+ AND has_function_privilege(u.oid,p.oid,'EXECUTE') AND NOT has_function_privilege(u.oid,p.oid,'EXECUTE WITH GRANT OPTION')
+ AND NOT EXISTS(SELECT 1 FROM pg_proc f JOIN pg_namespace s ON s.oid=f.pronamespace WHERE left(s.nspname,3)<>'pg_' AND s.nspname<>'information_schema' AND f.oid<>p.oid AND has_function_privilege(u.oid,f.oid,'EXECUTE'))
+ AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace WHERE left(s.nspname,3)<>'pg_' AND s.nspname<>'information_schema'
+  AND ((c.relkind IN('r','p','v','m','f') AND has_table_privilege(u.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN'))
+   OR (c.relkind='S' AND has_sequence_privilege(u.oid,c.oid,'USAGE,SELECT,UPDATE'))))
+ AND NOT EXISTS(SELECT 1 FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace s ON s.oid=c.relnamespace WHERE left(s.nspname,3)<>'pg_' AND s.nspname<>'information_schema' AND c.relkind IN('r','p','v','m','f') AND a.attnum>0 AND NOT a.attisdropped AND has_column_privilege(u.oid,c.oid,a.attnum,'SELECT,INSERT,UPDATE,REFERENCES'))
+ AND NOT EXISTS(SELECT 1 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0)
+ AND NOT EXISTS(SELECT 1 FROM aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a WHERE a.grantee=0)
+ AND (SELECT count(*) FROM pg_proc f WHERE f.pronamespace=n.oid)=2
+ AND (SELECT count(*) FROM pg_class c WHERE c.relnamespace=n.oid AND c.relkind IN('r','p','v','m','f','S'))=1
+ AND EXISTS(SELECT 1 FROM pg_class c JOIN pg_trigger t ON t.tgrelid=c.oid JOIN pg_proc f ON f.oid=t.tgfoid
+ WHERE c.relnamespace=n.oid AND c.relname='binding_event' AND c.relowner=o.oid
+ AND t.tgname='immutable_binding_event' AND t.tgenabled='A' AND t.tgtype=58 AND NOT t.tgisinternal AND t.tgqual IS NULL AND t.tgnargs=0
+ AND f.pronamespace=n.oid AND f.proname='deny_binding_event_change_v1' AND f.pronargs=0 AND f.proowner=o.oid AND NOT f.prosecdef
+ AND f.prosrc LIKE '%HF111_BINDING_AUDIT_IMMUTABLE%')
+ ) AS safe FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles o ON o.oid=p.proowner
+ JOIN pg_roles u ON u.rolname=current_user WHERE n.nspname='hft_p3_employee' AND p.proname='execute_v1'`;
+export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:string;oid:string}){
+ const {rows}=await c.query<{body:string;context_sha:string;db:string;db_oid:string;safe:boolean}>(employeeP3CatalogSql);
+ const a=rows[0];
+ if(rows.length!==1||!a||a.body!==EMPLOYEE_P3_BODY||a.context_sha!=='60f09abd2701c1dda282ff648a0fe8cd7cf0a58d241a6c02022238bcdebf5d29'||a.db!==expected.db||a.db_oid!==expected.oid||a.safe!==true)
+ throw Error('HF111_CATALOG_DENIED');
+ // The independently accepted installer supplies the native dependency digest.
+ // Include all application-schema functions invoked by the bridge, their
+ // owners and configuration; no key bytes or corporate rows enter this pin.
+ const deps=await c.query<{name:string;body:string;owner:string;config:unknown;definer:boolean;volatility:string;acl:string}>(`SELECT s.nspname||'.'||f.proname||'('||oidvectortypes(f.proargtypes)||')' AS name,
+ f.prosrc AS body,pg_get_userbyid(f.proowner) AS owner,f.proconfig AS config,f.prosecdef AS definer,f.provolatile AS volatility,COALESCE(f.proacl::text,'') AS acl
+ FROM pg_proc f JOIN pg_namespace s ON s.oid=f.pronamespace
+ WHERE (s.nspname='hft' AND f.proname IN('p2_length_prefixed_v1','p3_master_digest_v1','p3_master_fields_v1','p3_employee_decision_digest_v1','p3_employee_decision_fields_v1','p3_master_read_digest_v1','p3_master_read_fields_v1','p3_submit_master_change_v1','p3_decide_apply_employee_v1','p3_read_masters_v1'))
+ OR (s.nspname='hft_p3_employee' AND f.proname='deny_binding_event_change_v1')
+ ORDER BY name COLLATE "C"`);
+ if(deps.rows.length!==11)throw Error('HF111_DEPENDENCY_CATALOG_DENIED');
+ return createHash('sha256').update(JSON.stringify(deps.rows.map(x=>[x.name,x.body,x.owner,x.config,x.definer,x.volatility,x.acl]))).digest('hex');
+}
