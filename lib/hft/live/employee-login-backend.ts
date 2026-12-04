@@ -1,7 +1,7 @@
 import {createHash,X509Certificate} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {assertVerifiedLiveTls} from './live-tls.ts';
-import {employeeLoginProfileAdmitted,masterReadProfileAdmitted} from './employee-login-profile.ts';
+import {employeeLoginProfileAdmitted,masterReadProfileAdmitted,masterDescriptionProfileAdmitted} from './employee-login-profile.ts';
 import {assertMasterReadCatalog} from './master-read-admission.ts';
 import {validateMasterRead,validateMasterReadResult,type MasterReadRequest} from './master-read-contract.ts';
 import {employeeAccess,type EmployeeLoginContext} from './employee-login-core.ts';
@@ -47,7 +47,7 @@ async function admit(c:RoleSqlClient,e:Env,role:boolean){
  const a=(await c.query(aclSql(!role))).rows;
  const extra=a[0]?.other_functions;
  if(a.length!==1||a[0].tables!==0||a[0].columns!==0||!(extra===0||(!role&&masterReadProfileAdmitted(e)&&extra===1)))throw Error('HF101_GATEWAY_ACL_DENIED');
- if(extra===1)await assertMasterReadCatalog(c,true);
+ if(extra===1)await assertMasterReadCatalog(c,true,masterDescriptionProfileAdmitted(e));
  const ownerAcl=(await c.query(ownerAclSql)).rows;
  if(ownerAcl.length!==1||ownerAcl[0].memberships!==0||ownerAcl[0].excess!==0||ownerAcl[0].reads!==7)throw Error('HF101_DEFINER_ACL_DENIED');
  const t=(await c.query(triggerSql)).rows;
@@ -70,7 +70,7 @@ async function gatewayQuery<T>(e:Env,sql:string,args:unknown[],readOnly=false,re
   const held=await c.query<{pid:number;held:boolean}>("SELECT pg_backend_pid() AS pid,EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND pid=pg_backend_pid() AND classid=1212568624::oid AND objid=77::oid AND objsubid=2 AND mode=$1 AND granted) AS held",[readOnly?'ShareLock':'ExclusiveLock']);
   if(held.rows.length!==1||held.rows[0].pid!==pid||held.rows[0].held!==true)throw Error('HF101_SESSION_FENCE_DENIED');
   await admit(c,e,false);
-  if(requireMasterReader)await assertMasterReadCatalog(c,true);
+  if(requireMasterReader)await assertMasterReadCatalog(c,true,masterDescriptionProfileAdmitted(e));
   const out=await c.query<{value:T}>(sql,args);if(out.rows.length!==1||out.rows[0].value===null||out.rows[0].value===undefined)throw Error('HF101_GATEWAY_READBACK_DENIED');
   committing=true;await c.query('COMMIT');begun=false;return out.rows[0].value;
  }catch(err){if(c&&begun&&!committing)try{await c.query('ROLLBACK');}catch{/* connection discarded */}

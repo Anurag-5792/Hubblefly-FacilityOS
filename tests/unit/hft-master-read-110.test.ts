@@ -23,3 +23,13 @@ test('new read routes admitted only by the explicit compatible profile, stock an
  assert.equal(employeeLoginPathAdmitted('/api/hft/masters/catalog','POST',{...e,HFT_LIVE_POSTING_ENABLED:'true'}),false);
  assert.equal(employeeLoginPathAdmitted('/api/hft/masters/catalog','POST',{...e,VERCEL_ENV:'production'}),false);
 });
+
+import {MASTER_READ_BODY,MASTER_READ_DESCRIPTION_BODY,assertMasterReadCatalog} from '../../lib/hft/live/master-read-admission.ts';
+import type {RoleSqlClient} from '../../lib/hft/roles/role-postgres.ts';
+test('reader description version is exact and fail-closed across profiles',async()=>{
+ const make=(body:string)=>({query:async()=>({rows:[{body,safe:true,executable:true,grantable:false}]})}) as unknown as RoleSqlClient;
+ await assertMasterReadCatalog(make(MASTER_READ_BODY),true);
+ await assertMasterReadCatalog(make(MASTER_READ_DESCRIPTION_BODY),true,true);
+ await assert.rejects(()=>assertMasterReadCatalog(make(MASTER_READ_DESCRIPTION_BODY),true),/HF110_READ_CATALOG_DENIED/);
+ await assert.rejects(()=>assertMasterReadCatalog(make(MASTER_READ_BODY),true,true),/HF110_READ_CATALOG_DENIED/);
+});

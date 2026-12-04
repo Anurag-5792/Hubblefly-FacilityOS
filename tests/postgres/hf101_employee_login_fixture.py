@@ -220,6 +220,40 @@ INSERT INTO hft.supplier(legal_entity_id,supplier_id,legal_name,active) VALUES('
             rows=json.loads(q("SELECT jsonb_agg(to_jsonb(t)) FROM ("+sql+") t;",user=user).stdout)
             assert len(rows)==1 and rows[0]["body"]==body and rows[0]["safe"] is True and rows[0]["executable"] is expected and rows[0]["grantable"] is False,rows
 
+        # HF110 successor: reuse the exact read function, only change its item
+        # description projection and search. Existing HF110 baseline still
+        # exercised above. Install the exact shared guarded description DDL
+        # from PR39 (synthetic fixture data only).
+        shared=(ROOT/"review-candidates/hf109-item-description/10-item-description.NONEXECUTABLE.sql").read_bytes()
+        assert hashlib.sha1(b"blob "+str(len(shared)).encode()+b"\\0"+shared).hexdigest()=="e028928bf77d7cf013d90821a96f29d3707b5952"
+        shared=shared.decode()
+        stop="""DO $STOP_HF109_ITEM_DESCRIPTION$ BEGIN
+ RAISE EXCEPTION 'HF109_ITEM_DESCRIPTION_INSTALLATION_NOT_ADMITTED';
+END $STOP_HF109_ITEM_DESCRIPTION$;"""
+        deny(shared,"HF109_ITEM_DESCRIPTION_INSTALLATION_NOT_ADMITTED",user="postgres")
+        assert shared.count(stop)==1
+        assert q("SELECT current_database();").stdout.strip()==DB
+        assert q("SELECT inet_server_addr() IS NULL;").stdout.strip()=="t"
+        q(shared.replace(stop,""))
+        q("UPDATE hft.item SET description='Synthetic fastener description' WHERE item_code='TEST-ITEM';")
+        extension=(ROOT/"review-candidates/hf110-description-read/10-description-reader.NONEXECUTABLE.sql").read_text()
+        stop="""DO $STOP_HF110_DESCRIPTION$ BEGIN
+ RAISE EXCEPTION 'HF110_DESCRIPTION_READER_INSTALLATION_NOT_ADMITTED';
+END $STOP_HF110_DESCRIPTION$;"""
+        deny(extension,"HF110_DESCRIPTION_READER_INSTALLATION_NOT_ADMITTED",user="postgres")
+        assert extension.count(stop)==1
+        q(extension.replace(stop,""))
+        assert query(read("ITEM",record="TEST-ITEM"))["rows"][0]["name"]=="Synthetic fastener description"
+        assert query(read("ITEM",query="fastener"))["rows"][0]["code"]=="TEST-ITEM"
+        assert query(read("ITEM",query="missing"))["rows"]==[]
+        deny(read("ITEM",warehouse="WRONG-WH"),"HF110_READ_SCOPE_DENIED")
+        deny(read("ITEM"),"permission denied",user="hf101_role_runtime")
+        deny("UPDATE hft.item SET description='unauthorized'","permission denied")
+        new_body=json.loads(admission.split("MASTER_READ_DESCRIPTION_BODY=",1)[1].split(";\\nexport async",1)[0])
+        for user,expected in (("hf101_gateway",True),("hf101_role_runtime",False)):
+            rows=json.loads(q("SELECT jsonb_agg(to_jsonb(t)) FROM ("+sql+") t;",user=user).stdout)
+            assert len(rows)==1 and rows[0]["body"]==new_body and rows[0]["body"]!=body and rows[0]["safe"] is True and rows[0]["executable"] is expected and rows[0]["grantable"] is False,rows
+        print("HF110_DESCRIPTION_READER_PG18=PASS; same canonical function, actual persisted description, search, exact pin, scope and runtime write denial",flush=True)
         # Existing scoped account and role checks remain independently usable
         # both before installation and after revoking the reader grant.
         q("INSERT INTO hft.legal_entity(id,name) VALUES('OTHER-HFT','Synthetic unrelated company'); INSERT INTO hft.item(legal_entity_id,item_code,uom,control_type) VALUES('OTHER-HFT','OTHER-ITEM','EA','NONE');")
