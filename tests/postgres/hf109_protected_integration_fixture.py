@@ -254,7 +254,7 @@ GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
         assert q("SELECT count(*) FROM information_schema.columns WHERE table_schema='hft' AND table_name='item' AND column_name='description';").stdout.strip()=="0"
         # Same private cluster/DB as the inherited qualification, no retained path.
         oid=q("SELECT oid::text FROM pg_database WHERE datname=current_database();").stdout.strip()
-        guard="DO $ BEGIN IF current_database()<>"+quoted(DB)+" OR session_user<>'hft_engineering' OR inet_server_addr() IS NOT NULL OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>"+quoted(oid)+" THEN RAISE EXCEPTION 'HF109_ISOLATED_FIXTURE_REQUIRED'; END IF; END $;"
+        guard="DO $hf109_item_fixture$ BEGIN IF current_database()<>"+quoted(DB)+" OR session_user<>'hft_engineering' OR inet_server_addr() IS NOT NULL OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>"+quoted(oid)+" THEN RAISE EXCEPTION 'HF109_ISOLATED_FIXTURE_REQUIRED'; END IF; END $hf109_item_fixture$;"
         q(description.replace(stop,guard,1))
         q(corrected("HFT-R1-P3-MASTERS-REVIEW.sql"))
         print("HF109_FULL_P3_INSTALL=PASS",flush=True)
