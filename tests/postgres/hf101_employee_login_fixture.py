@@ -286,6 +286,16 @@ GRANT hft_r1_master_reader_owner TO hft_r1_retained_masters_np077_owner WITH ADM
         admin("REVOKE hft_r1_master_reader_owner FROM hft_r1_retained_masters_np077_owner GRANTED BY CURRENT_USER; ALTER DATABASE hft_r1_disposable_hf101 OWNER TO cloud_admin;")
         assert reader_safe() is True
         print("HF110_PROVIDER_ADMIN_ONLY_CATALOG=PASS; exact provider grant, effective SET/INHERIT denied, wrong admin and indirect admin denied, zero-edge control")
+        if os.environ.get("HF_PROVIDER_CRYPTO_QUALIFICATION")=="1":
+            # The accepted fixture is a networkless private socket, not retained.
+            # Re-establish the exact provider admin edge and DB owner for capsule.
+            admin("ALTER DATABASE hft_r1_disposable_hf101 OWNER TO hft_r1_retained_masters_np077_owner; GRANT hft_r1_master_reader_owner TO hft_r1_retained_masters_np077_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE GRANTED BY CURRENT_USER;")
+            oid=admin("SELECT oid::text FROM pg_database WHERE datname=current_database();").stdout.strip()
+            worker=subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/hf_provider_crypto_admission_worker.mjs")],input=json.dumps(dict(socket=socket_dir,db=DB,oid=oid)),text=True,capture_output=True,timeout=180)
+            if worker.returncode:raise RuntimeError(worker.stdout[-1500:]+"\n"+worker.stderr[-6000:])
+            assert "HF_PROVIDER_CRYPTO_ADMISSION_PG18=PASS" in worker.stdout
+            print(worker.stdout.strip(),flush=True)
+
         admin("REVOKE EXECUTE ON FUNCTION hft_master_read.master_list_v1(text,text,text,text,bigint,bigint,text,text,text,text,text,text) FROM hf101_gateway;")
         deny(read("ITEM"),"permission denied")
         assert query(ctx("OWNER",1))["employeeId"]=="HF101-OWNER"

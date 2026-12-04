@@ -56,7 +56,7 @@ export const employeeP3CatalogSql=`SELECT p.prosrc AS body,
 export function compatibleEmployeeP3CatalogSql(sql:string,e:Readonly<Record<string,string|undefined>>={}){
  const member="NOT EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=o.oid)";
  if(sql.split(member).length!==2)throw Error('HF111_OWNER_CENSUS_ANCHOR_DENIED');
- return providerCompatibleCatalog(sql.replace(member,()=>providerAdminOnly('o')),e,[
+ return providerCompatibleCatalog(sql.replace(member,()=>"(CASE WHEN EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='hft_crypto_native') THEN ("+providerAdminOnly('o')+") ELSE "+member+" END)"),e,[
   {alias:'f',anchor:"(has_function_privilege(o.oid,f.oid,'EXECUTE WITH GRANT OPTION')"},
   {alias:'f',anchor:"f.oid<>p.oid AND has_function_privilege(u.oid,f.oid,'EXECUTE')"}
  ]);
