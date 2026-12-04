@@ -59,51 +59,7 @@ try{
  .replaceAll("ON DATABASE hft_r1_retained_masters_np077 ","ON DATABASE "+db+" ");
  try{await installer.query(source);}catch(err){
   await installer.query('ROLLBACK');
-  // Diagnostic only: repeat within a transaction that is always rolled back.
-  const idx=source.indexOf('DO $postflight
- env.HFT_PROVIDER_CRYPTO_NATIVE_SHA256=(await admin.query(providerNativeCatalogSql)).rows[0].native_sha256;
- assert.match(env.HFT_PROVIDER_CRYPTO_NATIVE_SHA256,/^[0-9a-f]{64}$/);
- assert.equal((await capsule(emp,{})).crypto_safe,false);
- assert.equal((await capsule(emp)).crypto_safe,true);
- await verifyReadAndRole(false);
- await admin.query("SET ROLE hft_r1_p3_master_owner");
- try{
-  assert.equal((await admin.query("SELECT encode(hft_crypto.digest(convert_to('abc','UTF8'),'sha256'),'hex') AS hash")).rows[0].hash,'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-  assert.equal((await admin.query("SELECT encode(hft_crypto.hmac(convert_to('Hi There','UTF8'),decode(repeat('0b',20),'hex'),'sha256'),'hex') AS hash")).rows[0].hash,'b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7');
-  await assert.rejects(()=>admin.query("SELECT hft_crypto.digest('abc'::bytea,'sha512')"),/HF111_CRYPTO_ALGORITHM_DENIED/);
-  await assert.rejects(()=>admin.query("SELECT hft_crypto_native.digest('abc'::bytea,'sha256')"),/permission denied/);
- }finally{await admin.query("RESET ROLE");}
- for(const c of [emp,role])for(const schema of ['hft_crypto','hft_crypto_native'])await assert.rejects(()=>c.query("SELECT "+schema+".digest('abc'::bytea,'sha256')"),/permission denied/);
- // Minimum P3 key catalog only. No real keys, no stock schema or stock writer.
- await admin.query("CREATE SCHEMA hft_secret AUTHORIZATION hft_r1_posting_owner; REVOKE ALL ON SCHEMA hft_secret FROM PUBLIC; CREATE TABLE hft_secret.p3_master_invocation_key(key_version integer PRIMARY KEY CHECK(key_version>0),key_bytes bytea NOT NULL CHECK(octet_length(key_bytes)>=32),not_before timestamptz NOT NULL,not_after timestamptz NOT NULL,revoked_at timestamptz,CHECK(not_before<not_after)); CREATE TABLE hft_secret.p3_master_decision_key(LIKE hft_secret.p3_master_invocation_key INCLUDING ALL); GRANT USAGE ON SCHEMA hft_secret TO hft_r1_p3_master_owner,hft_r1_p3_employee_bridge_owner; GRANT SELECT ON ALL TABLES IN SCHEMA hft_secret TO hft_r1_p3_master_owner,hft_r1_p3_employee_bridge_owner;");
- assert.equal((await capsule(role)).secret_safe,false);
- env.HFT_PROVIDER_P3_SECRET_CATALOG_SHA256=(await admin.query(providerSecretCatalogSql)).rows[0].secret_sha256;
- await verifyReadAndRole(true);
- for(const c of [emp,role])await assert.rejects(()=>c.query("SELECT key_bytes FROM hft_secret.p3_master_invocation_key"),/permission denied/);
- await rejectDrift("GRANT USAGE ON SCHEMA hft_crypto_native TO hf101_role_runtime",'raw schema access');
- await rejectDrift("GRANT USAGE ON SCHEMA hft_crypto_native TO PUBLIC",'PUBLIC raw schema access');
- await rejectDrift("CREATE FUNCTION hft_crypto_native.foreign_helper() RETURNS integer LANGUAGE sql AS 'SELECT 1'; ALTER EXTENSION pgcrypto ADD FUNCTION hft_crypto_native.foreign_helper()",'foreign extension member');
- await rejectDrift("CREATE OR REPLACE FUNCTION hft_crypto.digest(payload bytea,algorithm text) RETURNS bytea LANGUAGE plpgsql IMMUTABLE STRICT SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN RETURN payload; END $$",'wrapper body drift');
- await rejectDrift("GRANT EXECUTE ON FUNCTION hft_crypto.digest(bytea,text) TO hf101_gateway",'extra wrapper execution');
- await rejectDrift("GRANT hft_r1_crypto_adapter_owner TO hf101_role_runtime WITH SET TRUE, INHERIT FALSE, ADMIN FALSE",'unexpected role path');
- await rejectDrift("ALTER FUNCTION hft_crypto_native.digest(bytea,text) VOLATILE",'raw catalog pin drift');
- await admin.query('BEGIN');
- try{
-  await admin.query("GRANT SELECT(key_bytes) ON hft_secret.p3_master_invocation_key TO hf101_role_runtime");
-  await admin.query("SET LOCAL ROLE hf101_role_runtime");assert.equal((await capsule(admin)).secret_safe,false);
- }finally{await admin.query('ROLLBACK');}
- await admin.query('BEGIN');
- try{
-  await admin.query("GRANT USAGE ON SCHEMA hft_secret TO hf101_role_runtime");
-  await admin.query("SET LOCAL ROLE hf101_role_runtime");assert.equal((await capsule(admin)).secret_safe,false);
- }finally{await admin.query('ROLLBACK');}
- await verifyReadAndRole(true);
- // Exact postflight query uses the same predicate as every application census.
- const f=await emp.query(providerCompatibleCatalog("SELECT 1 AS value",env));
- assert.equal(f.rows[0].crypto_safe,true);
- console.log('HF_PROVIDER_CRYPTO_ADMISSION_PG18=PASS; legacy, capsule-only, private key schema, account/reader/role catalog and actual read; exact wrapper KAT; seven adverse crypto changes and secret privilege denials');
-}finally{await Promise.allSettled(clients.map(c=>c.end()));}
-);assert.ok(idx>0);
+  const idx=source.indexOf('DO $postflight$');assert.ok(idx>0);
   try{
    await installer.query(source.slice(0,idx));
    const queries=[
