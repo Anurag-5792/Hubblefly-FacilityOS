@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - engineering/hft-r1-employee-master-read-110
+      - engineering/hft-r1-hf110-provider-compat
 permissions:
   contents: read
 jobs:

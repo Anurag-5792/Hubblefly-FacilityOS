@@ -236,6 +236,53 @@ INSERT INTO hft.supplier(legal_entity_id,supplier_id,legal_name,active) VALUES('
         unsafe=json.loads(q("SELECT jsonb_agg(to_jsonb(t)) FROM ("+sql+") t;",user="hf101_gateway").stdout)
         assert unsafe[0]["safe"] is False
         q("REVOKE SELECT ON hft.employee FROM hft_r1_master_reader_owner;")
+        # Emulate the exact provider-managed grant on the networkless disposable
+        # cluster only. The original HF101 fixture uses postgres as installer;
+        # these synthetic roles test the provider-specific membership predicate,
+        # not a real cloud_admin identity or grantor on Neon.
+        assert json.loads(run("inspect",C).stdout)[0]["HostConfig"]["NetworkMode"]=="none"
+        q("""CREATE ROLE cloud_admin NOLOGIN SUPERUSER;
+CREATE ROLE hft_r1_retained_masters_np077_owner LOGIN NOINHERIT CREATEROLE;
+CREATE ROLE hf110_unexpected NOLOGIN NOINHERIT;
+ALTER DATABASE hft_r1_disposable_hf101 OWNER TO hft_r1_retained_masters_np077_owner;
+SET ROLE cloud_admin;
+GRANT hft_r1_master_reader_owner TO hft_r1_retained_masters_np077_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE GRANTED BY CURRENT_USER;
+RESET ROLE;""")
+        def reader_safe():
+            rows=json.loads(q("SELECT jsonb_agg(to_jsonb(t)) FROM ("+sql+") t;",user="hf101_gateway").stdout)
+            return rows[0]["safe"]
+        assert reader_safe() is True
+        assert q("SELECT NOT pg_has_role('hft_r1_retained_masters_np077_owner','hft_r1_master_reader_owner','SET') AND NOT pg_has_role('hft_r1_retained_masters_np077_owner','hft_r1_master_reader_owner','USAGE') AND pg_has_role('hft_r1_retained_masters_np077_owner','hft_r1_master_reader_owner','MEMBER WITH ADMIN OPTION');").stdout.strip()=="t"
+        deny("SET ROLE hft_r1_master_reader_owner;","permission denied",user="hft_r1_retained_masters_np077_owner")
+        def provider_grant(options):
+            q("SET ROLE cloud_admin; GRANT hft_r1_master_reader_owner TO hft_r1_retained_masters_np077_owner WITH "+options+" GRANTED BY CURRENT_USER; RESET ROLE;")
+        provider_grant("SET TRUE")
+        assert reader_safe() is False
+        provider_grant("SET FALSE")
+        assert reader_safe() is True
+        provider_grant("INHERIT TRUE")
+        assert reader_safe() is False
+        provider_grant("INHERIT FALSE")
+        assert reader_safe() is True
+        provider_grant("ADMIN FALSE")
+        assert reader_safe() is False
+        provider_grant("ADMIN TRUE")
+        assert reader_safe() is True
+        q("SET ROLE cloud_admin; GRANT hft_r1_master_reader_owner TO hf110_unexpected WITH ADMIN TRUE, INHERIT FALSE, SET FALSE GRANTED BY CURRENT_USER; RESET ROLE;")
+        assert reader_safe() is False
+        q("SET ROLE cloud_admin; REVOKE hft_r1_master_reader_owner FROM hf110_unexpected GRANTED BY CURRENT_USER; RESET ROLE;")
+        assert reader_safe() is True
+        q("GRANT hf110_unexpected TO hft_r1_master_reader_owner WITH INHERIT FALSE, SET FALSE;")
+        assert reader_safe() is False
+        q("REVOKE hf110_unexpected FROM hft_r1_master_reader_owner;")
+        assert reader_safe() is True
+        q("GRANT hft_r1_retained_masters_np077_owner TO hf110_unexpected WITH INHERIT FALSE, SET TRUE;")
+        assert reader_safe() is False
+        q("REVOKE hft_r1_retained_masters_np077_owner FROM hf110_unexpected;")
+        assert reader_safe() is True
+        q("SET ROLE cloud_admin; REVOKE hft_r1_master_reader_owner FROM hft_r1_retained_masters_np077_owner GRANTED BY CURRENT_USER; RESET ROLE; ALTER DATABASE hft_r1_disposable_hf101 OWNER TO postgres;")
+        assert reader_safe() is True
+        print("HF110_PROVIDER_ADMIN_ONLY_CATALOG=PASS; exact provider grant, effective SET/INHERIT denied, wrong admin and indirect admin denied, zero-edge control")
         q("REVOKE EXECUTE ON FUNCTION hft_master_read.master_list_v1(text,text,text,text,bigint,bigint,text,text,text,text,text,text) FROM hf101_gateway;")
         deny(read("ITEM"),"permission denied")
         assert query(ctx("OWNER",1))["employeeId"]=="HF101-OWNER"
