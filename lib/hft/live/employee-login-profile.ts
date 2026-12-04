@@ -27,6 +27,10 @@ export const GOVERNED_MASTERS_PROFILE='HFT_R1_CANONICAL_EMPLOYEE_NONEMPLOYEE_P3_
 export function governedMastersProfileAdmitted(e:Env):boolean{
  return employeeP3ProfileAdmitted(e)&&e.HFT_EMPLOYEE_GOVERNED_MASTERS_PROFILE===GOVERNED_MASTERS_PROFILE&&pin(e.HFT_EMPLOYEE_GOVERNED_MASTERS_ADMISSION_SHA256);
 }
+export const MANUFACTURING_VERSIONS_PROFILE='HFT_R1_CANONICAL_MANUFACTURING_VERSIONS_V1';
+export function manufacturingVersionsProfileAdmitted(e:Env):boolean{
+ return governedMastersProfileAdmitted(e)&&e.HFT_EMPLOYEE_MANUFACTURING_VERSIONS_PROFILE===MANUFACTURING_VERSIONS_PROFILE&&pin(e.HFT_EMPLOYEE_MANUFACTURING_VERSIONS_ADMISSION_SHA256);
+}
 export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boolean{
  if(!employeeLoginProfileAdmitted(e))return false;
  if(governedMastersProfileAdmitted(e)&&((path==='/masters/governed'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/governed-masters'&&method==='POST')))return true;

@@ -1,7 +1,7 @@
 import {createRequire} from 'node:module';
 import {assertEmployeeGatewayProfile,emailTarget} from './employee-login-backend.ts';
 import {assertVerifiedLiveTls} from './live-tls.ts';
-import {employeeP3ProfileAdmitted,governedMastersProfileAdmitted} from './employee-login-profile.ts';
+import {employeeP3ProfileAdmitted,governedMastersProfileAdmitted,manufacturingVersionsProfileAdmitted} from './employee-login-profile.ts';
 import {prepareEmployeeP3Call} from './employee-p3-proof.ts';
 import {assertEmployeeP3Catalog} from './employee-p3-admission.ts';
 import {readEmployeeSession} from './employee-login-session.ts';
@@ -54,7 +54,7 @@ export async function executeEmployeeP3OnConnection(c:RoleSqlClient,a:Envelope,a
    const result=await invoke(c,'READ',a);
    if(result.state!=='AVAILABLE'||!Array.isArray(result.records)||result.records.length>50)throw Error('HF111_READBACK_DENIED');
    for(const row of result.records){
-    if(!row||row.kind!==kind(a)||row.legal_entity_id!==a.payload.legalEntityId||!(row.site_id===a.payload.siteId||((kind(a)==='SUPPLIER'||kind(a)==='ITEM')&&row.site_id===''&&'intent' in a.payload&&['LIST','GET'].includes(a.payload.intent)))||!(row.warehouse_id===''||row.warehouse_id===a.payload.warehouseId))throw Error('HF111_READBACK_SCOPE_DENIED');
+    if(!row||row.kind!==kind(a)||row.legal_entity_id!==a.payload.legalEntityId||!(row.site_id===a.payload.siteId||((kind(a)==='SUPPLIER'||kind(a)==='ITEM'||kind(a)==='ITEM_VERSION')&&row.site_id===''&&'intent' in a.payload&&['LIST','GET'].includes(a.payload.intent)))||!(row.warehouse_id===''||row.warehouse_id===a.payload.warehouseId))throw Error('HF111_READBACK_SCOPE_DENIED');
    }
    await commit();return result;
   }
@@ -80,7 +80,7 @@ async function gatewayCall(e:Env,a:Envelope):Promise<EmployeeP3Result>{
  try{c=await p.connect();const client=c;
   return await executeEmployeeP3OnConnection(client,a,async()=>{
    assertVerifiedLiveTls(client,e.HFT_ROLE_PG_HOST!,5432);
-   const digest=await assertEmployeeP3Catalog(client,{db:e.HFT_ROLE_PG_DATABASE!,oid:'16397'},governedMastersProfileAdmitted(e));
+   const digest=await assertEmployeeP3Catalog(client,{db:e.HFT_ROLE_PG_DATABASE!,oid:'16397'},governedMastersProfileAdmitted(e),manufacturingVersionsProfileAdmitted(e));
    if(digest!==e.HFT_EMPLOYEE_P3_DEPENDENCY_SHA256)throw Error('HF111_DEPENDENCY_PIN_DENIED');
   });
  }finally{c?.release(true);await p.end();}

@@ -1,6 +1,7 @@
 import {createHash,createHmac,randomBytes} from 'node:crypto';
 import {readEmployeeSession} from './employee-login-session.ts';
-import {employeeP3ProfileAdmitted,governedMastersProfileAdmitted} from './employee-login-profile.ts';
+import {employeeP3ProfileAdmitted,governedMastersProfileAdmitted,manufacturingVersionsProfileAdmitted} from './employee-login-profile.ts';
+import {validateManufacturingRequest} from '../masters/manufacturing-version-contract.ts';
 import {validateNonEmployeeDecision,nonEmployeeDecisionDigest} from '../masters/p3-nonemployee-decision-proofs.ts';
 import {validateMasterChange,validateMasterRequest,masterPayloadSha256,type MasterScope} from '../masters/p3-contract.ts';
 import {validateEmployeeDecision,employeeDecisionDigest,masterReadDigest} from '../masters/p3-employee-proofs.ts';
@@ -22,9 +23,10 @@ function binding(x:unknown){
   String(p.reason)!==String(p.reason).trim()||/[\x00-\x1f\x7f]/.test(String(p.reason)))throw Error('HF111_INPUT_DENIED');
  return p as Record<typeof bindFields[number],string>;
 }
-export function validateEmployeeP3Request(raw:unknown,nonEmployee=false){
+export function validateEmployeeP3Request(raw:unknown,nonEmployee=false,manufacturing=false){
  const kinds=nonEmployee?['ITEM','SUPPLIER']:['EMPLOYEE'];
  const x=object(raw);exact(x,['action','payload']);const action=x.action;
+ if(nonEmployee&&manufacturing&&object(x.payload).kind==='ITEM_VERSION')return validateManufacturingRequest(raw);
  if(action==='SUBMIT'){
   const p=validateMasterChange(x.payload);
   if(!kinds.includes(p.kind)||!['CREATE','EDIT','ACTIVATE'].includes(p.operation)||(p.kind==='ITEM'&&(p.operation==='ACTIVATE'||p.contractVersion!=='HFT-R1-P3-ITEM-DESCRIPTION-V2')))throw Error('HF111_EMPLOYEE_ACTION_DENIED');
@@ -45,7 +47,7 @@ export function validateEmployeeP3Request(raw:unknown,nonEmployee=false){
 /** Actual signed HF101 cookie only. Never constructs a generic/stock operator. */
 export function prepareEmployeeP3Call(req:Request,e:Env,raw:unknown,nonEmployee=false){
  if(!employeeP3ProfileAdmitted(e)||(nonEmployee&&!governedMastersProfileAdmitted(e)))throw Error('HF111_PROFILE_DENIED');
- const a=readEmployeeSession(req,e),v=validateEmployeeP3Request(raw,nonEmployee),scope:MasterScope=v.payload;
+ const a=readEmployeeSession(req,e),v=validateEmployeeP3Request(raw,nonEmployee,manufacturingVersionsProfileAdmitted(e)),scope:MasterScope=v.payload;
  if(a.legalEntityId!==scope.legalEntityId||a.siteId!==scope.siteId||
     (!nonEmployee&&v.action!=='READ'&&'recordId' in v.payload&&v.payload.recordId===a.employeeId))throw Error('HF111_SCOPE_OR_SELF_CHANGE_DENIED');
  const prefix=v.action==='DECIDE'?'HFT_P3_DECISION_SIGNING':'HFT_P3_SIGNING';
