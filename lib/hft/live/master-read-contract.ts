@@ -7,7 +7,7 @@ export function validateMasterRead(v:unknown):MasterReadRequest{
  if(!v||typeof v!=='object'||Array.isArray(v))throw Error('HF110_READ_INPUT_DENIED');
  const x=v as Record<string,unknown>,keys=['kind','warehouseId','query','after','recordId'];
  if(Object.keys(x).length!==keys.length||keys.some(k=>!Object.hasOwn(x,k))||
- !['ITEM','LOCATION','SUPPLIER'].includes(String(x.kind))||
+ typeof x.kind!=='string'||!['ITEM','LOCATION','SUPPLIER'].includes(x.kind)||
  typeof x.warehouseId!=='string'||! /^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$/.test(x.warehouseId)||
  !bounded(x.query,80)||!bounded(x.after,256)||!bounded(x.recordId,256)||
  (x.recordId!==''&&(x.query!==''||x.after!=='')))throw Error('HF110_READ_INPUT_DENIED');
@@ -20,7 +20,7 @@ export function validateMasterReadResult(raw:unknown,req:MasterReadRequest,entit
  if(v.kind!==req.kind||v.legalEntityId!==entity||v.siteId!==site||v.warehouseId!==req.warehouseId||
  !Array.isArray(v.rows)||v.rows.length>101||req.recordId&&v.rows.length>1||
  v.rows.some(x=>!x||typeof x.code!=='string'||!x.code||x.code.length>256||
- (req.recordId&&x.code!==req.recordId)||typeof x.active!=='boolean'||! /^(0|[1-9][0-9]*)$/.test(x.revision)||
+ (req.recordId&&x.code!==req.recordId)||typeof x.active!=='boolean'||typeof x.revision!=='string'||! /^(0|[1-9][0-9]*)$/.test(x.revision)||
  ![x.name,x.uom,x.tracking,x.parent].every(nullable))||
  new Set(v.rows.map(x=>x.code)).size!==v.rows.length)throw Error('HF110_READBACK_DENIED');
  return {...v,rows:v.rows.slice(0,100),nextAfter:v.rows.length===101?v.rows[99].code:null};

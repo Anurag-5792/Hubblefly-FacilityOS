@@ -8,6 +8,7 @@ test('strict reader request and literal row readback',()=>{
  assert.throws(()=>validateMasterRead({...q,actor:'forged'}));
  assert.throws(()=>validateMasterRead({...q,recordId:'X',after:'Y'}));
  assert.throws(()=>validateMasterRead({...q,kind:'UPDATE'}));
+ assert.throws(()=>validateMasterRead({...q,kind:['ITEM']}));
  const result={kind:'ITEM',legalEntityId:'ENTITY-A',siteId:'SITE-A',warehouseId:'WH-A',rows:[{code:'TEST-ITEM',name:null,uom:'Each',tracking:'BATCH',parent:null,active:true,revision:'1'}]};
  assert.equal(validateMasterReadResult(result,q,'ENTITY-A','SITE-A').rows[0].uom,'Each');
  assert.throws(()=>validateMasterReadResult(result,q,'OTHER','SITE-A'));

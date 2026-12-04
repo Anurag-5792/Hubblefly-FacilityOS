@@ -15,7 +15,7 @@ GRANT SELECT ON hft.item,hft.location,hft.supplier TO hft_r1_master_reader_owner
 GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_master_reader_owner;
 CREATE FUNCTION hft_master_read.master_list_v1(p_entity text,p_employee text,p_subject text,p_person text,p_version bigint,p_employee_version bigint,p_site text,p_warehouse text,p_kind text,p_query text,p_after text,p_record text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path=pg_catalog,pg_temp AS $master_read$
-DECLARE actor jsonb; result jsonb; checked_at timestamptz:=clock_timestamp();
+DECLARE actor jsonb; result jsonb; checked_at timestamptz;
 BEGIN
  IF p_entity IS NULL OR p_site IS NULL OR p_warehouse IS NULL OR p_kind IS NULL
  OR p_query IS NULL OR p_after IS NULL OR p_record IS NULL
@@ -26,6 +26,7 @@ BEGIN
   RAISE EXCEPTION 'HF110_READ_INPUT_DENIED' USING ERRCODE='22023';
  END IF;
  actor:=hft_employee_login.employee_login_context_v1(p_entity,p_employee,p_subject,p_person,p_version,p_employee_version);
+ checked_at:=clock_timestamp();
  IF actor->>'siteId' IS DISTINCT FROM p_site OR NOT EXISTS(
  SELECT 1 FROM jsonb_array_elements(actor->'assignments') a
  CROSS JOIN LATERAL jsonb_array_elements(a->'periods') period

@@ -7,7 +7,7 @@ type Access={registrationWarehouses:string[];expiresAt:number;masterReadEnabled?
 const titles:Record<MasterReadKind,string>={ITEM:'Item Master',LOCATION:'Location Master',SUPPLIER:'Supplier Master'};
 async function request(path:string,body:unknown,signal:AbortSignal){
  const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
- if(!r.ok)throw Error(r.status===401?'Sign in again to continue.':r.status===403?'Current role or scope does not allow this read.':'Canonical source unavailable. No records are inferred.');
+ if(!r.ok)throw Error(r.status===401?'Sign in again to continue.':r.status===403?'Current role or scope does not allow this read.':'Canonical source unavailable. No records are inferred. The read gateway may not yet be activated.');
  return r.json();
 }
 export default function CanonicalCatalog(){

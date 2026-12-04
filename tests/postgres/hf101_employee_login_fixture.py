@@ -208,7 +208,7 @@ INSERT INTO hft.supplier(legal_entity_id,supplier_id,legal_name,active) VALUES('
         assert query(read("ITEM",query="missing"))["rows"]==[]
         deny(read("ITEM",warehouse="WRONG-WH"),"HF110_READ_SCOPE_DENIED")
         deny(read("ITEM",site="WRONG-SITE"),"HF110_READ_SCOPE_DENIED")
-        deny(read("ITEM",actor="'HF101-A','HF101-A-SUB','HF101-A-PERSON',5,3'".rstrip("'")),"HF110_READ_SCOPE_DENIED")
+        deny(read("ITEM",actor="'HF101-A','HF101-A-SUB','HF101-A-PERSON',5,3"),"HF110_READ_SCOPE_DENIED")
         deny(read("ITEM",actor="'HF101-OWNER','HF101-OWNER-SUB','HF101-OWNER-PERSON',99,1"),"HF101_EMPLOYEE_SESSION_DENIED")
         deny(read("ITEM"),"permission denied",user="hf101_role_runtime")
         deny("SELECT * FROM hft.item","permission denied")
@@ -219,6 +219,23 @@ INSERT INTO hft.supplier(legal_entity_id,supplier_id,legal_name,active) VALUES('
         for user,expected in (("hf101_gateway",True),("hf101_role_runtime",False)):
             rows=json.loads(q("SELECT jsonb_agg(to_jsonb(t)) FROM ("+sql+") t;",user=user).stdout)
             assert len(rows)==1 and rows[0]["body"]==body and rows[0]["safe"] is True and rows[0]["executable"] is expected and rows[0]["grantable"] is False,rows
+
+        # Existing scoped account and role checks remain independently usable
+        # both before installation and after revoking the reader grant.
+        q("INSERT INTO hft.legal_entity(id,name) VALUES('OTHER-HFT','Synthetic unrelated company'); INSERT INTO hft.item(legal_entity_id,item_code,uom,control_type) VALUES('OTHER-HFT','OTHER-ITEM','EA','NONE');")
+        assert len(query(read("ITEM"))["rows"])==1
+        deny(read("ITEM").replace("'HF101-HFT'","'OTHER-HFT'"),"HF101_EMPLOYEE_SESSION_DENIED")
+        q("INSERT INTO hft.item(legal_entity_id,item_code,uom,control_type) SELECT 'HF101-HFT','TEST-'||lpad(i::text,3,'0'),'Each','BATCH' FROM generate_series(1,101) i;")
+        first=query(read("ITEM"))["rows"]
+        assert len(first)==101
+        cursor=first[99]["code"]
+        second=query(read("ITEM").replace(",'','','');",",'','"+cursor+"','');"))["rows"]
+        assert len(second)==2 and not set(x["code"] for x in second)&set(x["code"] for x in first[:100]),second
+        # A second unexpected definer grant must fail the exact reader catalog.
+        q("GRANT SELECT ON hft.employee TO hft_r1_master_reader_owner;")
+        unsafe=json.loads(q("SELECT jsonb_agg(to_jsonb(t)) FROM ("+sql+") t;",user="hf101_gateway").stdout)
+        assert unsafe[0]["safe"] is False
+        q("REVOKE SELECT ON hft.employee FROM hft_r1_master_reader_owner;")
         q("REVOKE EXECUTE ON FUNCTION hft_master_read.master_list_v1(text,text,text,text,bigint,bigint,text,text,text,text,text,text) FROM hf101_gateway;")
         deny(read("ITEM"),"permission denied")
         assert query(ctx("OWNER",1))["employeeId"]=="HF101-OWNER"

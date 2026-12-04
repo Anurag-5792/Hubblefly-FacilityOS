@@ -45,15 +45,16 @@ async function admit(c:RoleSqlClient,e:Env,role:boolean){
    f.public_execute!==false||f.executable!==(role?f.name==='employee_session_assert_v1':gatewayFunctions.includes(String(f.name))))throw Error('HF101_FUNCTION_CATALOG_DENIED');
  }
  const a=(await c.query(aclSql(!role))).rows;
- if(a.length!==1||a[0].tables!==0||a[0].columns!==0||a[0].other_functions!==(!role&&masterReadProfileAdmitted(e)?1:0))throw Error('HF101_GATEWAY_ACL_DENIED');
- if(masterReadProfileAdmitted(e))await assertMasterReadCatalog(c,!role);
+ const extra=a[0]?.other_functions;
+ if(a.length!==1||a[0].tables!==0||a[0].columns!==0||!(extra===0||(!role&&masterReadProfileAdmitted(e)&&extra===1)))throw Error('HF101_GATEWAY_ACL_DENIED');
+ if(extra===1)await assertMasterReadCatalog(c,true);
  const ownerAcl=(await c.query(ownerAclSql)).rows;
  if(ownerAcl.length!==1||ownerAcl[0].memberships!==0||ownerAcl[0].excess!==0||ownerAcl[0].reads!==7)throw Error('HF101_DEFINER_ACL_DENIED');
  const t=(await c.query(triggerSql)).rows;
  if(t.length!==1||t[0].relation!=='employee_login_event'||t[0].name!=='employee_login_audit_immutable'||t[0].enabled!=='A'||t[0].type!==58||t[0].fn!=='employee_login_audit_immutable_v1'||t[0].owner!==owner||t[0].unfiltered!==true)throw Error('HF101_AUDIT_TRIGGER_DENIED');
 }
 export async function assertEmployeeRoleConnection(c:RoleSqlClient,e:Env){if(!employeeLoginProfileAdmitted(e))throw Error('HF101_PROFILE_NOT_ADMITTED');await admit(c,e,true);}
-async function gatewayQuery<T>(e:Env,sql:string,args:unknown[],readOnly=false):Promise<T>{
+async function gatewayQuery<T>(e:Env,sql:string,args:unknown[],readOnly=false,requireMasterReader=false):Promise<T>{
  assertEmployeeGatewayProfile(e);
  const pg=createRequire(import.meta.url)('pg') as {Pool:new(options:Record<string,unknown>)=>Pool};
  const p=new pg.Pool({host:e.HFT_ROLE_PG_HOST,port:5432,database:e.HFT_ROLE_PG_DATABASE,user:gateway,password:e.HFT_EMPLOYEE_LOGIN_PG_PASSWORD,
@@ -69,6 +70,7 @@ async function gatewayQuery<T>(e:Env,sql:string,args:unknown[],readOnly=false):P
   const held=await c.query<{pid:number;held:boolean}>("SELECT pg_backend_pid() AS pid,EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND pid=pg_backend_pid() AND classid=1212568624::oid AND objid=77::oid AND objsubid=2 AND mode=$1 AND granted) AS held",[readOnly?'ShareLock':'ExclusiveLock']);
   if(held.rows.length!==1||held.rows[0].pid!==pid||held.rows[0].held!==true)throw Error('HF101_SESSION_FENCE_DENIED');
   await admit(c,e,false);
+  if(requireMasterReader)await assertMasterReadCatalog(c,true);
   const out=await c.query<{value:T}>(sql,args);if(out.rows.length!==1||out.rows[0].value===null||out.rows[0].value===undefined)throw Error('HF101_GATEWAY_READBACK_DENIED');
   committing=true;await c.query('COMMIT');begun=false;return out.rows[0].value;
  }catch(err){if(c&&begun&&!committing)try{await c.query('ROLLBACK');}catch{/* connection discarded */}
@@ -117,6 +119,6 @@ export async function rebindEmployeeProvider(e:Env,a:EmployeeIdentity,employeeId
 export async function readCanonicalMasters(e:Env,a:EmployeeIdentity,input:MasterReadRequest){
  if(!masterReadProfileAdmitted(e))throw Error('HF110_READ_PROFILE_DENIED');
  const q=validateMasterRead(input);
- const result=await gatewayQuery<unknown>(e,'SELECT hft_master_read.master_list_v1($1,$2,$3,$4,$5::bigint,$6::bigint,$7,$8,$9,$10,$11,$12) AS value',[...args(a),a.siteId,q.warehouseId,q.kind,q.query,q.after,q.recordId],true);
+ const result=await gatewayQuery<unknown>(e,'SELECT hft_master_read.master_list_v1($1,$2,$3,$4,$5::bigint,$6::bigint,$7,$8,$9,$10,$11,$12) AS value',[...args(a),a.siteId,q.warehouseId,q.kind,q.query,q.after,q.recordId],true,true);
  return validateMasterReadResult(result,q,a.legalEntityId,a.siteId);
 }
