@@ -1,14 +1,14 @@
 {
   "schema": "HF110_SCOPED_MASTER_READ_FORWARD_V1",
-  "state": "PROVIDER_QUALIFICATION_PENDING_RETAINED_NOT_AUTHORIZED",
-  "application_commit": "e559e45d4530e8ac812fa153a70a060cc9cb8de5",
+  "state": "SAME_PROVIDER_DISPOSABLE_QUALIFIED_RETAINED_AUTHORITY_PENDING",
+  "application_commit": "8844aff162690855e4158fc440d6fa08abef607f",
   "source_sql_blob": "74d52de98475bc5fba0036915ad19e4bd830d1f6",
   "source_sql_sha256": "2ad57ecbe420db20fcf1d78c3a0c6693165a8f579d3bc894da24929f886fc1d0",
   "native_body_sha256": "ffa0edef465cd0ffa4732ce3c26742553ecbe39cbbeb54ada7b373c6dbd93cda",
-  "master_decision": 7403186282,
+  "master_decision": 7404737496,
   "compiler_commit": "bc22c4d9c601d7095b638d1fee31e2125539025d",
   "compiler_sha256": "bba2d9a92121bb9496c1f8d8d82acf3d0a4529ed984da28b24ecb23d799224bd",
-  "sql_sha256": "1e208cfe116e25362b6d1105ae51dd1cf02ce7f3cf919bc56b203e5f895ec3d8",
+  "sql_sha256": "c6c21a7cb3aeacdd3eb396774d80ef1043b15ac4b9024795b5ad1ba65c9198b0",
   "native_statements": 37,
   "target": {
     "project": "wandering-cake-50222227",
@@ -33,12 +33,19 @@
     "canonical_tables": 50,
     "sibling_tables": 7,
     "snapshot": "snap-small-mountain-b32m5gkl",
-    "protected_restore": "PENDING",
-    "expires_at": "2026-12-04T10:24:56Z"
+    "protected_restore": "VERIFIED_BEFORE_DISPOSABLE_TEST; snapshot unchanged; no separate unmodified restore branch after qualification",
+    "expires_at": "2026-12-04T10:24:56Z",
+    "sha256": "9c2f5bafbb76521be2bf416d5e6818a17151326d3844cd5450046054f89314ef",
+    "file": "recovery.RECEIPT.json",
+    "catalog_entries": 1055,
+    "catalog_sha256": "e0a0b287222c115770c37558e91df64a5008430e8645d8599a35a8bc68cfd23c",
+    "baseline_verified_at": "2026-12-04T07:36:03.293Z",
+    "revalidated_at": "2026-12-04T07:42:02.621Z"
   },
   "authority": {
     "retained_owner_order": null,
-    "execution_until": null
+    "execution_until": null,
+    "required": "One new explicit retained authority bound to exact application, corrected SQL, qualification and recovery hashes, current provider baseline, snapshot validity, and stage-before-grant order. No use of failed or test-only authority."
   },
   "rollback": "Revoke reader EXECUTE before restoring old source/profile/pin; no data rewind",
   "prohibited": [
@@ -47,6 +54,41 @@
     "credentials",
     "runtime role expansions outside exact reader ACL",
     "production",
-    "existing HF101/HF102 modifications"
-  ]
+    "existing HF101/HF102 modifications",
+    "cloud_admin impersonation/revoke",
+    "new paid resources",
+    "new credential",
+    "broader provider membership",
+    "old or fixture authority reuse"
+  ],
+  "previous_failed_execution_commit": "adfb8c693387d0620e328b6fcfdade60e0bcbcce",
+  "sql_file": "review-candidates/hf110-master-read/20-forward-master-read-provider.sql",
+  "sql_blob": "cfd8cadbd4a2361412d6187ca136bff5a340cc42",
+  "application_admission_sha256": "55195bf00c051de1867c7f18bf142cbb27a730276c643e38af8d3284e502efbc",
+  "ci": {
+    "run": 47285191066,
+    "job": 144880058816,
+    "conclusion": "success",
+    "provider_membership_negative_variants_pass": true,
+    "prior_identity_and_role_regression_pass": true
+  },
+  "qualification": {
+    "file": "qualification.RECEIPT.json",
+    "sha256": "d624bc24cf292ba042141274ae419c94184102b50bed82baacbb3f39f118b654",
+    "terminal": "HF110_SCOPED_MASTER_READ_CATALOG_ACL_PASS",
+    "returned_results": 42,
+    "read_counts": {
+      "ITEM": 4,
+      "LOCATION": 42,
+      "SUPPLIER": 0
+    }
+  },
+  "activation": {
+    "current_runtime_branch": "engineering/hft-r1-employee-login-101",
+    "expected_parent": "e559e45d4530e8ac812fa153a70a060cc9cb8de5",
+    "qualified_successor": "8844aff162690855e4158fc440d6fa08abef607f",
+    "prior_deployment": "dpl_49Cgx57XB29yuD9fsZMkbJ222WCY",
+    "rollback_deployment": "dpl_FRnsTFbXZNWkJanQAxmpUaSjZxSs",
+    "sequence": "After specific authority, verify exact parent and branch-local profile/credentials. Update only source pin and nonforced fast-forward to qualified app, verify exact READY Preview alias and auth-start while reader grant absent; then run one exact compiled provider SQL transaction with five admission markers after first statement, before expiry; independent catalog/data/readback and actual authenticated owner browser read. Stop on drift/uncertainty. Revoke reader EXECUTE before restoring old app/profile/pin; do not rewind database."
+  }
 }

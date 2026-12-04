@@ -1,0 +1,123 @@
+{
+  "schema": "HF110_SAME_PROVIDER_QUALIFICATION_V1",
+  "state": "COMMITTED_DISPOSABLE_NATIVE_READ_AND_ACL_PASS",
+  "master_decision": 7404737496,
+  "chat16_coordination": [
+    7404831009,
+    7404908268
+  ],
+  "application_commit": "8844aff162690855e4158fc440d6fa08abef607f",
+  "application_ci": {
+    "run": 47285191066,
+    "job": 144880058816,
+    "conclusion": "success",
+    "provider_membership_negative_variants_pass": true,
+    "prior_identity_and_role_regression_pass": true
+  },
+  "corrected_sql_blob": "cfd8cadbd4a2361412d6187ca136bff5a340cc42",
+  "corrected_sql_sha256": "c6c21a7cb3aeacdd3eb396774d80ef1043b15ac4b9024795b5ad1ba65c9198b0",
+  "original_source_blob": "74d52de98475bc5fba0036915ad19e4bd830d1f6",
+  "source_sql_sha256": "2ad57ecbe420db20fcf1d78c3a0c6693165a8f579d3bc894da24929f886fc1d0",
+  "native_body_sha256": "ffa0edef465cd0ffa4732ce3c26742553ecbe39cbbeb54ada7b373c6dbd93cda",
+  "application_admission_sha256": "55195bf00c051de1867c7f18bf142cbb27a730276c643e38af8d3284e502efbc",
+  "compiler_sha256": "bba2d9a92121bb9496c1f8d8d82acf3d0a4529ed984da28b24ecb23d799224bd",
+  "changed_statement_indices_zero_based": [
+    34,
+    35
+  ],
+  "original_body_unchanged": true,
+  "installer_and_application_catalog_exact_match_except_gateway_principal": true,
+  "fixture_intent_comment": 7404889205,
+  "fixture_authority_sha256": "ecd61e5c6ec2b0529bfd70511f68364a44c5dece4f49f226bdc9c8cd1e7ceb76",
+  "recovery_sha256": "9c2f5bafbb76521be2bf416d5e6818a17151326d3844cd5450046054f89314ef",
+  "target": {
+    "project": "wandering-cake-50222227",
+    "branch": "br-noisy-tree-b316vpxg",
+    "endpoint": "ep-falling-sound-b36n9skm",
+    "provider_database_id": 950706,
+    "database": "hft_r1_retained_masters_np077",
+    "oid": 16397,
+    "version": 180007
+  },
+  "excluded_retained_branch": "br-shiny-night-b3qgsj8t",
+  "execution": {
+    "submitted_at": "2026-12-04T07:38:03.813Z",
+    "native_statements": 37,
+    "admission_markers": 5,
+    "returned_results": 42,
+    "terminal": "HF110_SCOPED_MASTER_READ_CATALOG_ACL_PASS",
+    "attempts": 1
+  },
+  "postflight": {
+    "verified_at": "2026-12-04T07:42:02.621Z",
+    "canonical_tables": 50,
+    "sibling_tables": 7,
+    "all_57_table_digests_equal": true,
+    "canonical_sha256": "8945d7afab2969976e35485461ef80cd502a0001db66169a48fb4b3a71f4d138",
+    "sibling_sha256": "c9e179502ba0dd8132db626dc3a5db8ccab82087db246ce8aa9063a61dd0f60a",
+    "existing_catalog_entries": 1055,
+    "catalog_sha256": "e0a0b287222c115770c37558e91df64a5008430e8645d8599a35a8bc68cfd23c",
+    "existing_catalog_unchanged": true,
+    "reader_owner_nologin_noinherit": true,
+    "no_elevated_flags": true,
+    "no_outbound_memberships": true,
+    "residual_membership": {
+      "member": "hft_r1_retained_masters_np077_owner",
+      "grantor": "cloud_admin",
+      "admin": true,
+      "inherit": false,
+      "set": false
+    },
+    "only_nonsuperuser_member_and_admin_path": "hft_r1_retained_masters_np077_owner",
+    "all_nonsuperuser_set_and_usage_denied": true,
+    "reader_body_pin_matches": true,
+    "employee_gateway_exec": true,
+    "role_gateway_exec": false,
+    "reader_context_execute": true,
+    "all_checked_grant_options_denied": true,
+    "no_gateway_direct_table_access": true,
+    "actual_restricted_gateway_counts": {
+      "ITEM": 4,
+      "LOCATION": 42,
+      "SUPPLIER": 0
+    },
+    "literal_uom_preserved": true,
+    "scope_matches": true,
+    "location_search_count": 3,
+    "exact_item_lookup_count": 1,
+    "negative_42501_tests": [
+      "wrong site",
+      "wrong warehouse",
+      "wrong entity",
+      "stale login revision",
+      "role gateway execution",
+      "direct item table SELECT"
+    ],
+    "both_runtime_roles_authenticated_on_each_branch": true,
+    "google_bound_identities": 1,
+    "stock": 0,
+    "hf100_receipts": 3,
+    "schema_revisions": 6
+  },
+  "recovery": {
+    "snapshot": "snap-small-mountain-b32m5gkl",
+    "expires_at": "2026-12-04T10:24:56Z",
+    "restored_baseline_verified_before_test": true,
+    "disposable_now_contains_qualified_reader": true,
+    "protected_snapshot_unchanged": true,
+    "no_separate_unmodified_restore_branch": true,
+    "no_new_resources": true
+  },
+  "current_hosted": {
+    "deployment": "dpl_49Cgx57XB29yuD9fsZMkbJ222WCY",
+    "commit": "e559e45d4530e8ac812fa153a70a060cc9cb8de5",
+    "state": "READY",
+    "auth_start_302": true,
+    "credentials_branch_only": true,
+    "rollback": "dpl_FRnsTFbXZNWkJanQAxmpUaSjZxSs",
+    "corrected_application_not_yet_staged": true,
+    "authenticated_hosted_master_read_not_yet_demonstrated": true
+  },
+  "retained_ddl_executed": false,
+  "retained_authority_required": true
+}
