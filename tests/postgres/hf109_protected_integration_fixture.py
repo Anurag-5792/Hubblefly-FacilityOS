@@ -107,9 +107,14 @@ COMMIT;""")
     def call(fn,p,pr,check=True):
         return q("BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT hft."+fn+"("+enc(p)+","+enc(pr)+"); COMMIT;",user="hf109_p3_login",check=check)
     def change(kind,op,record,version,values):
-        p=dict(contractVersion="HFT-R1-P3-MASTER-V1",requestId=str(uuid.uuid4()),kind=kind,operation=op,legalEntityId="FIX109",siteId="SITE1",warehouseId="WH1",recordId=record,expectedVersion=str(version),reason="Synthetic runtime qualification",values=values)
+        p=dict(contractVersion="HFT-R1-P3-ITEM-DESCRIPTION-V2" if "description" in values else "HFT-R1-P3-MASTER-V1",requestId=str(uuid.uuid4()),kind=kind,operation=op,legalEntityId="FIX109",siteId="SITE1",warehouseId="WH1",recordId=record,expectedVersion=str(version),reason="Synthetic runtime qualification",values=values)
         digest=hashlib.sha256(lp(list(p.values())[:-1]+list(values.values()))).hexdigest()
         assert q("SELECT hft.p3_master_digest_v1("+enc(p)+");").stdout.strip()==digest
+        if "description" in values:
+            tampered={**p,"values":{**values,"description":"Tampered description"}}
+            wrong=call("p3_submit_master_change_v1",tampered,proof("HFT-R1-P3-MASTER-HMAC-V1","maker109",digest,k1),check=False)
+            assert wrong.returncode and "P3_INVOCATION_PROOF_INVALID" in wrong.stderr,wrong.stderr
+            assert q("SELECT count(*) FROM hft.p3_master_change_request WHERE request_id="+quoted(p["requestId"])+";").stdout.strip()=="0"
         assert call("p3_submit_master_change_v1",p,proof("HFT-R1-P3-MASTER-HMAC-V1","maker109",digest,k1)).stdout.strip()==p["requestId"]
         d=dict(decisionVersion="HFT-R1-P3-EMPLOYEE-DECISION-V1" if kind=="EMPLOYEE" else "HFT-R1-P3-NONEMPLOYEE-DECISION-V1")
         if kind!="EMPLOYEE":d["kind"]=kind
@@ -128,9 +133,17 @@ COMMIT;""")
         assert replay.returncode and ("P3_DECISION_SOURCE_OR_REVISION_CONFLICT" if kind=="EMPLOYEE" else "P3_R77_SOURCE_ALREADY_DECIDED_OR_UNVERIFIED") in replay.stderr,replay.stderr
         return p
     change("SUPPLIER","CREATE","SUP109",0,{"legalName":"Synthetic supplier"})
-    change("SUPPLIER","ACTIVATE","SUP109",1,{})
+    change("SUPPLIER","EDIT","SUP109",1,{"legalName":"Synthetic supplier revised"})
+    change("SUPPLIER","ACTIVATE","SUP109",2,{})
     # Generic mixed-case fixture, not a corporate literal or record.
-    item=change("ITEM","CREATE","ITEM109",0,{"uom":"mL","controlType":"NONE"})
+    item=change("ITEM","CREATE","ITEM109",0,{"uom":"mL","controlType":"NONE","description":"Synthetic part description"})
+    change("ITEM","EDIT","ITEM109",1,{"uom":"mL","controlType":"NONE","description":"Synthetic revised part description"})
+    # Original V1 EDIT does not erase a recorded V2 description.
+    change("ITEM","EDIT","ITEM109",2,{"uom":"mL","controlType":"NONE"})
+    assert q("SELECT description FROM hft.item WHERE item_code='ITEM109';").stdout.strip()=="Synthetic revised part description"
+    assert q("SELECT master_values->>'description' FROM hft.p3_master_read_v1 WHERE kind='ITEM' AND record_id='ITEM109';").stdout.strip()=="Synthetic revised part description"
+    assert q("SELECT count(*) FROM hft.p3_master_revision WHERE kind='ITEM' AND record_id='ITEM109' AND after_snapshot->'master_values'->>'description' IS NOT NULL;").stdout.strip()=="3"
+    print("HF109_ITEM_DESCRIPTION_PG18=PASS; signed V2 create/edit, V1 preservation, actual canonical readback and three immutable revisions; tampering denied",flush=True)
     change("EMPLOYEE","CREATE","EMP109",0,{"fullName":"Synthetic employee","department":"QA","designation":"Operator","siteId":"SITE1"})
     change("EMPLOYEE","EDIT","EMP109",1,{"fullName":"Synthetic employee revised","department":"QA","designation":"Technician","siteId":"SITE1"})
     change("EMPLOYEE","ACTIVATE","EMP109",2,{})
@@ -144,14 +157,40 @@ COMMIT;""")
     assert invalid.returncode and "P3_SCOPE_IDENTIFIER_INVALID" in invalid.stderr,invalid.stderr
     print("HF109_EMPLOYEE_CREATE_EDIT_ACTIVATE=PASS; independently signed actual canonical employee revisions and audit; self-approval and replay denied",flush=True)
     print("HF109_P3_LITERAL_UOM=PASS; exact persisted mixed-case UOM and case-sensitive SQL digest; unrelated identifier denied",flush=True)
-    assert q("SELECT supplier_id||':'||active::text||':'||version FROM hft.supplier WHERE legal_entity_id='FIX109';").stdout.strip()=="SUP109:true:2"
-    assert q("SELECT item_code||':'||active::text||':'||version FROM hft.item WHERE legal_entity_id='FIX109';").stdout.strip()=="ITEM109:false:1"
-    assert q("SELECT count(*) FROM hft.p3_master_revision WHERE legal_entity_id='FIX109';").stdout.strip()=="6"
+    assert q("SELECT supplier_id||':'||active::text||':'||version FROM hft.supplier WHERE legal_entity_id='FIX109';").stdout.strip()=="SUP109:true:3"
+    assert q("SELECT item_code||':'||active::text||':'||version FROM hft.item WHERE legal_entity_id='FIX109';").stdout.strip()=="ITEM109:false:3"
+    assert q("SELECT count(*) FROM hft.p3_master_revision WHERE legal_entity_id='FIX109';").stdout.strip()=="9"
     assert q("SELECT count(*) FROM hft.stock_entry;").stdout.strip()=="0"
     assert q("SELECT count(*) FROM hft.stock_command;").stdout.strip()=="0"
     denied=q("SELECT * FROM hft.supplier;",user="hf109_p3_login",check=False)
     assert denied.returncode and "permission denied" in denied.stderr,denied.stderr
-    print("HF109_P3_GOVERNED_SUPPLIER_AND_ITEM_CREATE=PASS; supplier active revision 2; item inactive revision 1; maker self-approval and replay denied; zero stock entries",flush=True)
+    assert q("SELECT legal_name FROM hft.supplier WHERE supplier_id='SUP109';").stdout.strip()=="Synthetic supplier revised"
+    print("HF109_P3_GOVERNED_SUPPLIER_AND_ITEM_CREATE=PASS; supplier created edited and activated revision 3; item inactive revision 3; maker self-approval and replay denied; zero stock entries",flush=True)
+    # Execute actual installed original-P0 and RETURN proof verifiers as
+    # their existing NOLOGIN owner, never grant helpers to the runtime.
+    k0=secrets.token_bytes(32)
+    q("INSERT INTO hft_secret.p0_stores_proof_key VALUES(1,decode("+quoted(k0.hex())+",'hex'),now()-interval '1 day',now()+interval '1 day',NULL);")
+    q("INSERT INTO hft.actor_warehouse_grant(legal_entity_id,site_id,warehouse_id,actor_subject,active,may_post) VALUES('FIX109','SITE1','WH1','maker109',true,true);")
+    common=dict(requestId=str(uuid.uuid4()),legalEntityId="FIX109",siteId="SITE1",warehouseId="WH1",itemCode="ITEM109",productVersion="V1",controlType="NONE",quantity="1",uom="mL",serialNo="",batchNo="")
+    cases=[
+      (dict(contractVersion="HFT-R1-STORES-P0-PREPARE-V1",requestId=common["requestId"],kind="IN",**{k:v for k,v in common.items() if k!="requestId"},leafLocationId="BIN1",grnId="GRN1",receiptKey="REC1",supplierId="SUP109",invoiceNumber="INV1",qcState="ACCEPTED",qcEvidenceId="EVID1"),"p0_stores_payload_sha256_v1","p0_verify_stores_proof_v1","HFT-R1-P0-STORES-HMAC-V1"),
+      (dict(contractVersion="HFT-R1-OPS-A2-RETURN-PREPARE-V1",kind="RETURN",**common,leafLocationId="BIN1",employeeId="EMP109",returnDocumentId="AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",returnLineKey="LINE1",originalIssueId="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",inspectionEvidenceId="EVID1",inspectedCondition="GOOD"),"ops_a2_return_payload_sha256_v1","ops_a2_verify_return_proof_v1","HFT-R1-OPS-A2-RETURN-HMAC-V1")
+    ]
+    def owner_call(sql,check=True):
+        return q("BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL ROLE hft_r1_posting_owner; "+sql+"; COMMIT;",check=check)
+    for payload,codec,verifier,domain in cases:
+        for literal,ok in [("mL",True),("ML",False)]:
+            raw={**payload,"uom":literal}
+            digest=hashlib.sha256(lp(list(raw.values()))).hexdigest()
+            assert owner_call("SELECT hft."+codec+"("+enc(raw)+")").stdout.strip()==digest
+            pr=proof(domain,"maker109",digest,k0)
+            sql="SELECT hft."+verifier+"("+enc(raw)+","+enc(pr)+")"
+            observed=owner_call(sql,check=False)
+            if ok:assert observed.returncode==0 and observed.stdout.strip()=="maker109",observed.stderr
+            else:assert observed.returncode and "HF109_CANONICAL_UOM_MISMATCH" in observed.stderr,observed.stderr
+            direct=q("BEGIN ISOLATION LEVEL SERIALIZABLE; "+sql+"; COMMIT;",user="hf109_stock_login",check=False)
+            assert direct.returncode and "permission denied" in direct.stderr,direct.stderr
+    print("HF109_SIGNED_UOM_PROOF=PASS; real P0 and RETURN proof verifier exact canonical literal, valid wrong-case MAC denied, runtime helper EXECUTE denied; no stock post",flush=True)
 
 def main():
     bootstrap=None
@@ -207,6 +246,16 @@ GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
         assert q("SELECT count(*) FROM pg_trigger WHERE tgrelid='hft.parent_hold_clearance_policy'::regclass AND tgname='immutable_parent_hold_clearance_policy_v1';").stdout.strip()=="1"
         print("HF109_P2_ORDER_CORRECTION=PASS",flush=True)
         print("HF109_FULL_P2_INSTALL=PASS",flush=True)
+        description=(ROOT/"review-candidates/hf109-item-description/10-item-description.NONEXECUTABLE.sql").read_text()
+        stop="DO $STOP_HF109_ITEM_DESCRIPTION$ BEGIN\n RAISE EXCEPTION 'HF109_ITEM_DESCRIPTION_INSTALLATION_NOT_ADMITTED';\nEND $STOP_HF109_ITEM_DESCRIPTION$;"
+        assert description.count(stop)==1
+        refused=q(description,check=False)
+        assert refused.returncode and "HF109_ITEM_DESCRIPTION_INSTALLATION_NOT_ADMITTED" in refused.stderr
+        assert q("SELECT count(*) FROM information_schema.columns WHERE table_schema='hft' AND table_name='item' AND column_name='description';").stdout.strip()=="0"
+        # Same private cluster/DB as the inherited qualification, no retained path.
+        oid=q("SELECT oid::text FROM pg_database WHERE datname=current_database();").stdout.strip()
+        guard="DO $ BEGIN IF current_database()<>"+quoted(DB)+" OR session_user<>'hft_engineering' OR inet_server_addr() IS NOT NULL OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>"+quoted(oid)+" THEN RAISE EXCEPTION 'HF109_ISOLATED_FIXTURE_REQUIRED'; END IF; END $;"
+        q(description.replace(stop,guard,1))
         q(corrected("HFT-R1-P3-MASTERS-REVIEW.sql"))
         print("HF109_FULL_P3_INSTALL=PASS",flush=True)
         q(fixture_guarded("HFT-R1-P3-NONEMPLOYEE-APPLY-NONEXECUTABLE.sql","P3_R77_NONEMPLOYEE_STOP","P3_R77_NONEMPLOYEE_APPLY_INSTALLATION_NOT_AUTHORIZED"))

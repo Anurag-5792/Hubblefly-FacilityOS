@@ -11,7 +11,7 @@ export type MasterAction='CREATE'|'EDIT'|'ACTIVATE'|'DEACTIVATE';
 export type MasterIntent='LIST'|'GET'|'REQUESTS'|'REVIEW_QUEUE'|'ITEM_GALLERY'|'SUBMIT';
 export type MasterScope=Readonly<{legalEntityId:string;siteId:string;warehouseId:string}>;
 export type MasterChange=Readonly<MasterScope&{
- contractVersion:'HFT-R1-P3-MASTER-V1';requestId:string;kind:MasterKind;operation:MasterAction;
+ contractVersion:'HFT-R1-P3-MASTER-V1'|'HFT-R1-P3-ITEM-DESCRIPTION-V2';requestId:string;kind:MasterKind;operation:MasterAction;
  recordId:string;expectedVersion:string;reason:string;values:Readonly<Record<string,string>>;
 }>;
 export type MasterQuery=Readonly<MasterScope&{intent:'LIST'|'GET'|'REQUESTS'|'REVIEW_QUEUE'|'ITEM_GALLERY';kind:MasterKind;search:string;recordId?:string}>;
@@ -67,12 +67,14 @@ export function validateMasterChange(input:unknown):MasterChange {
  const o=obj(input);
  exact(o,['contractVersion','requestId','kind','operation','legalEntityId','siteId',
   'warehouseId','recordId','expectedVersion','reason','values']);
- if(o.contractVersion!=='HFT-R1-P3-MASTER-V1')throw new Error('P3_CONTRACT_INVALID');
+ const descriptionV2=o.contractVersion==='HFT-R1-P3-ITEM-DESCRIPTION-V2';
+ if(o.contractVersion!=='HFT-R1-P3-MASTER-V1'&&!descriptionV2)throw new Error('P3_CONTRACT_INVALID');
  if(typeof o.requestId!=='string'||!uuid.test(o.requestId))throw new Error('P3_REQUEST_UUID_INVALID');
  const kind=kindOf(o.kind);
  if(!['CREATE','EDIT','ACTIVATE','DEACTIVATE'].includes(o.operation as string))
   throw new Error('P3_OPERATION_INVALID');
  const operation=o.operation as MasterAction, scope=scopeOf(o);
+ if(descriptionV2&&(kind!=='ITEM'||!['CREATE','EDIT'].includes(operation)))throw new Error('P3_DESCRIPTION_CONTRACT_DENIED');
  const recordId=ident(o.recordId,'P3_RECORD_ID_INVALID');
  if(typeof o.expectedVersion!=='string'||!numeric.test(o.expectedVersion)||
     BigInt(o.expectedVersion)>max)throw new Error('P3_VERSION_INVALID');
@@ -81,7 +83,7 @@ export function validateMasterChange(input:unknown):MasterChange {
  const reason=string(o.reason,'P3_REASON_REQUIRED',300);
  if(reason.length<8)throw new Error('P3_REASON_TOO_SHORT');
  const raw=obj(o.values);
- const required=operation==='ACTIVATE'||operation==='DEACTIVATE'?[]:fields[kind];
+ const required=operation==='ACTIVATE'||operation==='DEACTIVATE'?[]:descriptionV2?[...fields.ITEM,'description']:fields[kind];
  exact(raw,required);
  const values:Record<string,string>={};
  for(const name of required){
@@ -90,13 +92,17 @@ export function validateMasterChange(input:unknown):MasterChange {
   if(name==='uom')values[name]=literalUom(value,'P3_MASTER_REFERENCE_INVALID');
   else if(name==='siteId'||name==='parentLocationId')
     values[name]=ident(value,'P3_MASTER_REFERENCE_INVALID');
-  else values[name]=string(value,'P3_MASTER_VALUE_INVALID');
+  else if(name==='description'){
+   const description=string(value,'P3_ITEM_DESCRIPTION_INVALID');
+   if(/[\x00-\x1f\x7f]/.test(description))throw Error('P3_ITEM_DESCRIPTION_INVALID');
+   values[name]=description;
+  }else values[name]=string(value,'P3_MASTER_VALUE_INVALID');
  }
  if(kind==='ITEM'&&operation!=='ACTIVATE'&&operation!=='DEACTIVATE'&&
     !['NONE','BATCH','SERIAL'].includes(values.controlType))
   throw new Error('P3_CONTROL_TYPE_INVALID');
  checkScope(kind,recordId,scope,values);
- return Object.freeze({contractVersion:'HFT-R1-P3-MASTER-V1',requestId:o.requestId,
+ return Object.freeze({contractVersion:descriptionV2?'HFT-R1-P3-ITEM-DESCRIPTION-V2':'HFT-R1-P3-MASTER-V1',requestId:o.requestId,
   kind,operation, ...scope,recordId,expectedVersion:o.expectedVersion,reason,
   values:Object.freeze(values)}) as MasterChange;
 }

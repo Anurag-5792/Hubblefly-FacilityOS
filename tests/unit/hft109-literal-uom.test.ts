@@ -24,3 +24,13 @@ test('P3 item UOM is a signed literal, not a scope identifier',()=>{
  const a=validateMasterChange(p),b=validateMasterChange({...p,values:{...p.values,uom:'ML'}});
  assert.equal(a.values.uom,'mL');assert.notEqual(masterPayloadSha256(a),masterPayloadSha256(b));assert.throws(()=>validateMasterChange({...p,recordId:'item109'}),/P3_RECORD_ID_INVALID/);
 });
+
+test('Versioned item description binds exact text; legacy request format remains distinct',()=>{
+ const p={contractVersion:'HFT-R1-P3-ITEM-DESCRIPTION-V2',requestId:common.requestId,kind:'ITEM',operation:'CREATE',legalEntityId:common.legalEntityId,siteId:common.siteId,warehouseId:common.warehouseId,recordId:common.itemCode,expectedVersion:'0',reason:'Synthetic fixture only',values:{uom:'mL',controlType:'NONE',description:'Synthetic part name'}};
+ const a=validateMasterChange(p);
+ assert.equal(a.values.description,'Synthetic part name');
+ assert.notEqual(masterPayloadSha256(a),masterPayloadSha256(validateMasterChange({...p,values:{...p.values,description:'Synthetic changed name'}})));
+ assert.throws(()=>validateMasterChange({...p,contractVersion:'HFT-R1-P3-MASTER-V1'}),/P3_UNEXPECTED_OR_MISSING_FIELD/);
+ assert.throws(()=>validateMasterChange({...p,kind:'SUPPLIER'}),/P3_DESCRIPTION_CONTRACT_DENIED/);
+ assert.throws(()=>validateMasterChange({...p,values:{...p.values,description:'Invalid\nname'}}),/P3_ITEM_DESCRIPTION_INVALID/);
+});
