@@ -4,17 +4,30 @@ import {generateKeyPairSync,randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {issueEmployeeCookie} from '../../lib/hft/live/employee-login-session.ts';
 import {prepareEmployeeP3Call} from '../../lib/hft/live/employee-p3-proof.ts';
-import {assertEmployeeP3Catalog} from '../../lib/hft/live/employee-p3-admission.ts';
+import {assertEmployeeP3Catalog,employeeP3CatalogSql} from '../../lib/hft/live/employee-p3-admission.ts';
 import {executeEmployeeP3OnConnection} from '../../lib/hft/live/employee-p3-backend.ts';
 const {actors,key,decisionKey,db,oid,socket}=JSON.parse(readFileSync(0,'utf8'));
 assert.match(db,/^hft_r1_disposable_hf109_[a-f0-9]{8}$/);assert.match(socket,/\/hf111-app-socket-/);
 const kp=generateKeyPairSync('ed25519'),e={NODE_ENV:'production',VERCEL_ENV:'preview',HFT_ENVIRONMENT:'retained-stores-nonproduction',HFT_AUTH_SOURCE:'verified',HFT_OPERATIONS_SOURCE:'database',HFT_LIVE_POSTING_ENABLED:'false',HFT_EMPLOYEE_LOGIN_PROFILE:'HFT_R1_CANONICAL_EMPLOYEE_LOGIN_V1',HFT_EMPLOYEE_LOGIN_SOURCE_COMMIT:'a'.repeat(40),VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),HFT_EMPLOYEE_LOGIN_ADMISSION_SHA256:'b'.repeat(64),HFT_ROLE_ASSIGNMENT_RUNTIME_PROFILE:'HFT_R1_APP_ROLES_RETAINED_NP_077_V1',HFT_ROLE_RESOURCE_PROJECT:'wandering-cake-50222227',HFT_ROLE_RESOURCE_BRANCH:'br-shiny-night-b3qgsj8t',HFT_ROLE_PG_DATABASE:'hft_r1_retained_masters_np077',HFT_ROLE_PG_SERVER_VERSION_NUM:'180007',HFT_SESSION_ISSUER:'hft-r1-employee-v1',HFT_SESSION_AUDIENCE:'hft-r1-canonical-employee-v1',HFT_PUBLIC_ORIGIN:'https://fixture.example.invalid',HFT_EMPLOYEE_P3_PROFILE:'HFT_R1_CANONICAL_EMPLOYEE_P3_V1',HFT_EMPLOYEE_P3_ADMISSION_SHA256:'c'.repeat(64),HFT_LIVE_R1_SESSION_ED25519_PRIVATE_KEY_PEM:kp.privateKey.export({format:'pem',type:'pkcs8'}).toString(),HFT_SESSION_ED25519_PUBLIC_KEY_PEM:kp.publicKey.export({format:'pem',type:'spki'}).toString(),HFT_P3_SIGNING_KEY_BASE64:Buffer.from(key,'hex').toString('base64'),HFT_P3_SIGNING_KEY_VERSION:'1',HFT_P3_DECISION_SIGNING_KEY_BASE64:Buffer.from(decisionKey,'hex').toString('base64'),HFT_P3_DECISION_SIGNING_KEY_VERSION:'1'};
 const requests=Object.fromEntries(Object.entries(actors).map(([name,a])=>[name,new Request(e.HFT_PUBLIC_ORIGIN+'/api/hft/employee-master',{method:'POST',headers:{origin:e.HFT_PUBLIC_ORIGIN,'sec-fetch-site':'same-origin',cookie:issueEmployeeCookie(e,{...a,fullName:'Synthetic actor',email:'actor@example.invalid',assignments:[]}).split(';')[0]}})]));
 let nativePin;
+// Failure-only diagnostics, synthetic catalog booleans. Never log body/key/data.
+async function diagnose(c){
+ const result=(await c.query(employeeP3CatalogSql)).rows;
+ console.error('HF111_CATALOG_DIAGNOSTIC',JSON.stringify(result.map(x=>({safe:x.safe,context_sha:x.context_sha,db:x.db,db_oid:x.db_oid,body_length:x.body?.length}))));
+ const start=employeeP3CatalogSql.indexOf('(p.prosecdef'),end=employeeP3CatalogSql.indexOf(') AS safe FROM',start);
+ const expr=employeeP3CatalogSql.slice(start+1,end),tail=employeeP3CatalogSql.slice(end+') AS safe '.length);
+ let depth=0,quote='',last=0;const parts=[];
+ for(let i=0;i<expr.length;i++){const ch=expr[i];if(quote){if(ch===quote){if(expr[i+1]===quote)i++;else quote='';}continue;}if(ch==="'"||ch==='"'){quote=ch;continue;}if(ch==='(')depth++;else if(ch===')')depth--;else if(depth===0&&expr.slice(i,i+5)===' AND '){parts.push(expr.slice(last,i).trim());last=i+5;i+=4;}}
+ parts.push(expr.slice(last).trim());
+ const checks=(await c.query('SELECT '+parts.map((x,i)=>'('+x+') AS c'+i).join(',')+' '+tail)).rows[0];
+ console.error('HF111_CATALOG_FAILED_PREDICATES',JSON.stringify(parts.flatMap((x,i)=>checks['c'+i]===true?[]:[{i,sql:x.slice(0,1600),value:checks['c'+i]}])));
+}
+
 async function invoke(action,payload,who='MAKER'){
  const env=prepareEmployeeP3Call(requests[who],e,{action,payload});
  const c=new pg.Client({host:socket,database:db,user:'hft_r1_p3_employee_np_login',connectionTimeoutMillis:3000,statement_timeout:10000});
- try{await c.connect();return await executeEmployeeP3OnConnection(c,env,async()=>{const digest=await assertEmployeeP3Catalog(c,{db,oid});nativePin??=digest;assert.equal(digest,nativePin);});}
+ try{await c.connect();return await executeEmployeeP3OnConnection(c,env,async()=>{let digest;try{digest=await assertEmployeeP3Catalog(c,{db,oid});}catch(err){await diagnose(c);throw err;}nativePin??=digest;assert.equal(digest,nativePin);});}
  finally{await c.end();}
 }
 const scope={legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1'};
