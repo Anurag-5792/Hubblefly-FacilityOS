@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import pg from 'pg';
 import {providerNativeCatalogSql,providerSecretCatalogSql,providerCryptoCtes,providerCompatibleCatalog} from '../../lib/hft/live/provider-crypto-admission.ts';
-import {compatibleMasterReadCatalogSql,assertMasterReadCatalog} from '../../lib/hft/live/master-read-admission.ts';
+import {assertMasterReadCatalog} from '../../lib/hft/live/master-read-admission.ts';
 import {compatibleEmployeeAclSql} from '../../lib/hft/live/employee-login-backend.ts';
 import {compatibleRoleCatalogSql} from '../../lib/hft/roles/role-backend.ts';
 const {socket,db,oid}=JSON.parse(readFileSync(0,'utf8'));
