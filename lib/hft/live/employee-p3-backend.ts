@@ -1,7 +1,7 @@
 import {createRequire} from 'node:module';
 import {assertEmployeeGatewayProfile,emailTarget} from './employee-login-backend.ts';
 import {assertVerifiedLiveTls} from './live-tls.ts';
-import {employeeP3ProfileAdmitted} from './employee-p3-profile.ts';
+import {employeeP3ProfileAdmitted,governedMastersProfileAdmitted} from './employee-login-profile.ts';
 import {prepareEmployeeP3Call} from './employee-p3-proof.ts';
 import {assertEmployeeP3Catalog} from './employee-p3-admission.ts';
 import {readEmployeeSession} from './employee-login-session.ts';
@@ -10,6 +10,7 @@ import type {RoleSqlPool,RoleSqlClient} from '../roles/role-postgres.ts';
 type Env=Readonly<Record<string,string|undefined>>;
 type Pool=RoleSqlPool&{end():Promise<void>};
 type Envelope=ReturnType<typeof prepareEmployeeP3Call>;
+const kind=(a:Envelope)=>'kind' in a.payload?a.payload.kind:'EMPLOYEE';
 const requestId=(a:Envelope)=>'requestId' in a.payload?a.payload.requestId:undefined;
 const recordId=(a:Envelope)=>'recordId' in a.payload?a.payload.recordId:undefined;
 const version=(a:Envelope)=>'expectedVersion' in a.payload?a.payload.expectedVersion:undefined;
@@ -53,14 +54,14 @@ export async function executeEmployeeP3OnConnection(c:RoleSqlClient,a:Envelope,a
    const result=await invoke(c,'READ',a);
    if(result.state!=='AVAILABLE'||!Array.isArray(result.records)||result.records.length>50)throw Error('HF111_READBACK_DENIED');
    for(const row of result.records){
-    if(!row||row.kind!=='EMPLOYEE'||row.legal_entity_id!==a.payload.legalEntityId||row.site_id!==a.payload.siteId||!(row.warehouse_id===''||row.warehouse_id===a.payload.warehouseId))throw Error('HF111_READBACK_SCOPE_DENIED');
+    if(!row||row.kind!==kind(a)||row.legal_entity_id!==a.payload.legalEntityId||!(row.site_id===a.payload.siteId||((kind(a)==='SUPPLIER'||kind(a)==='ITEM')&&row.site_id===''&&'intent' in a.payload&&['LIST','GET'].includes(a.payload.intent)))||!(row.warehouse_id===''||row.warehouse_id===a.payload.warehouseId))throw Error('HF111_READBACK_SCOPE_DENIED');
    }
    await commit();return result;
   }
   writeAttempted=true;
   const result=await invoke(c,a.action,a);
   if(a.action==='SUBMIT'&&(result.state!=='PENDING_APPROVAL'||result.requestId!==requestId(a)))throw Error('HF111_READBACK_DENIED');
-  if(a.action==='DECIDE'&&(!['APPLIED','DENIED'].includes(result.state)||result.requestId!==requestId(a)||result.recordId!==recordId(a)||
+  if(a.action==='DECIDE'&&(!['APPLIED','DENIED'].includes(result.state)||result.requestId!==requestId(a)||result.recordId!==recordId(a)||(kind(a)!=='EMPLOYEE'&&result.kind!==kind(a))||
    (result.state==='APPLIED'&&(typeof result.active!=='boolean'||!/^[1-9][0-9]*$/.test(String(result.version))))))throw Error('HF111_READBACK_DENIED');
   if(a.action==='BIND'&&(result.state!=='BINDING_VERIFIED'||result.employeeId!==recordId(a)||result.version!==version(a)||result.rolesGranted!==false||result.emailRegistrationRequired!==true))throw Error('HF111_READBACK_DENIED');
   await commit();return result;
@@ -79,21 +80,21 @@ async function gatewayCall(e:Env,a:Envelope):Promise<EmployeeP3Result>{
  try{c=await p.connect();const client=c;
   return await executeEmployeeP3OnConnection(client,a,async()=>{
    assertVerifiedLiveTls(client,e.HFT_ROLE_PG_HOST!,5432);
-   const digest=await assertEmployeeP3Catalog(client,{db:e.HFT_ROLE_PG_DATABASE!,oid:'16397'},e);
+   const digest=await assertEmployeeP3Catalog(client,{db:e.HFT_ROLE_PG_DATABASE!,oid:'16397'},governedMastersProfileAdmitted(e),e);
    if(digest!==e.HFT_EMPLOYEE_P3_DEPENDENCY_SHA256)throw Error('HF111_DEPENDENCY_PIN_DENIED');
   });
  }finally{c?.release(true);await p.end();}
 }
-export async function employeeMasterRequest(req:Request,e:Env,raw:unknown){
- const a=prepareEmployeeP3Call(req,e,raw),out=await gatewayCall(e,a);
+export async function employeeMasterRequest(req:Request,e:Env,raw:unknown,nonEmployee=false){
+ const a=prepareEmployeeP3Call(req,e,raw,nonEmployee),out=await gatewayCall(e,a);
  if(a.action==='READ')return out;
  try{
   if(a.action==='SUBMIT'){
-   const read=prepareEmployeeP3Call(req,e,{action:'READ',payload:{intent:'REQUESTS',kind:'EMPLOYEE',legalEntityId:a.payload.legalEntityId,siteId:a.payload.siteId,warehouseId:a.payload.warehouseId,search:''}});
+   const read=prepareEmployeeP3Call(req,e,{action:'READ',payload:{intent:'REQUESTS',kind:kind(a),legalEntityId:a.payload.legalEntityId,siteId:a.payload.siteId,warehouseId:a.payload.warehouseId,search:''}},nonEmployee);
    const observed=await gatewayCall(e,read);
    if(!Array.isArray(observed.records)||!observed.records.some(row=>row.request_id===requestId(a)&&row.state==='PENDING_APPROVAL'&&row.payload_sha256===a.proof.payloadSha256))throw Error('HF111_REQUEST_NOT_OBSERVED');
   }else if(a.action==='DECIDE'&&out.state==='APPLIED'){
-   const read=prepareEmployeeP3Call(req,e,{action:'READ',payload:{intent:'GET',kind:'EMPLOYEE',legalEntityId:a.payload.legalEntityId,siteId:a.payload.siteId,warehouseId:a.payload.warehouseId,search:'',recordId:recordId(a)}});
+   const read=prepareEmployeeP3Call(req,e,{action:'READ',payload:{intent:'GET',kind:kind(a),legalEntityId:a.payload.legalEntityId,siteId:a.payload.siteId,warehouseId:a.payload.warehouseId,search:'',recordId:recordId(a)}},nonEmployee);
    const observed=await gatewayCall(e,read);
    if(!Array.isArray(observed.records)||observed.records.length!==1||String(observed.records[0].version)!==out.version||observed.records[0].active!==out.active)throw Error('HF111_EMPLOYEE_NOT_OBSERVED');
   }else if(a.action==='BIND'){
