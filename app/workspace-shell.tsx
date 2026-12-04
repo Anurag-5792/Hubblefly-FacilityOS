@@ -5,9 +5,10 @@ import s from './masters/live/workspace.module.css';
 import a from './administration.module.css';
 
 export type WorkspaceNavigation={label:string;href:string|null;icon?:string};
-export const accountNavigation=(roles:boolean):WorkspaceNavigation[]=>[
+export const accountNavigation=(roles:boolean,masters=false):WorkspaceNavigation[]=>[
  {label:'Employee account',href:'/employee/account',icon:'people'},
- ...(roles?[{label:'Users & Roles',href:'/settings/users-roles',icon:'lock'}]:[])
+ ...(roles?[{label:'Users & Roles',href:'/settings/users-roles',icon:'lock'}]:[]),
+ ...(masters?[{label:'Master data',href:'/masters/catalog',icon:'box'}]:[])
 ];
 /** Navigation is presentation only. API handlers continue to enforce actual access. */
 export function WorkspaceShell({title,section,description,active,links,actions,children}:{title:string;section:string;description:string;active:string;links:readonly WorkspaceNavigation[];actions?:ReactNode;children:ReactNode}){

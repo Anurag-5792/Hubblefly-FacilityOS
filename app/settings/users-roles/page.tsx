@@ -53,7 +53,7 @@ export default function RoleAssignmentPage(){
  const [open,setOpen]=useState(false),[roles,setRoles]=useState<RoleId[]>([]),[chosen,setChosen]=useState<RoleId>('VIEWER');
  const [moduleGrants,setModuleGrants]=useState<CrudPermission[]>([]),[delegateAdmin,setDelegateAdmin]=useState(false);
  const [startsNow,setStartsNow]=useState(true),[start,setStart]=useState(localTime),[end,setEnd]=useState(''),[reason,setReason]=useState('');
- const [pending,setPending]=useState<Pending|null>(null),[preview,setPreview]=useState<RoleId>('STORES_OPERATOR');
+ const [pending,setPending]=useState<Pending|null>(null),[preview,setPreview]=useState<RoleId|''>('');
  const epoch=useRef(0),abort=useRef<AbortController|null>(null),dialog=useRef<HTMLDialogElement|null>(null);
  const contextRef=useRef('');const [trackingBlocked,setTrackingBlocked]=useState(false);const mutationBusy=useRef(false);
  function forgetAccess(){epoch.current++;abort.current?.abort();contextRef.current='';setBoot(null);setScope(null);setPending(null);setTrackingBlocked(false);setEmployees([]);setQuery('');setView(null);setOpen(false);setRoles([]);setModuleGrants([]);setDelegateAdmin(false);setReason('');setBusy(false);}
@@ -189,9 +189,9 @@ export default function RoleAssignmentPage(){
     <p className="masters-help">Revocation is available in the assignment window. Future replacements preserve current access until their start date.</p>
    </>:<p className="masters-help">Select an employee to load saved roles, dates and status. This screen never substitutes sample assignments.</p>}
   </section></div>
-  <section className="panel" style={{marginTop:16}}><h2>Permission preview</h2>
-   <label className={styles.field}>Role<select value={preview} onChange={e=>setPreview(e.target.value as RoleId)}>{ROLE_CATALOG.map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label>
-   <p className="masters-help">{roleDescription[preview]}</p><div className={styles.chips}>{permissionsFor([preview]).map(p=><span className={ui.permission} key={p} title={p}>{permissionLabel(p)}</span>)}</div>
+  <section className="panel" style={{marginTop:16}}><h2>Permission preview — does not change any assignment</h2>
+   <label className={styles.field}>Role to compare<select value={preview} onChange={e=>setPreview(e.target.value as RoleId|'')}><option value="">Select a role to preview</option>{ROLE_CATALOG.map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label>
+   {preview&&<><p className="masters-help">{roleDescription[preview]}</p><div className={styles.chips}>{permissionsFor([preview]).map(p=><span className={ui.permission} key={p} title={p}>{permissionLabel(p)}</span>)}</div></>}
    {view&&<><h3>Actual effective permissions for selected employee</h3><div className={styles.chips}>{view.effectivePermissions.map(p=><span className={ui.permission} key={p} title={p}>{permissionLabel(p)}</span>)}</div></>}
    <p className="masters-help">Role preview describes the selected role. Actual effective permissions above are separately read from the verified assignment. Protected stock controls remain mandatory.</p>
   </section>

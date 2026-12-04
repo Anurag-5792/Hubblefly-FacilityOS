@@ -1,7 +1,9 @@
 import {createHash,X509Certificate} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {assertVerifiedLiveTls} from './live-tls.ts';
-import {employeeLoginProfileAdmitted} from './employee-login-profile.ts';
+import {employeeLoginProfileAdmitted,masterReadProfileAdmitted} from './employee-login-profile.ts';
+import {assertMasterReadCatalog} from './master-read-admission.ts';
+import {validateMasterRead,validateMasterReadResult,type MasterReadRequest} from './master-read-contract.ts';
 import {employeeAccess,type EmployeeLoginContext} from './employee-login-core.ts';
 import type {RoleSqlClient,RoleSqlPool} from '../roles/role-postgres.ts';
 import {EMPLOYEE_FUNCTION_PINS} from './employee-login-pins.ts';
@@ -43,7 +45,8 @@ async function admit(c:RoleSqlClient,e:Env,role:boolean){
    f.public_execute!==false||f.executable!==(role?f.name==='employee_session_assert_v1':gatewayFunctions.includes(String(f.name))))throw Error('HF101_FUNCTION_CATALOG_DENIED');
  }
  const a=(await c.query(aclSql(!role))).rows;
- if(a.length!==1||a[0].tables!==0||a[0].columns!==0||a[0].other_functions!==0)throw Error('HF101_GATEWAY_ACL_DENIED');
+ if(a.length!==1||a[0].tables!==0||a[0].columns!==0||a[0].other_functions!==(!role&&masterReadProfileAdmitted(e)?1:0))throw Error('HF101_GATEWAY_ACL_DENIED');
+ if(masterReadProfileAdmitted(e))await assertMasterReadCatalog(c,!role);
  const ownerAcl=(await c.query(ownerAclSql)).rows;
  if(ownerAcl.length!==1||ownerAcl[0].memberships!==0||ownerAcl[0].excess!==0||ownerAcl[0].reads!==7)throw Error('HF101_DEFINER_ACL_DENIED');
  const t=(await c.query(triggerSql)).rows;
@@ -109,4 +112,11 @@ export async function rebindEmployeeProvider(e:Env,a:EmployeeIdentity,employeeId
  try{const t=await emailTarget(e,a,employeeId,warehouseId);
   if(Number(result)!==version+1||t.version!==Number(result)||t.email!==email||t.bound!==false)throw Error('HF101_COMMIT_UNCONFIRMED');return t;
  }catch{throw Error('HF101_COMMIT_UNCONFIRMED');}
+}
+
+export async function readCanonicalMasters(e:Env,a:EmployeeIdentity,input:MasterReadRequest){
+ if(!masterReadProfileAdmitted(e))throw Error('HF110_READ_PROFILE_DENIED');
+ const q=validateMasterRead(input);
+ const result=await gatewayQuery<unknown>(e,'SELECT hft_master_read.master_list_v1($1,$2,$3,$4,$5::bigint,$6::bigint,$7,$8,$9,$10,$11,$12) AS value',[...args(a),a.siteId,q.warehouseId,q.kind,q.query,q.after,q.recordId],true);
+ return validateMasterReadResult(result,q,a.legalEntityId,a.siteId);
 }

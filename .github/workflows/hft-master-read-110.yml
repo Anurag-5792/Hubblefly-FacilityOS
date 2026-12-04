@@ -1,0 +1,23 @@
+name: HF110 scoped canonical master read
+on:
+  push:
+    branches:
+      - engineering/hft-r1-employee-master-read-110
+permissions:
+  contents: read
+jobs:
+  master-read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint && npm run typecheck
+      - run: node --experimental-strip-types --test tests/unit/hft-employee-login-101.test.ts tests/unit/hft-master-read-110.test.ts
+      - run: python3 tests/postgres/hf101_employee_login_fixture.py
+      - run: npm run build

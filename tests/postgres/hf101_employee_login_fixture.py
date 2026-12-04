@@ -186,6 +186,43 @@ GRANT SELECT,INSERT ON hft_app_roles.assignment_event TO hf101_role_runtime;
         assert int(q("SELECT count(*) FROM hft_employee_login.employee_login_event").stdout)>5
         print("HF101_DIRECTORY_AND_PROVIDER_REBIND_PG18=PASS; scoped directory, missing binding, role revocation, old provider denial, immutable recovery event")
         print("HF101_EMPLOYEE_LOGIN_PG18=PASS; canonical registration, two identities, pending role, duplicate/conflict denial, role persistence/revocation, email change, deactivation/old session denial, audit and gateway ACL")
+        # New separate read gateway, candidate STOP remains enforced outside this
+        # network-isolated PG18 fixture. No original HF101 body/owner grants edited.
+        reader_src=(ROOT/"review-candidates/hf110-master-read/10-master-read.NONEXECUTABLE.sql").read_text()
+        reader_stop="""DO $STOP_HF110$ BEGIN
+ RAISE EXCEPTION 'HF110_MASTER_READ_INSTALLATION_NOT_ADMITTED';
+END $STOP_HF110$;"""
+        deny(reader_src,"HF110_MASTER_READ_INSTALLATION_NOT_ADMITTED",user="postgres")
+        assert reader_src.count(reader_stop)==1
+        assert reader_src.count("TO hft_r1_employee_login_np_login")==2
+        q(reader_src.replace(reader_stop,"").replace("TO hft_r1_employee_login_np_login","TO hf101_gateway"))
+        q("""INSERT INTO hft.item(legal_entity_id,item_code,uom,control_type,active) VALUES('HF101-HFT','TEST-ITEM','Each','BATCH',true);
+INSERT INTO hft.location(legal_entity_id,warehouse_id,location_id,active) VALUES('HF101-HFT','HF101-WH','TEST-RACK-L1',true);
+INSERT INTO hft.supplier(legal_entity_id,supplier_id,legal_name,active) VALUES('HF101-HFT','TEST-SUP','Synthetic supplier',true);""")
+        def read(kind,query="",record="",warehouse="HF101-WH",actor="'HF101-OWNER','HF101-OWNER-SUB','HF101-OWNER-PERSON',1,1",site="HF101-SITE"):
+            return "SELECT hft_master_read.master_list_v1('HF101-HFT',"+actor+",'"+site+"','"+warehouse+"','"+kind+"','"+query+"','','"+record+"');"
+        # Real literal preservation, scoped selection, search, empty result.
+        assert query(read("ITEM"))["rows"]==[{"code":"TEST-ITEM","name":None,"uom":"Each","tracking":"BATCH","parent":None,"active":True,"revision":"1"}]
+        assert len(query(read("LOCATION",query="rack"))["rows"])==1
+        assert query(read("SUPPLIER",record="TEST-SUP"))["rows"][0]["name"]=="Synthetic supplier"
+        assert query(read("ITEM",query="missing"))["rows"]==[]
+        deny(read("ITEM",warehouse="WRONG-WH"),"HF110_READ_SCOPE_DENIED")
+        deny(read("ITEM",site="WRONG-SITE"),"HF110_READ_SCOPE_DENIED")
+        deny(read("ITEM",actor="'HF101-A','HF101-A-SUB','HF101-A-PERSON',5,3'".rstrip("'")),"HF110_READ_SCOPE_DENIED")
+        deny(read("ITEM",actor="'HF101-OWNER','HF101-OWNER-SUB','HF101-OWNER-PERSON',99,1"),"HF101_EMPLOYEE_SESSION_DENIED")
+        deny(read("ITEM"),"permission denied",user="hf101_role_runtime")
+        deny("SELECT * FROM hft.item","permission denied")
+        deny("INSERT INTO hft.item(legal_entity_id,item_code,uom,control_type) VALUES('HF101-HFT','BAD','EA','NONE')","permission denied")
+        admission=(ROOT/"lib/hft/live/master-read-admission.ts").read_text()
+        body=json.loads(admission.split("MASTER_READ_BODY=",1)[1].split(";\nexport const",1)[0])
+        sql=admission.split("masterReadCatalogSql=`",1)[1].split("`;",1)[0]
+        for user,expected in (("hf101_gateway",True),("hf101_role_runtime",False)):
+            rows=json.loads(q("SELECT jsonb_agg(to_jsonb(t)) FROM ("+sql+") t;",user=user).stdout)
+            assert len(rows)==1 and rows[0]["body"]==body and rows[0]["safe"] is True and rows[0]["executable"] is expected and rows[0]["grantable"] is False,rows
+        q("REVOKE EXECUTE ON FUNCTION hft_master_read.master_list_v1(text,text,text,text,bigint,bigint,text,text,text,text,text,text) FROM hf101_gateway;")
+        deny(read("ITEM"),"permission denied")
+        assert query(ctx("OWNER",1))["employeeId"]=="HF101-OWNER"
+        print("HF110_SCOPED_MASTER_READ_PG18=PASS; actual owner reads, literal UOM, search/GET, cross-scope/pending/stale/direct table denials, exact reader catalog and rollback")
     finally:
         # The isolated container changes permissions on its bind-mounted socket
         # directory. Restore owner access before stopping, then use graceful

@@ -17,8 +17,11 @@ export function employeeLoginProfileAdmitted(e:Env):boolean{
  /^[0-9a-f]{40}$/.test(e.HFT_EMPLOYEE_LOGIN_SOURCE_COMMIT??'')&&e.HFT_EMPLOYEE_LOGIN_SOURCE_COMMIT===e.VERCEL_GIT_COMMIT_SHA&&
  pin(e.HFT_EMPLOYEE_LOGIN_ADMISSION_SHA256)&&conflicts.every(k=>e[k]===undefined);
 }
+export const MASTER_READ_PROFILE='HFT_R1_EMPLOYEE_SCOPED_MASTER_READ_V1';
+export const masterReadProfileAdmitted=(e:Env)=>employeeLoginProfileAdmitted(e)&&e.HFT_EMPLOYEE_MASTER_READ_PROFILE===MASTER_READ_PROFILE;
 export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boolean{
  if(!employeeLoginProfileAdmitted(e))return false;
+ if(masterReadProfileAdmitted(e)&&((path==='/masters/catalog'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/masters/catalog'&&method==='POST')))return true;
  if(method==='GET'||method==='HEAD')return ['/','/employee/account','/settings','/settings/users-roles','/api/hft/live-masters/auth/start','/api/hft/live-masters/auth/callback'].includes(path);
  return method==='POST'&&['/api/hft/employee-account','/api/hft/settings/roles','/api/hft/live-masters/signout'].includes(path);
 }
