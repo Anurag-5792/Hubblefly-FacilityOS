@@ -166,6 +166,19 @@ COMMIT;""")
     assert denied.returncode and "permission denied" in denied.stderr,denied.stderr
     assert q("SELECT legal_name FROM hft.supplier WHERE supplier_id='SUP109';").stdout.strip()=="Synthetic supplier revised"
     print("HF109_P3_GOVERNED_SUPPLIER_AND_ITEM_CREATE=PASS; supplier created edited and activated revision 3; item inactive revision 3; maker self-approval and replay denied; zero stock entries",flush=True)
+    # Existing lock grants are confined to exact columns, with actual denied
+    # UPDATE attempts. No runtime/PUBLIC privilege or trigger EXECUTE added.
+    locks=[["hft_secret.p0_stores_proof_key","key_version",["hft_r1_posting_owner"]],["hft.posting_session","session_id",["hft_r1_posting_owner","hft_r1_p3_master_owner"]],["hft.item","item_code",["hft_r1_posting_owner"]],["hft.actor_warehouse_grant","actor_subject",["hft_r1_posting_owner"]],["hft.p3_master_change_request","request_id",["hft_r1_p3_master_owner"]],["hft.p3_master_action_policy","policy_revision",["hft_r1_p3_master_owner"]],["hft.warehouse","warehouse_id",["hft_r1_p3_master_owner"]],["hft.site","id",["hft_r1_p3_master_owner"]],["hft.legal_entity","id",["hft_r1_p3_master_owner"]],["hft_secret.p3_master_decision_key","key_version",["hft_r1_p3_master_owner"]]]
+    for table,column,owners in locks:
+        for owner_role in owners:
+            assert q("SELECT has_column_privilege("+quoted(owner_role)+","+quoted(table)+","+quoted(column)+",'UPDATE');").stdout.strip()=="t"
+            denied=q("BEGIN; SET LOCAL ROLE "+owner_role+"; UPDATE "+table+" SET "+column+"="+column+"; ROLLBACK;",check=False)
+            assert denied.returncode and "HF109_LOCK_COLUMN_MUTATION_DENIED" in denied.stderr,denied.stderr
+        for runtime in ("hf109_stock_login","hf109_p3_login"):
+            assert q("SELECT has_column_privilege("+quoted(runtime)+","+quoted(table)+","+quoted(column)+",'UPDATE');").stdout.strip()=="f"
+        assert q("SELECT count(*) FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid WHERE t.tgrelid="+quoted(table)+"::regclass AND t.tgname='hf109_lock_column_guard' AND t.tgenabled='A' AND t.tgtype=18 AND p.oid='hft.hf109_lock_column_guard_v1()'::regprocedure AND NOT p.prosecdef AND pg_get_userbyid(p.proowner)='hft_engineering';").stdout.strip()=="1"
+    assert q("SELECT count(*) FROM pg_proc p WHERE p.oid='hft.hf109_lock_column_guard_v1()'::regprocedure AND EXISTS(SELECT 1 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE');").stdout.strip()=="0"
+    print("HF109_LOCK_COLUMN_MUTATION_DENIAL=PASS; exact guarded lock columns, owner mutation denied, runtime UPDATE denied, no PUBLIC execute",flush=True)
     # Execute actual installed original-P0 and RETURN proof verifiers as
     # their existing NOLOGIN owner, never grant helpers to the runtime.
     k0=secrets.token_bytes(32)
@@ -288,6 +301,15 @@ GRANT hft_r1_p3_master_runtime TO hf109_p3_login;
         assert q("SELECT pg_get_userbyid(proowner)||':'||prosecdef::text FROM pg_proc WHERE oid='hft.ops_a2_post_stock_command_v2(jsonb,jsonb)'::regprocedure;").stdout.strip()=="hft_r1_posting_owner:true"
         assert q("SELECT count(*) FROM hft.stock_entry;").stdout.strip()=="0"
         print("HF109_FULL_OPS_A2_INSTALL=PASS; exact inherited full source preflight and ACL closure; stock writer still denied",flush=True)
+        lock_source=(ROOT/"review-candidates/hf109-lock-capability/10-lock-capability.NONEXECUTABLE.sql").read_text()
+        stop="DO $STOP_HF109_LOCKS$ BEGIN\n RAISE EXCEPTION 'HF109_LOCK_CAPABILITY_INSTALLATION_NOT_ADMITTED';\nEND $STOP_HF109_LOCKS$;"
+        assert lock_source.count(stop)==1
+        refused=q(lock_source,check=False)
+        assert refused.returncode and "HF109_LOCK_CAPABILITY_INSTALLATION_NOT_ADMITTED" in refused.stderr
+        assert q("SELECT to_regprocedure('hft.hf109_lock_column_guard_v1()') IS NULL;").stdout.strip()=="t"
+        oid=q("SELECT oid::text FROM pg_database WHERE datname=current_database();").stdout.strip()
+        guard="DO $hf109_lock_fixture$ BEGIN IF current_database()<>"+quoted(DB)+" OR session_user<>'hft_engineering' OR inet_server_addr() IS NOT NULL OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>"+quoted(oid)+" THEN RAISE EXCEPTION 'HF109_ISOLATED_FIXTURE_REQUIRED'; END IF; END $hf109_lock_fixture$;"
+        q(lock_source.replace(stop,guard,1))
         exercise_p3()
     finally:
         if bootstrap is not None and bootstrap.poll() is None:
