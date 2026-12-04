@@ -1,6 +1,7 @@
 -- HF111 prospective closure of inherited pgcrypto default PUBLIC EXECUTE.
 -- No retained authorization. Existing explicit owner grants remain unchanged.
--- Run only as extension owner after independent effective privilege review.
+-- Requires actual extension function grant authority, not merely extension ownership.
+-- Exact crypto helpers needed by the three NOLOGIN protected owners.
 BEGIN;
 DO $STOP_HF111_CRYPTO$ BEGIN RAISE EXCEPTION 'HF111_CRYPTO_ACL_INSTALLATION_NOT_ADMITTED'; END $STOP_HF111_CRYPTO$;
 DO $crypto_acl$
@@ -19,4 +20,6 @@ BEGIN
  WHERE f.pronamespace=ns AND a.grantee=0 AND a.privilege_type='EXECUTE')
  THEN RAISE EXCEPTION 'HF111_CRYPTO_PUBLIC_EXECUTE_REMAINS'; END IF;
 END $crypto_acl$;
+GRANT EXECUTE ON FUNCTION hft_crypto.digest(bytea,text),hft_crypto.hmac(bytea,bytea,text)
+ TO hft_r1_posting_owner,hft_r1_p3_master_owner,hft_r1_p3_employee_bridge_owner;
 COMMIT;
