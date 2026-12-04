@@ -38,7 +38,8 @@ export default function EmployeeMaster(){
  const [message,setMessage]=useState('Checking verified employee access…'),[busy,setBusy]=useState(false),[pending,setPending]=useState('');
  const control=useRef<AbortController|null>(null),locked=useRef(false),generation=useRef(0);
  const clearDetail=()=>{setSelected(null);setEditor(null);setTarget(null);setReview(null);setReason('');setEvidence('');setEmail('');};
- const forget=useCallback(()=>{generation.current++;control.current?.abort();locked.current=false;setBusy(false);setAccess(null);setWarehouse('');setRows(null);setRequests(null);setQueue(null);setSelected(null);setEditor(null);setTarget(null);setReview(null);setReason('');setEvidence('');setEmail('');},[]);
+ const invalidate=useCallback(()=>{generation.current++;control.current?.abort();locked.current=false;},[]);
+ const forget=useCallback(()=>{invalidate();setBusy(false);setAccess(null);setWarehouse('');setRows(null);setRequests(null);setQueue(null);setSelected(null);setEditor(null);setTarget(null);setReview(null);setReason('');setEvidence('');setEmail('');},[invalidate]);
  const begin=()=>{if(locked.current)return null;locked.current=true;control.current?.abort();control.current=new AbortController();setBusy(true);return {n:++generation.current,signal:control.current.signal};};
  const end=(n:number)=>{if(generation.current===n){locked.current=false;setBusy(false);}};
  function report(e:unknown){if(e instanceof Failure&&(e.status===401||e.status===403))forget();setMessage(e instanceof Error?e.message:'Protected service unavailable.');}
@@ -49,8 +50,8 @@ export default function EmployeeMaster(){
    if(a.employeeMasterEnabled!==true||!Array.isArray(a.registrationWarehouses)||!Array.isArray(a.scopes)||!Number.isSafeInteger(a.expiresAt)||a.expiresAt<=Date.now()/1000||!warehouses(a).length)throw Error('Employee Master access has not been admitted.');
    setAccess(a);setWarehouse(warehouses(a)[0]);setMessage('Employee access verified. Search canonical employees or open the review queue.');
   }).catch(e=>{if(!c.signal.aborted){forget();setMessage(e.message);}});
-  return()=>{c.abort();generation.current++;control.current?.abort();};
- },[forget]);
+  return()=>{c.abort();invalidate();};
+ },[forget,invalidate]);
  useEffect(()=>{if(!access)return;const t=setTimeout(()=>{forget();setMessage('Session expired. Sign in again.');},Math.max(0,access.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[access,forget]);
  const scope=access&&warehouse?{legalEntityId:access.legalEntityId,siteId:access.siteId,warehouseId:warehouse}:null;
  const owner=!!access?.registrationWarehouses.includes(warehouse),canCreate=!!access&&authorized(access,warehouse,'module.EMPLOYEES.create'),canUpdate=!!access&&authorized(access,warehouse,'module.EMPLOYEES.update');
@@ -67,6 +68,7 @@ export default function EmployeeMaster(){
    setMessage('Canonical records verified. Up to 50 records per query.');
   }catch(e){if(run.n===generation.current)report(e);}finally{end(run.n);}
  }
+ useEffect(()=>{if(access&&warehouse)void read('LIST',undefined,'');},[access,warehouse]); // eslint-disable-line react-hooks/exhaustive-deps
  function recordPending(id:string){sessionStorage.setItem(marker,id);setPending(id);}
  function clearPending(){sessionStorage.removeItem(marker);setPending('');}
  async function mutate(path:string,payload:unknown,id:string,success:(v:Record<string,unknown>)=>void){
@@ -136,7 +138,7 @@ export default function EmployeeMaster(){
  </section>}
  {editor&&<section className="panel"><h2>{editor.operation==='CREATE'?'Add Employee':editor.operation==='EDIT'?'Edit Employee':'Activate employee'}</h2><p>Submit a governed request. The record changes only after independent approval.</p>
  <form className={s.form} onSubmit={e=>{e.preventDefault();submit();}}>
- <label>Employee ID<input required pattern="[A-Z0-9][A-Z0-9._-]{1,63}" maxLength={64} disabled={disabled||editor.operation!=='CREATE'} value={editor.recordId} onChange={e=>setEditor({...editor,recordId:e.target.value})}/></label>
+ <label>Employee ID<input required pattern={"[A-Z0-9][A-Z0-9._\\-]{1,63}"} maxLength={64} disabled={disabled||editor.operation!=='CREATE'} value={editor.recordId} onChange={e=>setEditor({...editor,recordId:e.target.value})}/></label>
  {editor.operation!=='ACTIVATE'&&<>{(['fullName','department','designation'] as const).map(k=><label key={k}>{k==='fullName'?'Full name':k==='department'?'Department':'Designation'}<input required maxLength={160} value={editor[k]} disabled={disabled} onChange={e=>setEditor({...editor,[k]:e.target.value})}/></label>)}</>}
  <label>Change reason<textarea required minLength={8} maxLength={300} value={editor.reason} disabled={disabled} onChange={e=>setEditor({...editor,reason:e.target.value})}/></label>
  <div className={s.actions}><button className={s.primary} disabled={disabled||editor.reason.trim().length<8}>Submit for approval</button><button type="button" disabled={busy} onClick={()=>setEditor(null)}>Cancel</button></div></form></section>}
