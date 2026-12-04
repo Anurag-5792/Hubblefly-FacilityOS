@@ -10,6 +10,9 @@ import type {RoleSqlPool,RoleSqlClient} from '../roles/role-postgres.ts';
 type Env=Readonly<Record<string,string|undefined>>;
 type Pool=RoleSqlPool&{end():Promise<void>};
 type Envelope=ReturnType<typeof prepareEmployeeP3Call>;
+const requestId=(a:Envelope)=>'requestId' in a.payload?a.payload.requestId:undefined;
+const recordId=(a:Envelope)=>'recordId' in a.payload?a.payload.recordId:undefined;
+const version=(a:Envelope)=>'expectedVersion' in a.payload?a.payload.expectedVersion:undefined;
 export type EmployeeP3Result={state:string;[key:string]:unknown};
 const gateway='hft_r1_p3_employee_np_login';
 export function assertEmployeeP3TransportProfile(e:Env){
@@ -56,10 +59,10 @@ export async function executeEmployeeP3OnConnection(c:RoleSqlClient,a:Envelope,a
   }
   writeAttempted=true;
   const result=await invoke(c,a.action,a);
-  if(a.action==='SUBMIT'&&(result.state!=='PENDING_APPROVAL'||result.requestId!==a.payload.requestId))throw Error('HF111_READBACK_DENIED');
-  if(a.action==='DECIDE'&&(!['APPLIED','DENIED'].includes(result.state)||result.requestId!==a.payload.requestId||result.recordId!==a.payload.recordId||
+  if(a.action==='SUBMIT'&&(result.state!=='PENDING_APPROVAL'||result.requestId!==requestId(a)))throw Error('HF111_READBACK_DENIED');
+  if(a.action==='DECIDE'&&(!['APPLIED','DENIED'].includes(result.state)||result.requestId!==requestId(a)||result.recordId!==recordId(a)||
    (result.state==='APPLIED'&&(typeof result.active!=='boolean'||!/^[1-9][0-9]*$/.test(String(result.version))))))throw Error('HF111_READBACK_DENIED');
-  if(a.action==='BIND'&&(result.state!=='BINDING_VERIFIED'||result.employeeId!==a.payload.recordId||result.version!==a.payload.expectedVersion||result.rolesGranted!==false||result.emailRegistrationRequired!==true))throw Error('HF111_READBACK_DENIED');
+  if(a.action==='BIND'&&(result.state!=='BINDING_VERIFIED'||result.employeeId!==recordId(a)||result.version!==version(a)||result.rolesGranted!==false||result.emailRegistrationRequired!==true))throw Error('HF111_READBACK_DENIED');
   await commit();return result;
  }catch(err){
   if(begun&&!committing){try{await c.query('ROLLBACK');}catch{if(writeAttempted)throw Error('HF111_COMMIT_UNCONFIRMED');}}
@@ -88,14 +91,14 @@ export async function employeeMasterRequest(req:Request,e:Env,raw:unknown){
   if(a.action==='SUBMIT'){
    const read=prepareEmployeeP3Call(req,e,{action:'READ',payload:{intent:'REQUESTS',kind:'EMPLOYEE',legalEntityId:a.payload.legalEntityId,siteId:a.payload.siteId,warehouseId:a.payload.warehouseId,search:''}});
    const observed=await gatewayCall(e,read);
-   if(!Array.isArray(observed.records)||!observed.records.some(row=>row.request_id===a.payload.requestId&&row.state==='PENDING_APPROVAL'&&row.payload_sha256===a.proof.payloadSha256))throw Error('HF111_REQUEST_NOT_OBSERVED');
+   if(!Array.isArray(observed.records)||!observed.records.some(row=>row.request_id===requestId(a)&&row.state==='PENDING_APPROVAL'&&row.payload_sha256===a.proof.payloadSha256))throw Error('HF111_REQUEST_NOT_OBSERVED');
   }else if(a.action==='DECIDE'&&out.state==='APPLIED'){
-   const read=prepareEmployeeP3Call(req,e,{action:'READ',payload:{intent:'GET',kind:'EMPLOYEE',legalEntityId:a.payload.legalEntityId,siteId:a.payload.siteId,warehouseId:a.payload.warehouseId,search:'',recordId:a.payload.recordId}});
+   const read=prepareEmployeeP3Call(req,e,{action:'READ',payload:{intent:'GET',kind:'EMPLOYEE',legalEntityId:a.payload.legalEntityId,siteId:a.payload.siteId,warehouseId:a.payload.warehouseId,search:'',recordId:recordId(a)}});
    const observed=await gatewayCall(e,read);
    if(!Array.isArray(observed.records)||observed.records.length!==1||String(observed.records[0].version)!==out.version||observed.records[0].active!==out.active)throw Error('HF111_EMPLOYEE_NOT_OBSERVED');
   }else if(a.action==='BIND'){
-   const session=readEmployeeSession(req,e),target=await emailTarget(e,session,a.payload.recordId,a.payload.warehouseId);
-   if(String(target.employeeVersion)!==out.version)throw Error('HF111_BINDING_NOT_OBSERVED');
+   const session=readEmployeeSession(req,e),target=await emailTarget(e,session,recordId(a)!,a.payload.warehouseId);
+   if(a.expiresAt<=Date.now()/1000||String(target.employeeVersion)!==out.version)throw Error('HF111_BINDING_NOT_OBSERVED');
    return {...out,target};
   }
   if(a.expiresAt<=Date.now()/1000)throw Error('HF111_SESSION_EXPIRED');

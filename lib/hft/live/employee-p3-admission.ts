@@ -38,7 +38,7 @@ export const employeeP3CatalogSql=`SELECT p.prosrc AS body,
  WHERE c.relnamespace=n.oid AND c.relname='binding_event' AND c.relowner=o.oid
  AND t.tgname='immutable_binding_event' AND t.tgenabled='A' AND t.tgtype=58 AND NOT t.tgisinternal AND t.tgqual IS NULL AND t.tgnargs=0
  AND f.pronamespace=n.oid AND f.proname='deny_binding_event_change_v1' AND f.pronargs=0 AND f.proowner=o.oid AND NOT f.prosecdef
- AND f.prosrc LIKE '%HF111_BINDING_AUDIT_IMMUTABLE%')
+ AND f.prosrc=E'\\nBEGIN RAISE EXCEPTION ''HF111_BINDING_AUDIT_IMMUTABLE''; END ')
  ) AS safe FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles o ON o.oid=p.proowner
  JOIN pg_roles u ON u.rolname=current_user WHERE n.nspname='hft_p3_employee' AND p.proname='execute_v1'`;
 export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:string;oid:string}){
@@ -54,7 +54,7 @@ export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:strin
  FROM pg_proc f JOIN pg_namespace s ON s.oid=f.pronamespace
  WHERE (s.nspname='hft' AND f.proname IN('p2_length_prefixed_v1','p3_master_digest_v1','p3_master_fields_v1','p3_employee_decision_digest_v1','p3_employee_decision_fields_v1','p3_master_read_digest_v1','p3_master_read_fields_v1','p3_submit_master_change_v1','p3_decide_apply_employee_v1','p3_read_masters_v1'))
  OR (s.nspname='hft_p3_employee' AND f.proname='deny_binding_event_change_v1')
- ORDER BY name COLLATE "C"`);
+ ORDER BY 1`);
  if(deps.rows.length!==11)throw Error('HF111_DEPENDENCY_CATALOG_DENIED');
  return createHash('sha256').update(JSON.stringify(deps.rows.map(x=>[x.name,x.body,x.owner,x.config,x.definer,x.volatility,x.acl]))).digest('hex');
 }

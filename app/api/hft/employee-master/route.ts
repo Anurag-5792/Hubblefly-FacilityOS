@@ -19,8 +19,8 @@ export async function POST(req:Request){
  try{return Response.json(await employeeMasterRequest(req,process.env,raw),{headers});}
  catch(err){const e=err as {code?:string;message?:string};
   if(e.message==='HF111_COMMIT_UNCONFIRMED')return Response.json({state:'UNCONFIRMED',code:'HF111_COMMIT_UNCONFIRMED'},{status:409,headers});
-  if(e.code==='42501'||e.message==='HF111_SCOPE_OR_SELF_CHANGE_DENIED')return fail(403,'HF111_ACCESS_DENIED');
   if(e.message==='HF101_EMPLOYEE_SESSION_DENIED'||e.message==='HF111_SESSION_EXPIRED')return fail(401,'HF101_SESSION_REQUIRED');
+  if(e.code==='42501'||e.message==='HF111_SCOPE_OR_SELF_CHANGE_DENIED')return fail(403,'HF111_ACCESS_DENIED');
   if(e.message?.includes('HF111_TARGET_PERSON_EVIDENCE_REQUIRED'))return fail(409,'HF111_TARGET_PERSON_EVIDENCE_REQUIRED');
   if(e.message?.includes('INDEPENDENT_PERSON_REQUIRED'))return fail(409,'HF111_INDEPENDENT_REVIEW_REQUIRED');
   if(e.message?.includes('REVISION')||e.message?.includes('CONFLICT')||e.message?.includes('ALREADY_EXISTS')||e.message?.includes('DUPLICATE'))return fail(409,'HF111_REVISION_OR_STATE_CONFLICT');
