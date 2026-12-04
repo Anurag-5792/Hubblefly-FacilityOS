@@ -1,6 +1,7 @@
 import {createHash,createHmac,randomBytes} from 'node:crypto';
 import {readEmployeeSession} from './employee-login-session.ts';
-import {employeeP3ProfileAdmitted} from './employee-p3-profile.ts';
+import {employeeP3ProfileAdmitted,governedMastersProfileAdmitted} from './employee-login-profile.ts';
+import {validateNonEmployeeDecision,nonEmployeeDecisionDigest} from '../masters/p3-nonemployee-decision-proofs.ts';
 import {validateMasterChange,validateMasterRequest,masterPayloadSha256,type MasterScope} from '../masters/p3-contract.ts';
 import {validateEmployeeDecision,employeeDecisionDigest,masterReadDigest} from '../masters/p3-employee-proofs.ts';
 import {lengthPrefixedUtf8} from '../security/posting-invocation-proof.ts';
@@ -21,28 +22,32 @@ function binding(x:unknown){
   String(p.reason)!==String(p.reason).trim()||/[\x00-\x1f\x7f]/.test(String(p.reason)))throw Error('HF111_INPUT_DENIED');
  return p as Record<typeof bindFields[number],string>;
 }
-export function validateEmployeeP3Request(raw:unknown){
+export function validateEmployeeP3Request(raw:unknown,nonEmployee=false){
+ const kinds=nonEmployee?['ITEM','SUPPLIER']:['EMPLOYEE'];
  const x=object(raw);exact(x,['action','payload']);const action=x.action;
  if(action==='SUBMIT'){
   const p=validateMasterChange(x.payload);
-  if(p.kind!=='EMPLOYEE'||!['CREATE','EDIT','ACTIVATE'].includes(p.operation))throw Error('HF111_EMPLOYEE_ACTION_DENIED');
+  if(!kinds.includes(p.kind)||!['CREATE','EDIT','ACTIVATE'].includes(p.operation)||(p.kind==='ITEM'&&(p.operation==='ACTIVATE'||p.contractVersion!=='HFT-R1-P3-ITEM-DESCRIPTION-V2')))throw Error('HF111_EMPLOYEE_ACTION_DENIED');
   return {action,payload:p,digest:masterPayloadSha256(p),protocol:'HFT-R1-P3-MASTER-HMAC-V1'} as const;
  }
+ if(action==='DECIDE'&&nonEmployee){const p=validateNonEmployeeDecision(x.payload);
+  if(!kinds.includes(p.kind))throw Error('HF112_KIND_DENIED');
+  return {action,payload:p,digest:nonEmployeeDecisionDigest(p),protocol:'HFT-R1-P3-NONEMPLOYEE-DECISION-HMAC-V1'} as const;}
  if(action==='DECIDE'){const p=validateEmployeeDecision(x.payload);return {action,payload:p,digest:employeeDecisionDigest(p),protocol:'HFT-R1-P3-EMPLOYEE-DECISION-HMAC-V1'} as const;}
  if(action==='READ'){
   const p=validateMasterRequest(x.payload);
-  if(p.intent==='SUBMIT'||p.kind!=='EMPLOYEE'||!['LIST','GET','REQUESTS','REVIEW_QUEUE'].includes(p.intent))throw Error('HF111_EMPLOYEE_ACTION_DENIED');
+  if(p.intent==='SUBMIT'||!kinds.includes(p.kind)||!['LIST','GET','REQUESTS','REVIEW_QUEUE'].includes(p.intent))throw Error('HF111_EMPLOYEE_ACTION_DENIED');
   return {action,payload:p,digest:masterReadDigest(p),protocol:'HFT-R1-P3-MASTER-READ-HMAC-V1'} as const;
  }
- if(action==='BIND'){const p=binding(x.payload);return {action,payload:p,digest:createHash('sha256').update(lengthPrefixedUtf8(['HFT-R1-P3-EMPLOYEE-BIND-V1',...bindFields.map(k=>p[k])])).digest('hex'),protocol:'HFT-R1-P3-EMPLOYEE-BIND-HMAC-V1'} as const;}
+ if(action==='BIND'&&!nonEmployee){const p=binding(x.payload);return {action,payload:p,digest:createHash('sha256').update(lengthPrefixedUtf8(['HFT-R1-P3-EMPLOYEE-BIND-V1',...bindFields.map(k=>p[k])])).digest('hex'),protocol:'HFT-R1-P3-EMPLOYEE-BIND-HMAC-V1'} as const;}
  throw Error('HF111_EMPLOYEE_ACTION_DENIED');
 }
 /** Actual signed HF101 cookie only. Never constructs a generic/stock operator. */
-export function prepareEmployeeP3Call(req:Request,e:Env,raw:unknown){
- if(!employeeP3ProfileAdmitted(e))throw Error('HF111_PROFILE_DENIED');
- const a=readEmployeeSession(req,e),v=validateEmployeeP3Request(raw),scope:MasterScope=v.payload;
+export function prepareEmployeeP3Call(req:Request,e:Env,raw:unknown,nonEmployee=false){
+ if(!employeeP3ProfileAdmitted(e)||(nonEmployee&&!governedMastersProfileAdmitted(e)))throw Error('HF111_PROFILE_DENIED');
+ const a=readEmployeeSession(req,e),v=validateEmployeeP3Request(raw,nonEmployee),scope:MasterScope=v.payload;
  if(a.legalEntityId!==scope.legalEntityId||a.siteId!==scope.siteId||
-    (v.action!=='READ'&&'recordId' in v.payload&&v.payload.recordId===a.employeeId))throw Error('HF111_SCOPE_OR_SELF_CHANGE_DENIED');
+    (!nonEmployee&&v.action!=='READ'&&'recordId' in v.payload&&v.payload.recordId===a.employeeId))throw Error('HF111_SCOPE_OR_SELF_CHANGE_DENIED');
  const prefix=v.action==='DECIDE'?'HFT_P3_DECISION_SIGNING':'HFT_P3_SIGNING';
  const encoded=e[prefix+'_KEY_BASE64']??'',key=Buffer.from(encoded,'base64'),version=e[prefix+'_KEY_VERSION']??'';
  try{

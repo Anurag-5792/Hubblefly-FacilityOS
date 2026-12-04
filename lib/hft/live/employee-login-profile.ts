@@ -23,8 +23,13 @@ export const EMPLOYEE_P3_PROFILE='HFT_R1_CANONICAL_EMPLOYEE_P3_V1';
 export function employeeP3ProfileAdmitted(e:Env):boolean{
  return employeeLoginProfileAdmitted(e)&&e.HFT_EMPLOYEE_P3_PROFILE===EMPLOYEE_P3_PROFILE&&pin(e.HFT_EMPLOYEE_P3_ADMISSION_SHA256);
 }
+export const GOVERNED_MASTERS_PROFILE='HFT_R1_CANONICAL_EMPLOYEE_NONEMPLOYEE_P3_V1';
+export function governedMastersProfileAdmitted(e:Env):boolean{
+ return employeeP3ProfileAdmitted(e)&&e.HFT_EMPLOYEE_GOVERNED_MASTERS_PROFILE===GOVERNED_MASTERS_PROFILE&&pin(e.HFT_EMPLOYEE_GOVERNED_MASTERS_ADMISSION_SHA256);
+}
 export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boolean{
  if(!employeeLoginProfileAdmitted(e))return false;
+ if(governedMastersProfileAdmitted(e)&&((path==='/masters/governed'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/governed-masters'&&method==='POST')))return true;
  if(employeeP3ProfileAdmitted(e)&&((path==='/masters/employees'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/employee-master'&&method==='POST')))return true;
  if(masterReadProfileAdmitted(e)&&((path==='/masters/catalog'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/masters/catalog'&&method==='POST')))return true;
  if(method==='GET'||method==='HEAD')return ['/','/employee/account','/settings','/settings/users-roles','/api/hft/live-masters/auth/start','/api/hft/live-masters/auth/callback'].includes(path);
