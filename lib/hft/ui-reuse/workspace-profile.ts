@@ -2,7 +2,7 @@
 import {hostedOperatorAttempt,hostedOperatorMode,type OperatorEnv} from '../roles/hosted-operator-profile.ts';
 import {misRequirementsConfigured} from '../planning/mis-profile.ts';
 import {identityProofModeAdmitted} from '../live/live-identity-mode.ts';
-import {employeeLoginAttempt,employeeLoginProfileAdmitted,masterReadProfileAdmitted,employeeP3ProfileAdmitted} from '../live/employee-login-profile.ts';
+import {employeeLoginAttempt,employeeLoginProfileAdmitted,masterReadProfileAdmitted,employeeP3ProfileAdmitted,governedMastersProfileAdmitted} from '../live/employee-login-profile.ts';
 export type LoginDestination='proof'|'masters'|'intake'|'roles'|'stores'|'employee';
 export function liveWorkspaceRoutesAdmitted(e:OperatorEnv):boolean{
  return !hostedOperatorAttempt(e)&&e.HFT_LIVE_R1_IDENTITY_PROOF_MODE===undefined&&
@@ -44,7 +44,7 @@ export function loginDestination(e:OperatorEnv,values:readonly string[]):LoginDe
 export const loginPath=(d:Exclude<LoginDestination,'proof'>)=>({masters:'/masters/live',intake:'/stores/intake',roles:'/settings/users-roles',stores:'/stores/operations',employee:'/employee/account'})[d];
 export type ModuleLink={label:string;description:string;href:string|null;status:string};
 export function workspaceModules(e:OperatorEnv):ModuleLink[]{
- if(employeeLoginAttempt(e))return employeeLoginProfileAdmitted(e)?[{label:'Employee account',description:'Sign in with your registered corporate email. Current role access is checked on the server.',href:'/employee/account',status:'Verified employee identity'},{label:'Users & Roles',description:'Manage saved employee roles.',href:'/settings/users-roles',status:'Access checked'},...(employeeP3ProfileAdmitted(e)?[{label:'Employee Master',description:'Search, submit governed employee changes, independent review and onboarding.',href:'/masters/employees',status:'Employee access checked'}]:[]),...(masterReadProfileAdmitted(e)?[{label:'Item, Location & Supplier Masters',description:'Read and search canonical scoped records; stock and master writes remain separate.',href:'/masters/catalog',status:'Read-only · Owner Admin access checked'}]:[])]:[];
+ if(employeeLoginAttempt(e))return employeeLoginProfileAdmitted(e)?[{label:'Employee account',description:'Sign in with your registered corporate email. Current role access is checked on the server.',href:'/employee/account',status:'Verified employee identity'},{label:'Users & Roles',description:'Manage saved employee roles.',href:'/settings/users-roles',status:'Access checked'},...(governedMastersProfileAdmitted(e)?[{label:'Governed Item & Supplier Masters',description:'Create and edit item descriptions and suppliers; independent review and supplier activation.',href:'/masters/governed',status:'Scoped master requests'}]:[]),...(employeeP3ProfileAdmitted(e)?[{label:'Employee Master',description:'Search, submit governed employee changes, independent review and onboarding.',href:'/masters/employees',status:'Employee access checked'}]:[]),...(masterReadProfileAdmitted(e)?[{label:'Item, Location & Supplier Masters',description:'Read and search canonical scoped records; stock and master writes remain separate.',href:'/masters/catalog',status:'Read-only · Owner Admin access checked'}]:[])]:[];
  let hosted:'ROLES_ONLY'|'ROLES_RECEIVE'|null=null;
  try{if(hostedOperatorAttempt(e))hosted=hostedOperatorMode(e);}catch{/* no eligible links */}
  const proof=e.HFT_LIVE_R1_IDENTITY_PROOF_MODE!==undefined,live=liveWorkspaceRoutesAdmitted(e),intake=intakeWorkspaceRouteAdmitted(e);

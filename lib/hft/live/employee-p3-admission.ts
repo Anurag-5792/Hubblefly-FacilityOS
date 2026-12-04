@@ -76,6 +76,8 @@ export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:strin
  if(governed){
   const pins:Record<string,string>={'hft.p3_master_read_fields_v1(jsonb)':GOVERNED_MASTERS_READ_FIELDS_BODY,'hft.p3_read_masters_v1(jsonb, jsonb)':GOVERNED_MASTERS_READ_BODY,'hft.p3_decide_apply_nonemployee_v1(jsonb, jsonb)':GOVERNED_MASTERS_DECISION_BODY};
   if(Object.entries(pins).some(([name,body])=>!deps.rows.some(row=>row.name===name&&row.body===body)))throw Error('HF112_NATIVE_PIN_DENIED');
+  const writer=deps.rows.find(row=>row.name==='hft.p3_decide_apply_nonemployee_v1(jsonb, jsonb)');
+  if(!writer||writer.owner!=='hft_r1_p3_master_owner'||writer.definer!==true||writer.volatility!=='v'||JSON.stringify(writer.config)!==JSON.stringify(['search_path=pg_catalog, pg_temp']))throw Error('HF112_NATIVE_OWNER_DENIED');
  }
  return createHash('sha256').update(JSON.stringify(deps.rows.map(x=>[x.name,x.body,x.owner,x.config,x.definer,x.volatility,x.acl]))).digest('hex');
 }
