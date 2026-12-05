@@ -29,6 +29,9 @@ export function governedMastersProfileAdmitted(e:Env):boolean{
 }
 export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boolean{
  if(!employeeLoginProfileAdmitted(e))return false;
+ // These GET/HEAD pages may show only existing authenticated readers before write activation.
+ // No protected write API or new data authority is admitted by the presentation route.
+ if((method==='GET'||method==='HEAD')&&(path==='/masters/employees'||path==='/masters/governed'&&masterReadProfileAdmitted(e)))return true;
  if(governedMastersProfileAdmitted(e)&&((path==='/masters/governed'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/governed-masters'&&method==='POST')))return true;
  if(employeeP3ProfileAdmitted(e)&&((path==='/masters/employees'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/employee-master'&&method==='POST')))return true;
  if(masterReadProfileAdmitted(e)&&((path==='/masters/catalog'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/masters/catalog'&&method==='POST')))return true;

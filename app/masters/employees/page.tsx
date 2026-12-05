@@ -3,6 +3,7 @@ import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import s from '../../administration.module.css';
+import {ReadOnlyEmployeeDirectory} from './read-only-directory';
 
 type Scope={legalEntityId:string;siteId:string;warehouseId:string};
 type Access={employeeId:string;legalEntityId:string;siteId:string;expiresAt:number;employeeMasterEnabled?:boolean;masterReadEnabled?:boolean;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[]};
@@ -31,6 +32,7 @@ async function post(path:string,payload:unknown,signal:AbortSignal){
 function warehouses(a:Access){return [...new Set([...a.registrationWarehouses,...a.scopes.filter(x=>x.permissions.includes('module.EMPLOYEES.read')).map(x=>x.warehouseId)])];}
 function authorized(a:Access,w:string,permission:string){return a.registrationWarehouses.includes(w)||a.scopes.some(x=>x.warehouseId===w&&x.permissions.includes(permission)&&x.permissions.includes('module.EMPLOYEES.read'));}
 export default function EmployeeMaster(){
+ const [readOnly,setReadOnly]=useState(false);
  const [access,setAccess]=useState<Access|null>(null),[warehouse,setWarehouse]=useState(''),[search,setSearch]=useState('');
  const [rows,setRows]=useState<Employee[]|null>(null),[requests,setRequests]=useState<Change[]|null>(null),[queue,setQueue]=useState<Change[]|null>(null);
  const [selected,setSelected]=useState<Employee|null>(null),[editor,setEditor]=useState<Editor|null>(null),[target,setTarget]=useState<Target|null>(null);
@@ -47,6 +49,7 @@ export default function EmployeeMaster(){
   try{setPending(sessionStorage.getItem(marker)??'');}catch{setPending('Browser reconciliation storage unavailable');}
   post(account,{action:'CONTEXT'},c.signal).then((a:Access)=>{
    if(c.signal.aborted)return;
+   if(a.employeeMasterEnabled!==true&&Array.isArray(a.registrationWarehouses)&&a.registrationWarehouses.length>0&&Number.isSafeInteger(a.expiresAt)&&a.expiresAt>Date.now()/1000){setReadOnly(true);return;}
    if(a.employeeMasterEnabled!==true||!Array.isArray(a.registrationWarehouses)||!Array.isArray(a.scopes)||!Number.isSafeInteger(a.expiresAt)||a.expiresAt<=Date.now()/1000||!warehouses(a).length)throw Error('Employee Master access has not been admitted.');
    setAccess(a);setWarehouse(warehouses(a)[0]);setMessage('Employee access verified. Search canonical employees or open the review queue.');
   }).catch(e=>{if(!c.signal.aborted){forget();setMessage(e.message);}});
@@ -115,6 +118,7 @@ export default function EmployeeMaster(){
   });
  }
  const disabled=busy||!!pending;
+ if(readOnly)return <ReadOnlyEmployeeDirectory/>;
  return <WorkspaceShell title="Employee Master" section="Administration / Employee Master" description="Governed employee records, independent approvals and verified identity onboarding." active="/masters/employees" links={accountNavigation(!!access?.scopes.some(x=>x.permissions.includes('roles.read')),access?.masterReadEnabled===true&&!!access.registrationWarehouses.length,true)}
  actions={access?<button className={s.primary} disabled={disabled||!canCreate} onClick={()=>{clearDetail();setEditor({...emptyEditor});}}>Add Employee</button>:undefined}>
  <div className={s.stack}>

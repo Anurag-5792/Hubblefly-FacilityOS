@@ -3,6 +3,7 @@ import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import s from '../../administration.module.css';
+import {CatalogWorkspace} from '../catalog/catalog-workspace';
 
 type Kind='SUPPLIER'|'ITEM';
 type Intent='LIST'|'GET'|'REQUESTS'|'REVIEW_QUEUE';
@@ -35,6 +36,7 @@ async function post(path:string,payload:unknown,signal:AbortSignal){
 function warehouses(a:Access,k:Kind){return [...new Set([...a.registrationWarehouses,...a.scopes.filter(x=>x.permissions.includes('module.'+moduleFor(k)+'.read')).map(x=>x.warehouseId)])];}
 function authorized(a:Access,k:Kind,w:string,action:string){return a.registrationWarehouses.includes(w)||a.scopes.some(x=>x.warehouseId===w&&x.permissions.includes('module.'+moduleFor(k)+'.'+action)&&x.permissions.includes('module.'+moduleFor(k)+'.read'));}
 export default function GovernedMasters(){
+ const [readOnly,setReadOnly]=useState(false);
  const [access,setAccess]=useState<Access|null>(null),[kind,setKind]=useState<Kind>('SUPPLIER'),[warehouse,setWarehouse]=useState(''),[search,setSearch]=useState('');
  const [rows,setRows]=useState<Row[]|null>(null),[requests,setRequests]=useState<Change[]|null>(null),[queue,setQueue]=useState<Change[]|null>(null);
  const [selected,setSelected]=useState<Row|null>(null),[editor,setEditor]=useState<Editor|null>(null),[review,setReview]=useState<Change|null>(null);
@@ -50,6 +52,7 @@ export default function GovernedMasters(){
   try{setPending(sessionStorage.getItem(marker)??'');}catch{setPending('Browser reconciliation storage unavailable');}
   post(account,{action:'CONTEXT'},c.signal).then((a:Access)=>{
    if(c.signal.aborted)return;
+   if(a.governedMastersEnabled!==true&&a.masterReadEnabled===true&&Array.isArray(a.registrationWarehouses)&&a.registrationWarehouses.length>0&&Number.isSafeInteger(a.expiresAt)&&a.expiresAt>Date.now()/1000){setReadOnly(true);return;}
    if(a.governedMastersEnabled!==true||!Array.isArray(a.registrationWarehouses)||!Array.isArray(a.scopes)||!Number.isSafeInteger(a.expiresAt)||a.expiresAt<=Date.now()/1000)throw Error('Governed master access has not been admitted.');
    const k=warehouses(a,'SUPPLIER').length?'SUPPLIER':'ITEM';
    if(!warehouses(a,k).length)throw Error('No governed master scope is assigned.');
@@ -100,6 +103,7 @@ export default function GovernedMasters(){
  const disabled=busy||!!pending;
  const label=kind==='ITEM'?'Item':'Supplier';
  const displayName=(r:Row)=>kind==='ITEM'?r.values.description??'Description not recorded':r.values.legalName;
+ if(readOnly)return <CatalogWorkspace governed/>;
  return <WorkspaceShell title="Governed masters" section={'Masters / '+titles[kind]} description="Work with canonical item descriptions and supplier records. Independent approval and stock controls remain enforced." active="/masters/governed" links={accountNavigation(!!access?.scopes.some(x=>x.permissions.includes('roles.read')),access?.masterReadEnabled===true&&!!access.registrationWarehouses.length,access?.employeeMasterEnabled===true,true)}
  actions={access?<button className={s.primary} disabled={disabled||!canCreate} onClick={()=>{clearDetail();setEditor({...fresh});}}>Add {label}</button>:undefined}>
  <div className={s.stack}>
