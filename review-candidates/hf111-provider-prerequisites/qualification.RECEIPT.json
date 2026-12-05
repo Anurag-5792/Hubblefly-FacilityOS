@@ -1,0 +1,125 @@
+{
+  "schema": "HF111_HF112_SHARED_NATIVE_QUALIFICATION_V1",
+  "state": "COMMITTED_DISPOSABLE_STRUCTURAL_NOLOGIN_PASS",
+  "master_comment": 7412907817,
+  "qualified_applications": {
+    "hf111": {
+      "commit": "ce2ae57dcbf79c0e0239b35321c0af36e60d99ee",
+      "ci": [
+        47347405849,
+        47347405743
+      ]
+    },
+    "hf112": {
+      "commit": "7b1705fcda9bead8d3e65599fe31813b7789dbc3",
+      "ci": [
+        47347776234,
+        47347776333
+      ]
+    }
+  },
+  "qualified_sql_commit": "b6578048cdaf6c95f2c752f1bcd2af75c276e64c",
+  "sql_blob": "447a69abedff9d605149381cb03e72c8e5c19c9f",
+  "sql_sha256": "e5ff7d1972b79d807039af079414b0a1e1a86d939811a2dd4a9b9c36f2d5a519",
+  "previous_failure": {
+    "commit": "bf9c07fc86843ad3bb2e36b2c4eeb3ad6714de20",
+    "intent": 7432705076,
+    "sqlstate": "42501",
+    "diagnostic_comment": 7432739728,
+    "native_index": 184,
+    "rollback_verified": true,
+    "correction": "temporary schema CREATE revoke moved after exact HF112 replacement"
+  },
+  "execution": {
+    "intent": 7432772778,
+    "fixture_authority_sha256": "863f1eed8fd354262b0afe7929cc4431fd1b22bc78e82c50b06b9d2f8bc54ac4",
+    "fixture_branch": "br-dawn-grass-b371x0vy",
+    "fixture_provider_database_id": 954103,
+    "excluded_retained_db": 860001,
+    "submitted_at": "2026-12-05T05:38:05.298Z",
+    "native_statements": 236,
+    "markers": 5,
+    "result_count": 241,
+    "terminal": "HF111_HF112_SHARED_NATIVE_NOLOGIN_PASS"
+  },
+  "actual_pins": {
+    "HFT_PROVIDER_CRYPTO_NATIVE_SHA256": "a498f825445305ae175eed2d4a8a38ff9a946ad2ba32c2858a9ae5c1f8bcc95a",
+    "HFT_PROVIDER_P3_SECRET_CATALOG_SHA256": "fe21cdc30d72bba7d97421fa704bec911adee3944dc3aa13c633d53cca86c147",
+    "HFT_EMPLOYEE_P3_DEPENDENCY_SHA256": "7d891984e29b1de663cba6cc9061c320d7ff22544a52e463d897c7e83ed667d9"
+  },
+  "pin_readback": {
+    "native_and_secret_exact": true,
+    "governed_bridge_body_sha256": "3eca4a354c88be1f9df0f5c8144d531de9dabd084e29c2314c6aad899f308efc",
+    "hf101_context_sha256": "60f09abd2701c1dda282ff648a0fe8cd7cf0a58d241a6c02022238bcdebf5d29",
+    "dependency_count": 14,
+    "three_governed_body_pins_match": true,
+    "three_p3_definer_owners_match": true
+  },
+  "postflight": {
+    "all_existing_50_tables_match": true,
+    "item_description_null_only": true,
+    "sibling_7_match": true,
+    "old_catalog_entries": 1053,
+    "old_catalog_entries_preserved": 1053,
+    "new_catalog_entries_total": 1377,
+    "existing_role_and_employee_catalog_actual_restricted_connections_pass": true,
+    "hf110_actual_fixture_gateway_counts": {
+      "ITEM": 4,
+      "LOCATION": 42,
+      "SUPPLIER": 0
+    },
+    "literal_uom_preserved": true,
+    "scope_exact": true,
+    "negative_42501": [
+      "wrong warehouse",
+      "secret table SELECT",
+      "raw crypto lookup",
+      "role gateway reader execution"
+    ],
+    "native_pin_mismatch_denied": true,
+    "secret_pin_mismatch_denied": true,
+    "unexpected_raw_schema_usage_denied": true,
+    "unexpected_secret_schema_usage_denied": true,
+    "temporary_grants_closed": true,
+    "lock_column_triggers_always_enabled": 7,
+    "actual_lock_mutation_denials": 7,
+    "lock_terminal": "HF111_SEVEN_LOCK_COLUMN_MUTATION_DENIALS_PASS",
+    "new_nologin_principals": 6,
+    "one_inert_gateway_membership": true,
+    "provider_admin_only": true,
+    "new_key_rows": 0,
+    "person_rows": 0,
+    "master_requests": 0,
+    "stock": 0,
+    "stock_writer_absent": true
+  },
+  "gateway_lifecycle": {
+    "state": "NOLOGIN",
+    "actual_direct_connection_attempt": "denied: missing authentication credentials",
+    "exact_application_catalog": "denies before login as expected",
+    "separate_structural_diagnostic": "all other exact catalog checks pass with only login/session lifecycle expectations substituted under temporary fixture SET ROLE",
+    "full_same_provider_new_gateway_password_tls_and_signed_calls": "NOT EXECUTED; no new credential or key material provisioned",
+    "prior_actual_transport_CI": "accepted isolated signed employee and supplier/item workflows"
+  },
+  "recovery_sha256": "d82d34e34efc2be50ee55c359a635e33c9b8ed93c1b50a41aaba007e45757a49",
+  "retained_ddl_executed": false,
+  "retained_authority_required": true,
+  "hosted_baseline": {
+    "source": "8844aff162690855e4158fc440d6fa08abef607f",
+    "deployment": "dpl_3ZdHPSJUSKpgYzF5nLHfWpzYsWNC",
+    "state": "READY",
+    "branch_entries": 36,
+    "credentials_scoped": true
+  },
+  "prohibitions": [
+    "new real identity or reviewer grant",
+    "signing key or password generation/retrieval",
+    "runtime LOGIN",
+    "stock writer",
+    "stock posting",
+    "production",
+    "whole branch rewind",
+    "HF113 activation"
+  ],
+  "note": "Qualifies one additive NOLOGIN structural installation and compatibility stage only; not an operational new gateway or completed hosted employee/supplier writes."
+}

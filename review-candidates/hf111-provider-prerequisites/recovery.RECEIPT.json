@@ -1,0 +1,39 @@
+{
+  "schema": "HF111_SHARED_RECOVERY_QUALIFIED_V2",
+  "snapshot": "snap-bold-lake-b3k99ode",
+  "retained_branch": "br-shiny-night-b3qgsj8t",
+  "fixture_branch": "br-dawn-grass-b371x0vy",
+  "fixture_provider_database_id": 954103,
+  "fixture_sibling_database_id": 954104,
+  "fixture_endpoint": "ep-delicate-term-b3admace",
+  "checked_at": "2026-12-05T05:32:38.758Z",
+  "canonical_tables": 50,
+  "canonical_sha256": "1559cfc3ad8d6eddc587450b6cc3556dd9a1a2c70f12a9305830c53e0d469f5b",
+  "sibling_tables": 7,
+  "sibling_sha256": "c9e179502ba0dd8132db626dc3a5db8ccab82087db246ce8aa9063a61dd0f60a",
+  "catalog_entries": 1053,
+  "catalog_sha256": "042042588d197ddc4e1577e03b4a82a52896d3ecb06bbb69d36c70769fda0c6a",
+  "expires_at": "2026-12-05T09:30:54Z",
+  "unchanged_snapshot": true,
+  "clean_restore_verified_before_qualification": true,
+  "protected_restore": {
+    "branch": "br-royal-wildflower-b30mar2k",
+    "endpoint": "ep-gentle-recipe-b3e2e84n",
+    "provider_database_id": 954130,
+    "sibling_database_id": 954131,
+    "lsn": "0/44A3A50",
+    "checked_at": "2026-12-05T05:47:02.141Z",
+    "all_57_tables_exact": true,
+    "existing_catalog_exact": true,
+    "untouched_by_qualification": true
+  },
+  "qualified_fixture": {
+    "branch": "br-dawn-grass-b371x0vy",
+    "provider_database_id": 954103,
+    "contains_new_nologin_schema": true
+  },
+  "snapshot_expiry": "2026-12-05T09:30:54Z",
+  "original_preflight_sha256": "11509e45611741401ecc527d4f5a019c4406b7f991b61863fdd3c387141baeea",
+  "free_plan": true,
+  "no_paid_resources": true
+}

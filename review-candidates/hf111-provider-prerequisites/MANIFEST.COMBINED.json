@@ -1,6 +1,6 @@
 {
   "schema": "HF111_HF112_SHARED_NATIVE_V1",
-  "state": "CORRECTED_EXECUTABLE_DISPOSABLE_QUALIFICATION_PENDING_RETAINED_NOT_AUTHORIZED",
+  "state": "SAME_PROVIDER_SHARED_NATIVE_NOLOGIN_QUALIFIED_RETAINED_AUTHORITY_PENDING",
   "master_comment": 7412907817,
   "application_commits": [
     "ce2ae57dcbf79c0e0239b35321c0af36e60d99ee",
@@ -114,7 +114,7 @@
   ],
   "authority": {
     "retained": null,
-    "qualification": "Disposable only; outer provider branch/db identity and recovery required"
+    "scope": "One exact corrected Preview compatibility stage plus one additive NOLOGIN transaction only; separate authorization required for login, credentials, human bootstrap and write profiles"
   },
   "target": {
     "project": "wandering-cake-50222227",
@@ -133,5 +133,46 @@
     "defect": "temporary CREATE revoked before replacement",
     "repair": "move exact revoke after replacement under engineering role; no broader or lasting grant",
     "diagnostic_rollback_verified": true
+  },
+  "qualified_sql_commit": "b6578048cdaf6c95f2c752f1bcd2af75c276e64c",
+  "qualification": {
+    "file": "qualification.RECEIPT.json",
+    "sha256": "2f54e283458e993e7fed379e3aa58ef95477b601f49adf643222e058038b0ed8",
+    "terminal": "HF111_HF112_SHARED_NATIVE_NOLOGIN_PASS",
+    "actual_pins": {
+      "HFT_PROVIDER_CRYPTO_NATIVE_SHA256": "a498f825445305ae175eed2d4a8a38ff9a946ad2ba32c2858a9ae5c1f8bcc95a",
+      "HFT_PROVIDER_P3_SECRET_CATALOG_SHA256": "fe21cdc30d72bba7d97421fa704bec911adee3944dc3aa13c633d53cca86c147",
+      "HFT_EMPLOYEE_P3_DEPENDENCY_SHA256": "7d891984e29b1de663cba6cc9061c320d7ff22544a52e463d897c7e83ed667d9"
+    },
+    "scope": "NOLOGIN structural install; live gateway not enabled"
+  },
+  "recovery": {
+    "file": "recovery.RECEIPT.json",
+    "sha256": "d82d34e34efc2be50ee55c359a635e33c9b8ed93c1b50a41aaba007e45757a49",
+    "snapshot": "snap-bold-lake-b3k99ode",
+    "protected_restore": "br-royal-wildflower-b30mar2k",
+    "expiry": "2026-12-05T09:30:54Z"
+  },
+  "activation": {
+    "exact_stage_application": "7b1705fcda9bead8d3e65599fe31813b7789dbc3",
+    "previous_runtime_parent": "8844aff162690855e4158fc440d6fa08abef607f",
+    "prior_deployment": "dpl_3ZdHPSJUSKpgYzF5nLHfWpzYsWNC",
+    "runtime_branch": "engineering/hft-r1-employee-login-101",
+    "source_pin": "HFT_EMPLOYEE_LOGIN_SOURCE_COMMIT",
+    "preinstall_plain_pins": {
+      "HFT_PROVIDER_CRYPTO_NATIVE_SHA256": "a498f825445305ae175eed2d4a8a38ff9a946ad2ba32c2858a9ae5c1f8bcc95a",
+      "HFT_PROVIDER_P3_SECRET_CATALOG_SHA256": "fe21cdc30d72bba7d97421fa704bec911adee3944dc3aa13c633d53cca86c147"
+    },
+    "sequence": "Under fresh explicit owner authority, check exact source ancestry/current baseline/recovery; stage exact corrected HF112 Preview on existing branch with only source pin and two catalog pins, leave HF111/HF112 write profiles unset and gateway NOLOGIN. Verify exact READY alias, real existing auth/HF110 read. Run single retained guarded transaction using mode=retained and independently qualified native+secret pins; verify committed catalog/data. Do not enable write profiles or provision credentials until separate private KES and legitimate reviewer/actor admission. After capsule exists never roll back to uncorrected HF110 app; disable write profiles and use exact compatible app with catalog pins; no DDL rewind.",
+    "retained_markers": {
+      "admitted": "shared-p3-native-v1",
+      "mode": "retained",
+      "native_sha256": "a498f825445305ae175eed2d4a8a38ff9a946ad2ba32c2858a9ae5c1f8bcc95a",
+      "secret_sha256": "fe21cdc30d72bba7d97421fa704bec911adee3944dc3aa13c633d53cca86c147",
+      "recovery_sha256": "d82d34e34efc2be50ee55c359a635e33c9b8ed93c1b50a41aaba007e45757a49",
+      "execution_until": "2026-12-05T09:30:54Z",
+      "authority_sha256": "REQUIRED_NEW_OWNER_ORDER"
+    },
+    "later_shared_dependency_pin": "7d891984e29b1de663cba6cc9061c320d7ff22544a52e463d897c7e83ed667d9"
   }
 }
