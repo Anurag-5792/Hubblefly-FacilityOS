@@ -103,4 +103,286 @@ DO $helper_acl$ BEGIN
  OR NOT has_function_privilege('hft_r1_posting_owner','hft.assert_grn_receipt_cumulative_v2(uuid)','EXECUTE')
  THEN RAISE EXCEPTION 'HF115_RECEIVE_VALIDATOR_ACL_INVALID'; END IF;
 END $helper_acl$;
+-- Writer reached actual ledger fact reconstruction in PG18.7; the original
+-- untyped empty array fails at runtime. Preserve every fact field and digest.
+DO $fact_type_fix$ DECLARE fn text; BEGIN
+ IF (SELECT prosrc FROM pg_proc WHERE oid='hft.ops_a2_fact_v2(uuid,jsonb)'::regprocedure)
+ IS DISTINCT FROM $old_fact$
+DECLARE
+ c hft.stock_command%ROWTYPE;
+ envelope hft.ops_a2_command_envelope%ROWTYPE;
+ p jsonb;entry record;
+ fields text[];delta_fields text[];
+ movements jsonb:='[]'::jsonb; ids jsonb:='[]'::jsonb;
+ acc jsonb;acc_key text; leg jsonb; leg_fields text[];
+ debit text;source_quantity text;command_fact jsonb;
+ movement_sha text;audit_text text;audit_sha text;
+ one text;
+BEGIN
+ SELECT * INTO c FROM hft.stock_command WHERE id=p_command_uuid;
+ IF p_payload IS NULL THEN
+  SELECT * INTO envelope FROM hft.ops_a2_command_envelope
+   WHERE command_uuid=p_command_uuid;
+  IF envelope.command_uuid IS NULL THEN
+   RAISE EXCEPTION 'OPS_A2_FACT_ENVELOPE_MISSING'; END IF;
+  p:=envelope.exact_payload;
+ ELSE
+  p:=p_payload;
+ END IF;
+ IF c.id IS NULL THEN
+  RAISE EXCEPTION 'OPS_A2_FACT_COMMAND_MISSING'; END IF;
+ PERFORM hft.ops_a_payload_fields_v2(p);
+ fields:=ARRAY['HFT-R1-OPS-A-VERSION-LEDGER-EVIDENCE-V1',c.command_id];
+ delta_fields:=ARRAY[];
+ FOR entry IN
+  SELECT e.id,e.bucket,e.qty_delta_micro,e.account_id,e.employee_id,
+   e.batch_no,e.serial_no,e.account_before_version,e.account_after_version,
+   a.legal_entity_id,a.site_id,a.warehouse_id,a.item_code,
+   a.product_version_code,a.location_key,a.condition,a.account_kind,
+   a.custodian_employee_id
+  FROM hft.stock_entry AS e
+  LEFT JOIN hft.stock_account AS a ON a.id=e.account_id
+  WHERE e.command_id=p_command_uuid ORDER BY e.id
+ LOOP
+  IF entry.account_id IS NULL THEN
+   IF entry.bucket<>'EXTERNAL' OR entry.account_before_version IS NOT NULL
+   OR entry.account_after_version IS NOT NULL
+   THEN RAISE EXCEPTION 'OPS_A2_UNOWNED_ENTRY_IDENTITY_INVALID'; END IF;
+   acc:=NULL;acc_key:='';
+  ELSE
+   IF entry.legal_entity_id IS NULL OR
+     entry.product_version_code<>c.product_version_code OR
+     entry.legal_entity_id<>c.legal_entity_id OR
+     entry.site_id<>c.site_id OR
+     entry.warehouse_id<>c.warehouse_id OR
+     entry.item_code<>c.item_code OR
+     entry.account_kind<>entry.bucket
+   THEN RAISE EXCEPTION 'OPS_A2_FACT_ACCOUNT_SCOPE_INVALID'; END IF;
+   acc:=pg_catalog.jsonb_build_object(
+     'legalEntityId',entry.legal_entity_id,'siteId',entry.site_id,
+     'warehouseId',entry.warehouse_id,'itemCode',entry.item_code,
+     'productVersion',entry.product_version_code,
+     'controlType',p->>'controlType','serialNo',COALESCE(entry.serial_no,''),
+     'batchNo',COALESCE(entry.batch_no,''),
+     'leafLocationId',entry.location_key,'kind',entry.account_kind,
+     'condition',entry.condition,'custodianEmployeeId',entry.custodian_employee_id);
+   acc_key:=pg_catalog.encode(hft_crypto.digest(hft.p2_length_prefixed_v1(
+     ARRAY['HFT-R1-OPS-A-VERSION-LEDGER-EVIDENCE-V1',
+       entry.legal_entity_id,entry.site_id,entry.warehouse_id,
+       entry.item_code,entry.product_version_code,p->>'controlType',
+       COALESCE(entry.serial_no,''),
+       COALESCE(entry.batch_no,''),
+       entry.location_key,entry.account_kind,entry.condition,
+       entry.custodian_employee_id]),'sha256'),'hex');
+  END IF;
+  debit:=hft.format_signed_micro_v2(entry.qty_delta_micro);
+  leg:=pg_catalog.jsonb_build_object(
+   'entryId','ENTRY-'||entry.id::text,'commandId',c.command_id,
+   'accountId',entry.account_id,'account',acc,'bucket',entry.bucket,
+   'signedQuantity',debit,
+   'accountBeforeVersion',entry.account_before_version,
+   'accountAfterVersion',entry.account_after_version);
+  movements:=movements||pg_catalog.jsonb_build_array(leg);
+  ids:=ids||pg_catalog.jsonb_build_array('ENTRY-'||entry.id::text);
+  leg_fields:=ARRAY['ENTRY-'||entry.id::text,c.command_id,entry.bucket,
+    COALESCE(entry.account_id::text,''),acc_key,
+    COALESCE(entry.account_before_version::text,''),
+    COALESCE(entry.account_after_version::text,''),debit];
+  delta_fields:=delta_fields||leg_fields;
+ END LOOP;
+ IF pg_catalog.jsonb_array_length(movements)<>2
+ THEN RAISE EXCEPTION 'OPS_A2_FACT_TWO_IMMUTABLE_LEGS_REQUIRED'; END IF;
+ movement_sha:=pg_catalog.encode(hft_crypto.digest(
+  hft.p2_length_prefixed_v1(fields||delta_fields),'sha256'),'hex');
+ source_quantity:=hft.format_signed_micro_v2(c.quantity_micro);
+ command_fact:=pg_catalog.jsonb_build_object(
+  'commandId',c.command_id,'idempotencyKey',c.idempotency_key,
+  'kind',c.kind,'legalEntityId',c.legal_entity_id,
+  'siteId',c.site_id,'warehouseId',c.warehouse_id,
+  'itemCode',c.item_code,'productVersion',c.product_version_code,
+  'controlType',p->>'controlType','serialNo',p->>'serialNo',
+  'batchNo',p->>'batchNo','requestQuantity',source_quantity,
+  'sourceLeafId',p->>'sourceLeafId',
+  'destinationLeafId',p->>'destinationLeafId',
+  'expectedSourceAccountVersion',
+   CASE WHEN p->>'sourceAccountBeforeVersion'='' THEN NULL
+    ELSE (p->>'sourceAccountBeforeVersion')::bigint END,
+  'expectedDestinationAccountVersion',(p->>'destinationAccountBeforeVersion')::bigint,
+  'employeeId',p->>'employeeId',
+  'originalIssueId',p->>'originalIssueId',
+  'sourceDocumentId',p->>'sourceDocumentId',
+  'sourceActionKey',p->>'sourceActionKey',
+  'fragmentId',p->>'fragmentId',
+  'sourceRevision',(p->>'sourceRevision')::bigint,
+  'approvalId',p->>'approvalId',
+  'approvalRevision',(p->>'approvalRevision')::bigint,
+  'policyGeneration',(p->>'policyGeneration')::bigint,
+  'approvedBy',p->>'approvedBy','actorSubject',p->>'actorSubject',
+  'inspectedCondition',p->>'inspectedCondition',
+  'inspectionEvidenceId',p->>'inspectionEvidenceId');
+ -- JavaScript canonical factFields in the separate OPS-A evidence verifier.
+ fields:=ARRAY[
+  'HFT-R1-OPS-A-VERSION-LEDGER-EVIDENCE-V1',c.command_id,c.idempotency_key,
+  c.kind,c.legal_entity_id,c.site_id,c.warehouse_id,c.item_code,
+  c.product_version_code,p->>'controlType',p->>'serialNo',p->>'batchNo',
+  p->>'sourceDocumentId',p->>'sourceActionKey',p->>'fragmentId',source_quantity,
+  p->>'sourceLeafId',p->>'destinationLeafId',
+  p->>'sourceAccountBeforeVersion',p->>'destinationAccountBeforeVersion',
+  p->>'employeeId',p->>'originalIssueId',
+  p->>'sourceRevision',p->>'approvalId',p->>'approvalRevision',
+  p->>'policyGeneration',p->>'approvedBy',p->>'actorSubject',
+  p->>'inspectedCondition',p->>'inspectionEvidenceId'];
+ fields:=ARRAY['OPS_A_AUDIT_V1']||fields||delta_fields;
+ SELECT pg_catalog.string_agg(pg_catalog.to_jsonb(f)::text,'|' ORDER BY ord)
+ INTO audit_text FROM pg_catalog.unnest(fields) WITH ORDINALITY AS x(f,ord);
+ audit_sha:=pg_catalog.encode(hft_crypto.digest(
+  pg_catalog.convert_to(audit_text,'UTF8'),'sha256'),'hex');
+ RETURN pg_catalog.jsonb_build_object(
+  'schema','HFT-R1-OPS-A-VERSION-LEDGER-EVIDENCE-V1',
+  'command',command_fact,'ledgerEntryIds',ids,'movements',movements,
+  'movementSha256',movement_sha,'auditCanonicalText',audit_text,
+  'auditSha256',audit_sha);
+END $old_fact$
+ THEN RAISE EXCEPTION 'HF115_FACT_ORIGINAL_PIN_MISMATCH'; END IF;
+ fn:=pg_get_functiondef('hft.ops_a2_fact_v2(uuid,jsonb)'::regprocedure);
+ EXECUTE replace(fn,'delta_fields:=ARRAY[];','delta_fields:=ARRAY[]::text[];');
+ IF (SELECT prosrc FROM pg_proc WHERE oid='hft.ops_a2_fact_v2(uuid,jsonb)'::regprocedure)
+ IS DISTINCT FROM $fixed_fact$
+DECLARE
+ c hft.stock_command%ROWTYPE;
+ envelope hft.ops_a2_command_envelope%ROWTYPE;
+ p jsonb;entry record;
+ fields text[];delta_fields text[];
+ movements jsonb:='[]'::jsonb; ids jsonb:='[]'::jsonb;
+ acc jsonb;acc_key text; leg jsonb; leg_fields text[];
+ debit text;source_quantity text;command_fact jsonb;
+ movement_sha text;audit_text text;audit_sha text;
+ one text;
+BEGIN
+ SELECT * INTO c FROM hft.stock_command WHERE id=p_command_uuid;
+ IF p_payload IS NULL THEN
+  SELECT * INTO envelope FROM hft.ops_a2_command_envelope
+   WHERE command_uuid=p_command_uuid;
+  IF envelope.command_uuid IS NULL THEN
+   RAISE EXCEPTION 'OPS_A2_FACT_ENVELOPE_MISSING'; END IF;
+  p:=envelope.exact_payload;
+ ELSE
+  p:=p_payload;
+ END IF;
+ IF c.id IS NULL THEN
+  RAISE EXCEPTION 'OPS_A2_FACT_COMMAND_MISSING'; END IF;
+ PERFORM hft.ops_a_payload_fields_v2(p);
+ fields:=ARRAY['HFT-R1-OPS-A-VERSION-LEDGER-EVIDENCE-V1',c.command_id];
+ delta_fields:=ARRAY[]::text[];
+ FOR entry IN
+  SELECT e.id,e.bucket,e.qty_delta_micro,e.account_id,e.employee_id,
+   e.batch_no,e.serial_no,e.account_before_version,e.account_after_version,
+   a.legal_entity_id,a.site_id,a.warehouse_id,a.item_code,
+   a.product_version_code,a.location_key,a.condition,a.account_kind,
+   a.custodian_employee_id
+  FROM hft.stock_entry AS e
+  LEFT JOIN hft.stock_account AS a ON a.id=e.account_id
+  WHERE e.command_id=p_command_uuid ORDER BY e.id
+ LOOP
+  IF entry.account_id IS NULL THEN
+   IF entry.bucket<>'EXTERNAL' OR entry.account_before_version IS NOT NULL
+   OR entry.account_after_version IS NOT NULL
+   THEN RAISE EXCEPTION 'OPS_A2_UNOWNED_ENTRY_IDENTITY_INVALID'; END IF;
+   acc:=NULL;acc_key:='';
+  ELSE
+   IF entry.legal_entity_id IS NULL OR
+     entry.product_version_code<>c.product_version_code OR
+     entry.legal_entity_id<>c.legal_entity_id OR
+     entry.site_id<>c.site_id OR
+     entry.warehouse_id<>c.warehouse_id OR
+     entry.item_code<>c.item_code OR
+     entry.account_kind<>entry.bucket
+   THEN RAISE EXCEPTION 'OPS_A2_FACT_ACCOUNT_SCOPE_INVALID'; END IF;
+   acc:=pg_catalog.jsonb_build_object(
+     'legalEntityId',entry.legal_entity_id,'siteId',entry.site_id,
+     'warehouseId',entry.warehouse_id,'itemCode',entry.item_code,
+     'productVersion',entry.product_version_code,
+     'controlType',p->>'controlType','serialNo',COALESCE(entry.serial_no,''),
+     'batchNo',COALESCE(entry.batch_no,''),
+     'leafLocationId',entry.location_key,'kind',entry.account_kind,
+     'condition',entry.condition,'custodianEmployeeId',entry.custodian_employee_id);
+   acc_key:=pg_catalog.encode(hft_crypto.digest(hft.p2_length_prefixed_v1(
+     ARRAY['HFT-R1-OPS-A-VERSION-LEDGER-EVIDENCE-V1',
+       entry.legal_entity_id,entry.site_id,entry.warehouse_id,
+       entry.item_code,entry.product_version_code,p->>'controlType',
+       COALESCE(entry.serial_no,''),
+       COALESCE(entry.batch_no,''),
+       entry.location_key,entry.account_kind,entry.condition,
+       entry.custodian_employee_id]),'sha256'),'hex');
+  END IF;
+  debit:=hft.format_signed_micro_v2(entry.qty_delta_micro);
+  leg:=pg_catalog.jsonb_build_object(
+   'entryId','ENTRY-'||entry.id::text,'commandId',c.command_id,
+   'accountId',entry.account_id,'account',acc,'bucket',entry.bucket,
+   'signedQuantity',debit,
+   'accountBeforeVersion',entry.account_before_version,
+   'accountAfterVersion',entry.account_after_version);
+  movements:=movements||pg_catalog.jsonb_build_array(leg);
+  ids:=ids||pg_catalog.jsonb_build_array('ENTRY-'||entry.id::text);
+  leg_fields:=ARRAY['ENTRY-'||entry.id::text,c.command_id,entry.bucket,
+    COALESCE(entry.account_id::text,''),acc_key,
+    COALESCE(entry.account_before_version::text,''),
+    COALESCE(entry.account_after_version::text,''),debit];
+  delta_fields:=delta_fields||leg_fields;
+ END LOOP;
+ IF pg_catalog.jsonb_array_length(movements)<>2
+ THEN RAISE EXCEPTION 'OPS_A2_FACT_TWO_IMMUTABLE_LEGS_REQUIRED'; END IF;
+ movement_sha:=pg_catalog.encode(hft_crypto.digest(
+  hft.p2_length_prefixed_v1(fields||delta_fields),'sha256'),'hex');
+ source_quantity:=hft.format_signed_micro_v2(c.quantity_micro);
+ command_fact:=pg_catalog.jsonb_build_object(
+  'commandId',c.command_id,'idempotencyKey',c.idempotency_key,
+  'kind',c.kind,'legalEntityId',c.legal_entity_id,
+  'siteId',c.site_id,'warehouseId',c.warehouse_id,
+  'itemCode',c.item_code,'productVersion',c.product_version_code,
+  'controlType',p->>'controlType','serialNo',p->>'serialNo',
+  'batchNo',p->>'batchNo','requestQuantity',source_quantity,
+  'sourceLeafId',p->>'sourceLeafId',
+  'destinationLeafId',p->>'destinationLeafId',
+  'expectedSourceAccountVersion',
+   CASE WHEN p->>'sourceAccountBeforeVersion'='' THEN NULL
+    ELSE (p->>'sourceAccountBeforeVersion')::bigint END,
+  'expectedDestinationAccountVersion',(p->>'destinationAccountBeforeVersion')::bigint,
+  'employeeId',p->>'employeeId',
+  'originalIssueId',p->>'originalIssueId',
+  'sourceDocumentId',p->>'sourceDocumentId',
+  'sourceActionKey',p->>'sourceActionKey',
+  'fragmentId',p->>'fragmentId',
+  'sourceRevision',(p->>'sourceRevision')::bigint,
+  'approvalId',p->>'approvalId',
+  'approvalRevision',(p->>'approvalRevision')::bigint,
+  'policyGeneration',(p->>'policyGeneration')::bigint,
+  'approvedBy',p->>'approvedBy','actorSubject',p->>'actorSubject',
+  'inspectedCondition',p->>'inspectedCondition',
+  'inspectionEvidenceId',p->>'inspectionEvidenceId');
+ -- JavaScript canonical factFields in the separate OPS-A evidence verifier.
+ fields:=ARRAY[
+  'HFT-R1-OPS-A-VERSION-LEDGER-EVIDENCE-V1',c.command_id,c.idempotency_key,
+  c.kind,c.legal_entity_id,c.site_id,c.warehouse_id,c.item_code,
+  c.product_version_code,p->>'controlType',p->>'serialNo',p->>'batchNo',
+  p->>'sourceDocumentId',p->>'sourceActionKey',p->>'fragmentId',source_quantity,
+  p->>'sourceLeafId',p->>'destinationLeafId',
+  p->>'sourceAccountBeforeVersion',p->>'destinationAccountBeforeVersion',
+  p->>'employeeId',p->>'originalIssueId',
+  p->>'sourceRevision',p->>'approvalId',p->>'approvalRevision',
+  p->>'policyGeneration',p->>'approvedBy',p->>'actorSubject',
+  p->>'inspectedCondition',p->>'inspectionEvidenceId'];
+ fields:=ARRAY['OPS_A_AUDIT_V1']||fields||delta_fields;
+ SELECT pg_catalog.string_agg(pg_catalog.to_jsonb(f)::text,'|' ORDER BY ord)
+ INTO audit_text FROM pg_catalog.unnest(fields) WITH ORDINALITY AS x(f,ord);
+ audit_sha:=pg_catalog.encode(hft_crypto.digest(
+  pg_catalog.convert_to(audit_text,'UTF8'),'sha256'),'hex');
+ RETURN pg_catalog.jsonb_build_object(
+  'schema','HFT-R1-OPS-A-VERSION-LEDGER-EVIDENCE-V1',
+  'command',command_fact,'ledgerEntryIds',ids,'movements',movements,
+  'movementSha256',movement_sha,'auditCanonicalText',audit_text,
+  'auditSha256',audit_sha);
+END $fixed_fact$
+ THEN RAISE EXCEPTION 'HF115_FACT_CORRECTED_PIN_MISMATCH'; END IF;
+END $fact_type_fix$;
 COMMIT;
