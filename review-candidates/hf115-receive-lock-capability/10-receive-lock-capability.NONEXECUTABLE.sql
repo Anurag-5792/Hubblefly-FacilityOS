@@ -9,7 +9,7 @@ BEGIN
  SELECT oid INTO owner_oid FROM pg_roles WHERE rolname='hft_r1_posting_owner'
  AND NOT(rolcanlogin OR rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication);
  IF owner_oid IS NULL THEN RAISE EXCEPTION 'HF115_POSTING_OWNER_NOT_RESTRICTED'; END IF;
- FOR rel IN SELECT * FROM (VALUES ('hft.protected_stock_approval'::regclass,'approval_id'),('hft.protected_approval_decision'::regclass,'approval_id'),('hft.ops_a2_source_binding'::regclass,'request_id'),('hft.posting_policy_epoch'::regclass,'warehouse_id'),('hft.posting_action_policy'::regclass,'policy_revision'),('hft.item_version_catalog'::regclass,'version_code'),('hft.posting_parent_hold'::regclass,'hold_id'),('hft.stock_hold'::regclass,'legal_entity_id'),('hft.grn_partial_receipt'::regclass,'id'),('hft.supplier'::regclass,'supplier_id'),('hft.supplier_invoice'::regclass,'id'),('hft.stock_command'::regclass,'id'),('hft.warehouse'::regclass,'warehouse_id'),('hft.site'::regclass,'id'),('hft.legal_entity'::regclass,'id')) v(relation,column_name)
+ FOR rel IN SELECT * FROM (VALUES ('hft.protected_stock_approval'::regclass,'approval_id'),('hft.protected_approval_decision'::regclass,'approval_id'),('hft.ops_a2_source_binding'::regclass,'request_id'),('hft.posting_policy_epoch'::regclass,'warehouse_id'),('hft.posting_action_policy'::regclass,'policy_revision'),('hft.item_version_catalog'::regclass,'version_code'),('hft.posting_parent_hold'::regclass,'hold_id'),('hft.stock_hold'::regclass,'legal_entity_id'),('hft.grn_partial_receipt'::regclass,'id'),('hft.supplier'::regclass,'supplier_id'),('hft.supplier_invoice'::regclass,'id'),('hft.stock_command'::regclass,'id'),('hft.location'::regclass,'location_id'),('hft.p0_location_kind'::regclass,'location_id'),('hft.warehouse'::regclass,'warehouse_id'),('hft.site'::regclass,'id'),('hft.legal_entity'::regclass,'id')) v(relation,column_name)
  LOOP
   IF EXISTS(SELECT 1 FROM pg_class c WHERE c.oid=rel.relation AND pg_has_role(owner_oid,c.relowner,'MEMBER'))
    OR NOT has_table_privilege(owner_oid,rel.relation,'SELECT')
@@ -22,7 +22,7 @@ CREATE FUNCTION hft.hf115_receive_lock_column_guard_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $guard$
 BEGIN
  IF TG_OP<>'UPDATE' OR TG_LEVEL<>'STATEMENT' OR TG_WHEN<>'BEFORE'
- OR TG_RELID NOT IN('hft.protected_stock_approval'::regclass,'hft.protected_approval_decision'::regclass,'hft.ops_a2_source_binding'::regclass,'hft.posting_policy_epoch'::regclass,'hft.posting_action_policy'::regclass,'hft.item_version_catalog'::regclass,'hft.posting_parent_hold'::regclass,'hft.stock_hold'::regclass,'hft.grn_partial_receipt'::regclass,'hft.supplier'::regclass,'hft.supplier_invoice'::regclass,'hft.stock_command'::regclass)
+ OR TG_RELID NOT IN('hft.protected_stock_approval'::regclass,'hft.protected_approval_decision'::regclass,'hft.ops_a2_source_binding'::regclass,'hft.posting_policy_epoch'::regclass,'hft.posting_action_policy'::regclass,'hft.item_version_catalog'::regclass,'hft.posting_parent_hold'::regclass,'hft.stock_hold'::regclass,'hft.grn_partial_receipt'::regclass,'hft.supplier'::regclass,'hft.supplier_invoice'::regclass,'hft.stock_command'::regclass,'hft.location'::regclass,'hft.p0_location_kind'::regclass)
  THEN RAISE EXCEPTION 'HF115_LOCK_TRIGGER_CONTEXT_DENIED'; END IF;
  IF current_user='hft_r1_posting_owner'
  THEN RAISE EXCEPTION 'HF115_LOCK_COLUMN_MUTATION_DENIED' USING ERRCODE='42501'; END IF;
@@ -77,6 +77,14 @@ CREATE TRIGGER hf115_receive_lock_column_guard BEFORE UPDATE OF id ON hft.stock_
  FOR EACH STATEMENT EXECUTE FUNCTION hft.hf115_receive_lock_column_guard_v1();
 ALTER TABLE hft.stock_command ENABLE ALWAYS TRIGGER hf115_receive_lock_column_guard;
 GRANT UPDATE(id) ON hft.stock_command TO hft_r1_posting_owner;
+CREATE TRIGGER hf115_receive_lock_column_guard BEFORE UPDATE OF location_id ON hft.location
+ FOR EACH STATEMENT EXECUTE FUNCTION hft.hf115_receive_lock_column_guard_v1();
+ALTER TABLE hft.location ENABLE ALWAYS TRIGGER hf115_receive_lock_column_guard;
+GRANT UPDATE(location_id) ON hft.location TO hft_r1_posting_owner;
+CREATE TRIGGER hf115_receive_lock_column_guard BEFORE UPDATE OF location_id ON hft.p0_location_kind
+ FOR EACH STATEMENT EXECUTE FUNCTION hft.hf115_receive_lock_column_guard_v1();
+ALTER TABLE hft.p0_location_kind ENABLE ALWAYS TRIGGER hf115_receive_lock_column_guard;
+GRANT UPDATE(location_id) ON hft.p0_location_kind TO hft_r1_posting_owner;
 -- Reuse the accepted HF109 guard for existing identity-column triggers.
 DO $existing_guard$ BEGIN
  IF (SELECT count(*) FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
