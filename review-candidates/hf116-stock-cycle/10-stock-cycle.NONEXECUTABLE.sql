@@ -368,4 +368,165 @@ ALTER TABLE hft.stock_command DROP CONSTRAINT p2_fragment_identity_check;
 ALTER TABLE hft.stock_command ADD CONSTRAINT p2_fragment_identity_check CHECK(
  (kind='RECEIVE' AND fragment_id='') OR (kind IN ('ISSUE','RETURN') AND fragment_id<>'')
  OR (kind='TRANSFER' AND payload_contract_version='HFT-R1-OPS-A-P2-VERSIONED-POST-V2-PROPOSED' AND fragment_id<>'' AND fragment_id=source_action_key));
+-- Exact reader proof validator: fix alias/local variable collision only.
+DO $read_alias_fix$ DECLARE fn text; BEGIN
+ IF (SELECT prosrc FROM pg_proc WHERE oid='hft.ops_a2_verify_readproof_v2(jsonb,jsonb)'::regprocedure) IS DISTINCT FROM $old_read$
+DECLARE names text[]:=ARRAY['proofVersion','actorSubject','sessionId',
+ 'payloadSha256','issuedAt','expiresAt','nonce','keyVersion','macSha256'];
+ k hft_secret.p0_stores_proof_key%ROWTYPE;
+ field text;digest text;mac_expected bytea;mac_claimed bytea;
+ i integer;v integer;xor_bits integer:=0;issued bigint;expiry bigint;now_epoch bigint;
+ fields text[];
+BEGIN
+ IF pg_catalog.current_setting('transaction_read_only')<>'on'
+ OR pg_catalog.jsonb_typeof(q)<>'object' OR
+ (SELECT count(*) FROM pg_catalog.jsonb_object_keys(q))<>11
+ OR pg_catalog.jsonb_typeof(proof)<>'object' OR
+ (SELECT count(*) FROM pg_catalog.jsonb_object_keys(proof))<>9
+ THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_OR_QUERY_INVALID'; END IF;
+ FOREACH field IN ARRAY names LOOP
+  IF NOT(proof?field) OR pg_catalog.jsonb_typeof(proof->field)<>'string'
+  THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_FIELDS_INVALID'; END IF;
+ END LOOP;
+ IF proof->>'proofVersion'<>'HFT-R1-P0-STORES-READ-HMAC-V1'
+ OR proof->>'nonce' !~ '^[0-9a-f]{48}
+ OR proof->>'macSha256' !~ '^[0-9a-f]{64}
+ OR proof->>'keyVersion' !~ '^[1-9][0-9]{0,8}
+ OR proof->>'issuedAt' !~ '^[1-9][0-9]{0,18}
+ OR proof->>'expiresAt' !~ '^[1-9][0-9]{0,18}
+ OR proof->>'actorSubject' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}
+ OR proof->>'sessionId' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}
+ THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_FORMAT_INVALID'; END IF;
+ fields:=ARRAY[q->>'contractVersion',q->>'intent',
+  q->>'legalEntityId',q->>'siteId',q->>'warehouseId',
+  q->>'itemCode',q->>'productVersion',q->>'leafLocationId',
+  q->>'employeeId',q->>'cursor',q->>'limit'];
+ IF EXISTS(SELECT 1 FROM pg_catalog.unnest(fields) AS v WHERE v IS NULL)
+ OR q->>'contractVersion'<>'HFT-R1-P0-READ-V1'
+ OR q->>'intent' NOT IN('BALANCES','MOVEMENTS','CUSTODY')
+ OR q->>'cursor'<>'' OR
+ q->>'limit' !~ '^[1-9][0-9]{0,2} OR
+ (q->>'limit')::integer>100 OR
+ (q->>'intent')='CUSTODY' AND q->>'employeeId'=''
+ THEN RAISE EXCEPTION 'OPS_A2_READ_SCOPE_OR_UNQUALIFIED_CURSOR'; END IF;
+ digest:=pg_catalog.encode(hft_crypto.digest(
+  hft.p2_length_prefixed_v1(fields),'sha256'),'hex');
+ IF digest<>proof->>'payloadSha256'
+ THEN RAISE EXCEPTION 'OPS_A2_READ_QUERY_DIGEST_MISMATCH'; END IF;
+ issued:=(proof->>'issuedAt')::bigint;
+ expiry:=(proof->>'expiresAt')::bigint;
+ v:=(proof->>'keyVersion')::integer;
+ now_epoch:=pg_catalog.floor(extract(epoch FROM pg_catalog.clock_timestamp()))::bigint;
+ IF issued>now_epoch+30 OR expiry<=now_epoch OR expiry<=issued OR expiry-issued>40
+ THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_EXPIRED_OR_FUTURE'; END IF;
+ SELECT * INTO k FROM hft_secret.p0_stores_proof_key WHERE key_version=v;
+ IF k.key_version IS NULL OR k.revoked_at IS NOT NULL OR
+ pg_catalog.clock_timestamp()<k.not_before OR
+ pg_catalog.clock_timestamp()>=k.not_after
+ THEN RAISE EXCEPTION 'OPS_A2_READ_SIGNING_KEY_UNAVAILABLE'; END IF;
+ mac_expected:=hft_crypto.hmac(hft.p2_length_prefixed_v1(
+  ARRAY[proof->>'proofVersion',proof->>'actorSubject',proof->>'sessionId',
+  digest,proof->>'issuedAt',proof->>'expiresAt',proof->>'nonce',
+  proof->>'keyVersion']),k.key_bytes,'sha256');
+ mac_claimed:=pg_catalog.decode(proof->>'macSha256','hex');
+ FOR i IN 0..31 LOOP
+  xor_bits:=xor_bits | (pg_catalog.get_byte(mac_expected,i) #
+                        pg_catalog.get_byte(mac_claimed,i));
+ END LOOP;
+ IF xor_bits<>0 THEN RAISE EXCEPTION 'OPS_A2_READ_HMAC_INVALID'; END IF;
+ PERFORM 1 FROM hft.posting_session sess
+ WHERE sess.session_id=proof->>'sessionId'
+ AND sess.actor_subject=proof->>'actorSubject'
+ AND sess.revoked_at IS NULL AND sess.expires_at>pg_catalog.clock_timestamp();
+ IF NOT FOUND THEN RAISE EXCEPTION 'OPS_A2_READ_SESSION_REVOKED'; END IF;
+ PERFORM 1 FROM hft.actor_warehouse_grant g
+ WHERE g.actor_subject=proof->>'actorSubject'
+ AND g.legal_entity_id=q->>'legalEntityId'
+ AND g.site_id=q->>'siteId' AND g.warehouse_id=q->>'warehouseId'
+ AND g.active;
+ IF NOT FOUND THEN RAISE EXCEPTION 'OPS_A2_READ_PERSISTED_SCOPE_DENIED'; END IF;
+ RETURN proof->>'actorSubject';
+END $old_read$
+ THEN RAISE EXCEPTION 'HF116_READER_ORIGINAL_PIN_DRIFT'; END IF;
+ fn:=pg_get_functiondef('hft.ops_a2_verify_readproof_v2(jsonb,jsonb)'::regprocedure);
+ EXECUTE replace(fn,'FROM pg_catalog.unnest(fields) AS v WHERE v IS NULL','FROM pg_catalog.unnest(fields) AS field_row(value) WHERE field_row.value IS NULL');
+ IF (SELECT prosrc FROM pg_proc WHERE oid='hft.ops_a2_verify_readproof_v2(jsonb,jsonb)'::regprocedure) IS DISTINCT FROM $fixed_read$
+DECLARE names text[]:=ARRAY['proofVersion','actorSubject','sessionId',
+ 'payloadSha256','issuedAt','expiresAt','nonce','keyVersion','macSha256'];
+ k hft_secret.p0_stores_proof_key%ROWTYPE;
+ field text;digest text;mac_expected bytea;mac_claimed bytea;
+ i integer;v integer;xor_bits integer:=0;issued bigint;expiry bigint;now_epoch bigint;
+ fields text[];
+BEGIN
+ IF pg_catalog.current_setting('transaction_read_only')<>'on'
+ OR pg_catalog.jsonb_typeof(q)<>'object' OR
+ (SELECT count(*) FROM pg_catalog.jsonb_object_keys(q))<>11
+ OR pg_catalog.jsonb_typeof(proof)<>'object' OR
+ (SELECT count(*) FROM pg_catalog.jsonb_object_keys(proof))<>9
+ THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_OR_QUERY_INVALID'; END IF;
+ FOREACH field IN ARRAY names LOOP
+  IF NOT(proof?field) OR pg_catalog.jsonb_typeof(proof->field)<>'string'
+  THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_FIELDS_INVALID'; END IF;
+ END LOOP;
+ IF proof->>'proofVersion'<>'HFT-R1-P0-STORES-READ-HMAC-V1'
+ OR proof->>'nonce' !~ '^[0-9a-f]{48}
+ OR proof->>'macSha256' !~ '^[0-9a-f]{64}
+ OR proof->>'keyVersion' !~ '^[1-9][0-9]{0,8}
+ OR proof->>'issuedAt' !~ '^[1-9][0-9]{0,18}
+ OR proof->>'expiresAt' !~ '^[1-9][0-9]{0,18}
+ OR proof->>'actorSubject' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}
+ OR proof->>'sessionId' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}
+ THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_FORMAT_INVALID'; END IF;
+ fields:=ARRAY[q->>'contractVersion',q->>'intent',
+  q->>'legalEntityId',q->>'siteId',q->>'warehouseId',
+  q->>'itemCode',q->>'productVersion',q->>'leafLocationId',
+  q->>'employeeId',q->>'cursor',q->>'limit'];
+ IF EXISTS(SELECT 1 FROM pg_catalog.unnest(fields) AS field_row(value) WHERE field_row.value IS NULL)
+ OR q->>'contractVersion'<>'HFT-R1-P0-READ-V1'
+ OR q->>'intent' NOT IN('BALANCES','MOVEMENTS','CUSTODY')
+ OR q->>'cursor'<>'' OR
+ q->>'limit' !~ '^[1-9][0-9]{0,2} OR
+ (q->>'limit')::integer>100 OR
+ (q->>'intent')='CUSTODY' AND q->>'employeeId'=''
+ THEN RAISE EXCEPTION 'OPS_A2_READ_SCOPE_OR_UNQUALIFIED_CURSOR'; END IF;
+ digest:=pg_catalog.encode(hft_crypto.digest(
+  hft.p2_length_prefixed_v1(fields),'sha256'),'hex');
+ IF digest<>proof->>'payloadSha256'
+ THEN RAISE EXCEPTION 'OPS_A2_READ_QUERY_DIGEST_MISMATCH'; END IF;
+ issued:=(proof->>'issuedAt')::bigint;
+ expiry:=(proof->>'expiresAt')::bigint;
+ v:=(proof->>'keyVersion')::integer;
+ now_epoch:=pg_catalog.floor(extract(epoch FROM pg_catalog.clock_timestamp()))::bigint;
+ IF issued>now_epoch+30 OR expiry<=now_epoch OR expiry<=issued OR expiry-issued>40
+ THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_EXPIRED_OR_FUTURE'; END IF;
+ SELECT * INTO k FROM hft_secret.p0_stores_proof_key WHERE key_version=v;
+ IF k.key_version IS NULL OR k.revoked_at IS NOT NULL OR
+ pg_catalog.clock_timestamp()<k.not_before OR
+ pg_catalog.clock_timestamp()>=k.not_after
+ THEN RAISE EXCEPTION 'OPS_A2_READ_SIGNING_KEY_UNAVAILABLE'; END IF;
+ mac_expected:=hft_crypto.hmac(hft.p2_length_prefixed_v1(
+  ARRAY[proof->>'proofVersion',proof->>'actorSubject',proof->>'sessionId',
+  digest,proof->>'issuedAt',proof->>'expiresAt',proof->>'nonce',
+  proof->>'keyVersion']),k.key_bytes,'sha256');
+ mac_claimed:=pg_catalog.decode(proof->>'macSha256','hex');
+ FOR i IN 0..31 LOOP
+  xor_bits:=xor_bits | (pg_catalog.get_byte(mac_expected,i) #
+                        pg_catalog.get_byte(mac_claimed,i));
+ END LOOP;
+ IF xor_bits<>0 THEN RAISE EXCEPTION 'OPS_A2_READ_HMAC_INVALID'; END IF;
+ PERFORM 1 FROM hft.posting_session sess
+ WHERE sess.session_id=proof->>'sessionId'
+ AND sess.actor_subject=proof->>'actorSubject'
+ AND sess.revoked_at IS NULL AND sess.expires_at>pg_catalog.clock_timestamp();
+ IF NOT FOUND THEN RAISE EXCEPTION 'OPS_A2_READ_SESSION_REVOKED'; END IF;
+ PERFORM 1 FROM hft.actor_warehouse_grant g
+ WHERE g.actor_subject=proof->>'actorSubject'
+ AND g.legal_entity_id=q->>'legalEntityId'
+ AND g.site_id=q->>'siteId' AND g.warehouse_id=q->>'warehouseId'
+ AND g.active;
+ IF NOT FOUND THEN RAISE EXCEPTION 'OPS_A2_READ_PERSISTED_SCOPE_DENIED'; END IF;
+ RETURN proof->>'actorSubject';
+END $fixed_read$
+ THEN RAISE EXCEPTION 'HF116_READER_CORRECTED_PIN_DRIFT'; END IF;
+END $read_alias_fix$;
 COMMIT;
