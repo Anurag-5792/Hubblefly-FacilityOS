@@ -1,3 +1,4 @@
+import {validLiteralUom} from './uom.ts';
 export type Employee = Readonly<{
   legalEntityId: string; employeeId: string; fullName: string; department: string;
   designation: string; siteId: string; active: boolean; version: number;
@@ -24,7 +25,7 @@ export function validateEmployee(employee: Employee): Employee {
   return employee;
 }
 export function validateItem(item: Item): Item {
-  if (!id.test(item.legalEntityId) || !id.test(item.itemCode) || !id.test(item.uom)) throw new Error('ITEM_IDENTIFIERS_INVALID');
+  if (!id.test(item.legalEntityId) || !id.test(item.itemCode) || !validLiteralUom(item.uom)) throw new Error('ITEM_IDENTIFIERS_INVALID');
   if (!['NONE', 'SERIAL', 'BATCH'].includes(item.control)) throw new Error('ITEM_CONTROL_INVALID');
   if (typeof item.active !== 'boolean' || !Number.isSafeInteger(item.version) || item.version < 1) throw new Error('ITEM_METADATA_INVALID');
   return item;
