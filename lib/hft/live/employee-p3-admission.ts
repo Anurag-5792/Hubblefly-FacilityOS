@@ -4,6 +4,8 @@ import type {RoleSqlClient} from '../roles/role-postgres.ts';
 import {EMPLOYEE_P3_BODY} from './employee-p3-pin.ts';
 import {GOVERNED_MASTERS_BODY,GOVERNED_MASTERS_READ_BODY,GOVERNED_MASTERS_READ_FIELDS_BODY,GOVERNED_MASTERS_DECISION_BODY} from './governed-masters-pin.ts';
 
+import {MANUFACTURING_BRIDGE_BODY,MANUFACTURING_MASTER_FIELDS_BODY,MANUFACTURING_READ_FIELDS_BODY,MANUFACTURING_READ_BODY,MANUFACTURING_DECISION_FIELDS_BODY,MANUFACTURING_DECISION_BODY,MANUFACTURING_TRANSITION_BODY,MANUFACTURING_AUDIT_BODY} from './manufacturing-version-pins.ts';
+
 export const employeeP3CatalogSql=`SELECT p.prosrc AS body,
  (SELECT encode(sha256(convert_to(f.prosrc,'UTF8')),'hex') FROM pg_catalog.pg_proc f JOIN pg_catalog.pg_namespace fs ON fs.oid=f.pronamespace
  WHERE fs.nspname='hft_employee_login' AND f.proname='employee_login_context_v1'
@@ -67,10 +69,10 @@ export function compatibleEmployeeP3CatalogSql(sql:string,e:Readonly<Record<stri
   {alias:'f',anchor:"f.oid<>p.oid AND has_function_privilege(u.oid,f.oid,'EXECUTE')"}
  ]);
 }
-export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:string;oid:string},governed=false,e:Readonly<Record<string,string|undefined>>={}){
+export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:string;oid:string},governed=false,manufacturing=false,e:Readonly<Record<string,string|undefined>>={}){
  const {rows}=await c.query<{body:string;context_sha:string;db:string;db_oid:string;safe:boolean;crypto_safe:boolean}>(compatibleEmployeeP3CatalogSql(governed?governedMastersCatalogSql:employeeP3CatalogSql,e));
  const a=rows[0];
- if(rows.length!==1||!a||a.body!==(governed?GOVERNED_MASTERS_BODY:EMPLOYEE_P3_BODY)||a.context_sha!=='60f09abd2701c1dda282ff648a0fe8cd7cf0a58d241a6c02022238bcdebf5d29'||a.db!==expected.db||a.db_oid!==expected.oid||a.safe!==true||a.crypto_safe!==true)
+ if(rows.length!==1||!a||a.body!==(manufacturing?MANUFACTURING_BRIDGE_BODY:governed?GOVERNED_MASTERS_BODY:EMPLOYEE_P3_BODY)||a.context_sha!=='60f09abd2701c1dda282ff648a0fe8cd7cf0a58d241a6c02022238bcdebf5d29'||a.db!==expected.db||a.db_oid!==expected.oid||a.safe!==true||a.crypto_safe!==true)
  throw Error('HF111_CATALOG_DENIED');
  // The independently accepted installer supplies the native dependency digest.
  // Include all application-schema functions invoked by the bridge, their
@@ -80,13 +82,42 @@ export async function assertEmployeeP3Catalog(c:RoleSqlClient,expected:{db:strin
  FROM pg_proc f JOIN pg_namespace s ON s.oid=f.pronamespace
  WHERE (s.nspname='hft' AND f.proname IN('p2_length_prefixed_v1','p3_master_digest_v1','p3_master_fields_v1','p3_employee_decision_digest_v1','p3_employee_decision_fields_v1','p3_master_read_digest_v1','p3_master_read_fields_v1','p3_submit_master_change_v1','p3_decide_apply_employee_v1','p3_read_masters_v1'${governed?",'p3_nonemployee_decision_fields_v1','p3_nonemployee_decision_digest_v1','p3_decide_apply_nonemployee_v1'":""}))
  OR (s.nspname='hft_p3_employee' AND f.proname='deny_binding_event_change_v1')
+ ${manufacturing?"OR (s.nspname='hft' AND f.proname IN('hf113_version_transition_guard_v1','hf113_version_audit_guard_v1'))":""}
  ORDER BY 1`);
- if(deps.rows.length!==(governed?14:11))throw Error('HF111_DEPENDENCY_CATALOG_DENIED');
+ if(deps.rows.length!==(manufacturing?16:governed?14:11))throw Error('HF111_DEPENDENCY_CATALOG_DENIED');
  if(governed){
-  const pins:Record<string,string>={'hft.p3_master_read_fields_v1(jsonb)':GOVERNED_MASTERS_READ_FIELDS_BODY,'hft.p3_read_masters_v1(jsonb, jsonb)':GOVERNED_MASTERS_READ_BODY,'hft.p3_decide_apply_nonemployee_v1(jsonb, jsonb)':GOVERNED_MASTERS_DECISION_BODY};
+  const pins:Record<string,string>=manufacturing?{
+   'hft.p3_master_fields_v1(jsonb)':MANUFACTURING_MASTER_FIELDS_BODY,'hft.p3_master_read_fields_v1(jsonb)':MANUFACTURING_READ_FIELDS_BODY,
+   'hft.p3_read_masters_v1(jsonb, jsonb)':MANUFACTURING_READ_BODY,'hft.p3_nonemployee_decision_fields_v1(jsonb)':MANUFACTURING_DECISION_FIELDS_BODY,
+   'hft.p3_decide_apply_nonemployee_v1(jsonb, jsonb)':MANUFACTURING_DECISION_BODY,
+   'hft.hf113_version_transition_guard_v1()':MANUFACTURING_TRANSITION_BODY,'hft.hf113_version_audit_guard_v1()':MANUFACTURING_AUDIT_BODY
+  }:{'hft.p3_master_read_fields_v1(jsonb)':GOVERNED_MASTERS_READ_FIELDS_BODY,'hft.p3_read_masters_v1(jsonb, jsonb)':GOVERNED_MASTERS_READ_BODY,'hft.p3_decide_apply_nonemployee_v1(jsonb, jsonb)':GOVERNED_MASTERS_DECISION_BODY};
   if(Object.entries(pins).some(([name,body])=>!deps.rows.some(row=>row.name===name&&row.body===body)))throw Error('HF112_NATIVE_PIN_DENIED');
   const writer=deps.rows.find(row=>row.name==='hft.p3_decide_apply_nonemployee_v1(jsonb, jsonb)');
   if(!writer||writer.owner!=='hft_r1_p3_master_owner'||writer.definer!==true||writer.volatility!=='v'||JSON.stringify(writer.config)!==JSON.stringify(['search_path=pg_catalog, pg_temp']))throw Error('HF112_NATIVE_OWNER_DENIED');
  }
- return createHash('sha256').update(JSON.stringify(deps.rows.map(x=>[x.name,x.body,x.owner,x.config,x.definer,x.volatility,x.acl]))).digest('hex');
+ const bound=deps.rows.map(x=>[x.name,x.body,x.owner,x.config,x.definer,x.volatility,x.acl]);
+ if(!manufacturing)return createHash('sha256').update(JSON.stringify(bound)).digest('hex');
+ if(!governed)throw Error('HF113_PROFILE_DENIED');
+ const extra=(await c.query<{projection:string;safe:boolean}>(`SELECT pg_get_viewdef(v.oid,false) AS projection,
+  (v.relkind='v' AND c.relkind='r'
+  AND (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal)=3
+  AND NOT EXISTS(SELECT 1 FROM pg_trigger t JOIN pg_proc f ON f.oid=t.tgfoid JOIN pg_namespace fs ON fs.oid=f.pronamespace
+   WHERE t.tgrelid=c.oid AND NOT t.tgisinternal AND NOT (
+    fs.nspname='hft' AND t.tgenabled='A' AND t.tgqual IS NULL AND t.tgattr::text='' AND t.tgnargs=0 AND t.tgparentid=0
+    AND ((t.tgname='hf113_version_transition' AND t.tgtype=31 AND NOT t.tgdeferrable AND t.tgconstraint=0 AND f.proname='hf113_version_transition_guard_v1' AND NOT f.prosecdef)
+    OR (t.tgname='hf113_version_no_truncate' AND t.tgtype=34 AND NOT t.tgdeferrable AND t.tgconstraint=0 AND f.proname='hf113_version_transition_guard_v1' AND NOT f.prosecdef)
+    OR (t.tgname='hf113_version_audit' AND t.tgtype=21 AND t.tgdeferrable AND t.tginitdeferred AND t.tgconstraint<>0 AND f.proname='hf113_version_audit_guard_v1' AND f.prosecdef AND f.proowner=o.oid))))
+  AND has_table_privilege(o.oid,c.oid,'SELECT') AND has_table_privilege(o.oid,c.oid,'INSERT')
+  AND NOT has_table_privilege(o.oid,c.oid,'UPDATE,DELETE,TRUNCATE,TRIGGER,MAINTAIN,REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION')
+  AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND has_column_privilege(o.oid,c.oid,a.attnum,'UPDATE'))=1
+  AND has_column_privilege(o.oid,c.oid,'state','UPDATE') AND NOT has_column_privilege(o.oid,c.oid,'state','UPDATE WITH GRANT OPTION')
+  AND NOT pg_has_role(o.oid,c.relowner,'MEMBER')) AS safe
+  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+  JOIN pg_class v ON v.relnamespace=n.oid AND v.relname='p3_master_read_v1'
+  JOIN pg_roles o ON o.rolname='hft_r1_p3_master_owner'
+  WHERE n.nspname='hft' AND c.relname='item_version_catalog'`)).rows;
+ const transition=deps.rows.find(x=>x.name==='hft.hf113_version_transition_guard_v1()'),audit=deps.rows.find(x=>x.name==='hft.hf113_version_audit_guard_v1()');
+ if(extra.length!==1||extra[0].safe!==true||!transition||transition.definer!==false||!audit||audit.owner!=='hft_r1_p3_master_owner'||audit.definer!==true||[transition,audit].some(x=>JSON.stringify(x.config)!==JSON.stringify(['search_path=pg_catalog, pg_temp'])))throw Error('HF113_VERSION_CATALOG_DENIED');
+ return createHash('sha256').update(JSON.stringify([bound,extra[0].projection])).digest('hex');
 }
