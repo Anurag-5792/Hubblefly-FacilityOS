@@ -6,6 +6,7 @@ on:
     paths:
       - 'tests/postgres/hf115_receive_fixture.py'
       - '.github/workflows/hft-protected-receive-115.yml'
+      - 'review-candidates/hf115-receive-lock-capability/**'
 permissions:
   contents: read
 jobs:
