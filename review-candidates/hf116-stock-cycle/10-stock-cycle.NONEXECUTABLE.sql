@@ -529,10 +529,9 @@ BEGIN
 END $fixed_read$
  THEN RAISE EXCEPTION 'HF116_READER_CORRECTED_PIN_DRIFT'; END IF;
 END $read_alias_fix$;
--- Exact protected read projection: rename local reconstruction record to
--- avoid collision with the stock-account SQL aliases. Preserve all queries.
-DO $reader_record_fix$ DECLARE fn text; BEGIN
- IF (SELECT prosrc FROM pg_proc WHERE oid='hft.ops_a2_read_authoritative_v2(jsonb,jsonb)'::regprocedure) IS DISTINCT FROM $old_projection$
+-- Preserve the protected reader owner and exact source body.
+DO $reader_record_pin$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid='hft.ops_a2_read_authoritative_v2(jsonb,jsonb)'::regprocedure AND pg_get_userbyid(proowner)='hft_r1_posting_owner' AND prosecdef AND prosrc=$old_projection$
 DECLARE actor text;scope_count bigint;reconstructed bigint;
  a record;c record;row jsonb;rows jsonb:='[]'::jsonb;
  latest_audit text;last_move text;ack text;source_epoch text;
@@ -740,218 +739,14 @@ BEGIN
   'intent',q->>'intent','sourceEpoch','POLICY-'||scope_generation::text,
   'nextCursor','','durable',true,'synthetic',false,'auditVerified',true,
   'rows',rows);
-END $old_projection$
+END $old_projection$)
  THEN RAISE EXCEPTION 'HF116_PROJECTION_ORIGINAL_PIN_DRIFT'; END IF;
- fn:=pg_get_functiondef('hft.ops_a2_read_authoritative_v2(jsonb,jsonb)'::regprocedure);
- EXECUTE replace(fn,$old_projection_body$
-DECLARE actor text;scope_count bigint;reconstructed bigint;
- a record;c record;row jsonb;rows jsonb:='[]'::jsonb;
- latest_audit text;last_move text;ack text;source_epoch text;
- digest_input text;command_record record;scope_generation bigint;
-BEGIN
- IF pg_catalog.current_setting('transaction_read_only')<>'on'
- THEN RAISE EXCEPTION 'OPS_A2_READ_ONLY_TRANSACTION_REQUIRED'; END IF;
- actor:=hft.ops_a2_verify_readproof_v2(q,proof);
- IF q->>'intent'='CUSTODY' THEN
-  PERFORM hft.ops_a2_assert_outstanding_custody_census_v3(q);
- END IF;
- -- True original immutable account reconstruction precedes every response.
- FOR a IN SELECT id,qty_micro,version FROM hft.stock_account
-  WHERE legal_entity_id=q->>'legalEntityId' AND site_id=q->>'siteId'
-   AND warehouse_id=q->>'warehouseId'
- LOOP
-  SELECT COALESCE(sum(qty_delta_micro),0),
-    COALESCE(count(*),0)
-  INTO reconstructed,scope_count FROM hft.stock_entry
-  WHERE account_id=a.id;
-  IF a.qty_micro<>reconstructed OR a.version<>scope_count
-  THEN RAISE EXCEPTION 'OPS_A2_READ_ACCOUNT_RECONSTRUCTION_INVALID'; END IF;
- END LOOP;
- -- Every source command in the requested scope must have an authentic
- -- immutable seal, audit, original nonce and exactly two matching ledger legs.
- FOR command_record IN SELECT id,payload_contract_version
-  FROM hft.stock_command
- WHERE legal_entity_id=q->>'legalEntityId'
-  AND site_id=q->>'siteId'
-  AND warehouse_id=q->>'warehouseId'
- LOOP
-  IF command_record.payload_contract_version='HFT-R1-OPS-A-P2-VERSIONED-POST-V2-PROPOSED'
-  THEN PERFORM hft.ops_a2_assert_command_seal_v2(command_record.id);
-  ELSE PERFORM hft.assert_command_seal_v1(command_record.id);
-  END IF;
- END LOOP;
- IF q->>'intent'='MOVEMENTS' THEN
-  -- Scope via immutable COMMAND; LEFT JOIN preserves the legitimate EXTERNAL
-  -- debit leg. Account history comes from the ENTRY, never current versions.
-  FOR c IN
-   SELECT e.id AS entry_id,e.command_id AS command_uuid,
-    e.account_id,e.account_before_version,e.account_after_version,
-    e.qty_delta_micro,e.bucket AS account_kind,
-    cmd.legal_entity_id,cmd.site_id,cmd.warehouse_id,cmd.item_code,
-    e.product_version_code,
-    COALESCE(a.location_key,cmd.location_id) AS location_key,
-    COALESCE(a.condition,'GOOD') AS condition,
-    COALESCE(a.serial_key,COALESCE(e.serial_no,'')) AS serial_key,
-    COALESCE(a.batch_key,COALESCE(e.batch_no,'')) AS batch_key,
-    COALESCE(a.custodian_employee_id,COALESCE(e.employee_id,'')) AS custodian_employee_id,
-    audit.canonical_sha256
-   FROM hft.stock_entry AS e
-   JOIN hft.stock_command AS cmd ON cmd.id=e.command_id
-   LEFT JOIN hft.stock_account AS a ON a.id=e.account_id
-   JOIN hft.audit_outbox AS audit ON audit.command_id=cmd.id
-   WHERE cmd.legal_entity_id=q->>'legalEntityId'
-    AND cmd.site_id=q->>'siteId' AND cmd.warehouse_id=q->>'warehouseId'
-    AND (q->>'itemCode'='' OR cmd.item_code=q->>'itemCode')
-    AND (q->>'productVersion'='' OR e.product_version_code=q->>'productVersion')
-    AND (q->>'leafLocationId'='' OR
-      COALESCE(a.location_key,cmd.location_id)=q->>'leafLocationId')
-    AND (q->>'employeeId'='' OR
-      COALESCE(a.custodian_employee_id,COALESCE(e.employee_id,''))=q->>'employeeId')
-   ORDER BY e.id LIMIT (q->>'limit')::integer+1
-  LOOP
-   IF c.account_kind='EXTERNAL' AND
-      (c.account_id IS NOT NULL OR c.account_before_version IS NOT NULL
-       OR c.account_after_version IS NOT NULL)
-   THEN RAISE EXCEPTION 'OPS_A2_EXTERNAL_LEDGER_OWNERSHIP_INVALID'; END IF;
-   rows:=rows||pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-    'legalEntityId',c.legal_entity_id,'siteId',c.site_id,
-    'warehouseId',c.warehouse_id,'itemCode',c.item_code,
-    'productVersion',c.product_version_code,'leafLocationId',c.location_key,
-    'accountKind',c.account_kind,'condition',c.condition,
-    'serialNo',c.serial_key,'batchNo',c.batch_key,
-    'employeeId',c.custodian_employee_id,
-    'quantity',hft.format_signed_micro_v2(c.qty_delta_micro),
-    'accountVersion',COALESCE(c.account_after_version,0),
-    'accountBeforeVersion',c.account_before_version,
-    'accountAfterVersion',c.account_after_version,
-    'commandUuid',c.command_uuid::text,'entryId',c.entry_id::text,
-    'movementId','ENTRY-'||c.entry_id::text,
-    'auditSha256',c.canonical_sha256,
-    'humanAcknowledgement','NOT_APPLICABLE'));
-  END LOOP;
- ELSIF q->>'intent'='CUSTODY' THEN
-  -- One row per ORIGINAL ISSUE, never a latest-ACK inference on an
-  -- aggregate CUSTODY account. Separate issue/fragment provenance survives.
-  FOR c IN
-   SELECT cu.issue_command_id,cu.legal_entity_id,issue.site_id,
-    cu.warehouse_id,cu.item_code,cu.product_version_code,
-    cu.location_id,cu.employee_id,cu.serial_no,cu.batch_no,
-    cu.issued_micro-cu.returned_micro AS outstanding_micro,
-    a.version AS account_version,ack.state AS ack_state,
-    ack.signed_evidence_sha256 AS ack_evidence_sha256,
-    fragment.fragment_id AS original_fragment_id,
-    audit.canonical_sha256 AS source_audit,issue.command_id AS original_issue_id
-   FROM hft.employee_custody AS cu
-   JOIN hft.stock_command AS issue ON issue.id=cu.issue_command_id
-   JOIN hft.posting_fragment AS fragment ON
-    fragment.command_uuid=issue.id AND fragment.kind='ISSUE'
-    AND fragment.legal_entity_id=cu.legal_entity_id
-    AND fragment.employee_id=cu.employee_id
-   JOIN hft.custody_ack_status_v1 AS ack
-    ON ack.issue_command_uuid=cu.issue_command_id
-    AND ack.legal_entity_id=cu.legal_entity_id
-    AND ack.employee_id=cu.employee_id
-   JOIN hft.audit_outbox AS audit ON audit.command_id=cu.issue_command_id
-   JOIN hft.stock_account AS a
-    ON a.legal_entity_id=cu.legal_entity_id
-    AND a.site_id=issue.site_id AND a.warehouse_id=cu.warehouse_id
-    AND a.item_code=cu.item_code
-    AND a.product_version_code=cu.product_version_code
-    AND a.location_key=cu.location_id
-    AND a.account_kind='CUSTODY'
-    AND a.custodian_employee_id=cu.employee_id
-    AND a.serial_key=cu.serial_no AND a.batch_key=cu.batch_no
-   WHERE cu.legal_entity_id=q->>'legalEntityId'
-    AND issue.site_id=q->>'siteId'
-    AND cu.warehouse_id=q->>'warehouseId'
-    AND cu.employee_id=q->>'employeeId'
-    AND cu.issued_micro>cu.returned_micro
-    AND (q->>'itemCode'='' OR cu.item_code=q->>'itemCode')
-    AND (q->>'productVersion'='' OR cu.product_version_code=q->>'productVersion')
-    AND (q->>'leafLocationId'='' OR cu.location_id=q->>'leafLocationId')
-   ORDER BY cu.issue_command_id LIMIT (q->>'limit')::integer+1
-  LOOP
-   IF c.ack_state NOT IN('ACK_PENDING','ACKNOWLEDGED','DISPUTED')
-   THEN RAISE EXCEPTION 'OPS_A2_CUSTODY_ACK_STATE_INVALID'; END IF;
-   rows:=rows||pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-    'legalEntityId',c.legal_entity_id,'siteId',c.site_id,
-    'warehouseId',c.warehouse_id,'itemCode',c.item_code,
-    'productVersion',c.product_version_code,'leafLocationId',c.location_id,
-    'accountKind','CUSTODY','condition','GOOD',
-    'serialNo',c.serial_no,'batchNo',c.batch_no,'employeeId',c.employee_id,
-    'quantity',hft.format_signed_micro_v2(c.outstanding_micro),
-    'accountVersion',c.account_version,
-    'movementId','ISSUE-'||c.issue_command_id::text,
-    'originalIssueId',c.original_issue_id,
-    'originalFragmentId',c.original_fragment_id,
-    'ackEvidenceSha256',COALESCE(c.ack_evidence_sha256,''),
-    'auditSha256',c.source_audit,'humanAcknowledgement',c.ack_state));
-  END LOOP;
- ELSE
-  FOR c IN
-   SELECT a.*,COALESCE(
-    (SELECT audit.canonical_sha256 FROM hft.stock_entry e
-     JOIN hft.audit_outbox audit ON audit.command_id=e.command_id
-     WHERE e.account_id=a.id ORDER BY e.id DESC LIMIT 1),
-    (SELECT receipt.source_evidence_sha256
-     FROM hft.ops_a2_account_provision_receipt AS receipt
-     WHERE receipt.account_id=a.id),
-    repeat('0',64)) AS source_audit
-   FROM hft.stock_account a
-   WHERE a.legal_entity_id=q->>'legalEntityId'
-    AND a.site_id=q->>'siteId' AND a.warehouse_id=q->>'warehouseId'
-    AND (q->>'itemCode'='' OR a.item_code=q->>'itemCode')
-    AND (q->>'productVersion'='' OR a.product_version_code=q->>'productVersion')
-    AND (q->>'leafLocationId'='' OR a.location_key=q->>'leafLocationId')
-    AND (q->>'employeeId'='' OR a.custodian_employee_id=q->>'employeeId')
-    AND (q->>'intent'<>'CUSTODY' OR
-      a.account_kind='CUSTODY' AND a.custodian_employee_id=q->>'employeeId')
-   ORDER BY a.item_code,a.product_version_code,a.location_key,a.id
-   LIMIT (q->>'limit')::integer+1
-  LOOP
-   IF c.qty_micro=0 AND c.version=0 AND NOT EXISTS(
-    SELECT 1 FROM hft.ops_a2_account_provision_receipt AS receipt
-    JOIN hft.ops_a2_account_provision_order AS approved
-     ON approved.order_id=receipt.order_id
-    WHERE receipt.account_id=c.id
-     AND approved.account_id=c.id
-     AND approved.legal_entity_id=c.legal_entity_id
-     AND approved.site_id=c.site_id
-     AND approved.warehouse_id=c.warehouse_id
-     AND approved.item_code=c.item_code
-     AND approved.product_version_code=c.product_version_code
-     AND approved.leaf_location_id=c.location_key
-     AND approved.account_kind=c.account_kind
-     AND approved.condition=c.condition
-     AND approved.serial_no=c.serial_key AND approved.batch_no=c.batch_key
-     AND approved.custodian_employee_id=c.custodian_employee_id)
-   THEN RAISE EXCEPTION 'OPS_A2_UNATTESTED_ZERO_OPENING_ACCOUNT'; END IF;
-   ack:='NOT_APPLICABLE';
-   rows:=rows||pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-    'legalEntityId',c.legal_entity_id,'siteId',c.site_id,
-    'warehouseId',c.warehouse_id,'itemCode',c.item_code,
-    'productVersion',c.product_version_code,
-    'leafLocationId',c.location_key,'accountKind',c.account_kind,
-    'condition',c.condition,'serialNo',c.serial_key,'batchNo',c.batch_key,
-    'employeeId',c.custodian_employee_id,
-    'quantity',hft.format_signed_micro_v2(c.qty_micro),
-    'accountVersion',c.version,'movementId','ACCOUNT-'||c.id::text,
-    'auditSha256',c.source_audit,'humanAcknowledgement',ack));
-  END LOOP;
- END IF;
- IF pg_catalog.jsonb_array_length(rows)>(q->>'limit')::integer
- THEN RAISE EXCEPTION 'OPS_A2_READ_UNQUALIFIED_MULTI_PAGE_SNAPSHOT'; END IF;
- SELECT generation INTO scope_generation FROM hft.posting_policy_epoch
- WHERE legal_entity_id=q->>'legalEntityId'
- AND site_id=q->>'siteId' AND warehouse_id=q->>'warehouseId';
- IF scope_generation IS NULL THEN RAISE EXCEPTION 'OPS_A2_READ_POLICY_EPOCH_MISSING'; END IF;
- RETURN pg_catalog.jsonb_build_object(
-  'state','AUTHORITATIVE_VERSIONED_READ',
-  'versionAuthority','OPS_A2_VERSION_AWARE_V2',
-  'intent',q->>'intent','sourceEpoch','POLICY-'||scope_generation::text,
-  'nextCursor','','durable',true,'synthetic',false,'auditVerified',true,
-  'rows',rows);
-END $old_projection_body$,$fixed_projection_body$
+END $reader_record_pin$;
+GRANT CREATE ON SCHEMA hft TO hft_r1_posting_owner;
+SET LOCAL ROLE hft_r1_posting_owner;
+CREATE OR REPLACE FUNCTION hft.ops_a2_read_authoritative_v2(q jsonb,proof jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path=pg_catalog,pg_temp AS $read$
 DECLARE actor text;scope_count bigint;reconstructed bigint;
  account_check record;c record;row jsonb;rows jsonb:='[]'::jsonb;
  latest_audit text;last_move text;ack text;source_epoch text;
@@ -1159,8 +954,11 @@ BEGIN
   'intent',q->>'intent','sourceEpoch','POLICY-'||scope_generation::text,
   'nextCursor','','durable',true,'synthetic',false,'auditVerified',true,
   'rows',rows);
-END $fixed_projection_body$);
- IF (SELECT prosrc FROM pg_proc WHERE oid='hft.ops_a2_read_authoritative_v2(jsonb,jsonb)'::regprocedure) IS DISTINCT FROM $fixed_projection$
+END $read$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA hft FROM hft_r1_posting_owner;
+DO $reader_record_postflight$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid='hft.ops_a2_read_authoritative_v2(jsonb,jsonb)'::regprocedure AND pg_get_userbyid(proowner)='hft_r1_posting_owner' AND prosecdef AND prosrc=$fixed_projection$
 DECLARE actor text;scope_count bigint;reconstructed bigint;
  account_check record;c record;row jsonb;rows jsonb:='[]'::jsonb;
  latest_audit text;last_move text;ack text;source_epoch text;
@@ -1368,7 +1166,8 @@ BEGIN
   'intent',q->>'intent','sourceEpoch','POLICY-'||scope_generation::text,
   'nextCursor','','durable',true,'synthetic',false,'auditVerified',true,
   'rows',rows);
-END $fixed_projection$
+END $fixed_projection$)
+ OR has_schema_privilege('hft_r1_posting_owner','hft','CREATE')
  THEN RAISE EXCEPTION 'HF116_PROJECTION_CORRECTED_PIN_DRIFT'; END IF;
-END $reader_record_fix$;
+END $reader_record_postflight$;
 COMMIT;
