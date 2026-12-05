@@ -1,13 +1,13 @@
 {
   "schema": "HF111_HF112_SHARED_NATIVE_V1",
-  "state": "DERIVED_EXECUTABLE_DISPOSABLE_QUALIFICATION_PENDING_RETAINED_NOT_AUTHORIZED",
+  "state": "CORRECTED_EXECUTABLE_DISPOSABLE_QUALIFICATION_PENDING_RETAINED_NOT_AUTHORIZED",
   "master_comment": 7412907817,
   "application_commits": [
     "ce2ae57dcbf79c0e0239b35321c0af36e60d99ee",
     "7b1705fcda9bead8d3e65599fe31813b7789dbc3"
   ],
-  "sql_sha256": "5ecd804a4666e24a547653c586415171172d66463aeec05258ea6f671a8c299b",
-  "native_statements": 234,
+  "sql_sha256": "e5ff7d1972b79d807039af079414b0a1e1a86d939811a2dd4a9b9c36f2d5a519",
+  "native_statements": 236,
   "source_chain": [
     {
       "ref": "8b3ac80b7bcbbe03645c13988aec4bbd84cca4b9",
@@ -123,5 +123,15 @@
     "provider_database_id": 860001,
     "oid": 16397,
     "version": 180007
+  },
+  "previous_failed_commit": "bf9c07fc86843ad3bb2e36b2c4eeb3ad6714de20",
+  "correction": {
+    "actual_failed_sqlstate": "42501",
+    "diagnostic_comment": 7432739728,
+    "failed_native_index_zero_based": 184,
+    "failed_statement": "CREATE OR REPLACE FUNCTION hft.p3_read_masters_v1",
+    "defect": "temporary CREATE revoked before replacement",
+    "repair": "move exact revoke after replacement under engineering role; no broader or lasting grant",
+    "diagnostic_rollback_verified": true
   }
 }

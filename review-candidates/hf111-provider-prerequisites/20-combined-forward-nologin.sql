@@ -2449,7 +2449,6 @@ END $hf112_old_3$) THEN RAISE EXCEPTION 'HF112_NATIVE_BASELINE_3_DENIED'; END IF
  THEN RAISE EXCEPTION 'HF112_DESCRIPTION_COLUMN_REQUIRED'; END IF;
 END $hf112_preflight$;
 SET LOCAL ROLE hft_engineering;
-REVOKE CREATE ON SCHEMA hft FROM hft_r1_p3_master_owner;
 CREATE OR REPLACE FUNCTION hft.p3_master_read_fields_v1(q jsonb) RETURNS text[]
  LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $readfields$
 DECLARE field text;expected text[]:=ARRAY['intent','kind','legalEntityId',
@@ -2700,6 +2699,9 @@ BEGIN
  ELSE RAISE EXCEPTION 'P3_READ_INTENT_DENIED'; END IF;
  RETURN pg_catalog.jsonb_build_object('state','AVAILABLE','records',rows_json);
 END $reader$;
+RESET ROLE;
+SET LOCAL ROLE hft_engineering;
+REVOKE CREATE ON SCHEMA hft FROM hft_r1_p3_master_owner;
 RESET ROLE;
 SET LOCAL ROLE hft_r1_p3_employee_bridge_owner;
 CREATE OR REPLACE FUNCTION hft_p3_employee.execute_v1(mode text,p jsonb,proof jsonb,a jsonb,mac text) RETURNS jsonb
