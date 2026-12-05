@@ -103,6 +103,13 @@ DO $helper_acl$ BEGIN
  OR NOT has_function_privilege('hft_r1_posting_owner','hft.assert_grn_receipt_cumulative_v2(uuid)','EXECUTE')
  THEN RAISE EXCEPTION 'HF115_RECEIVE_VALIDATOR_ACL_INVALID'; END IF;
 END $helper_acl$;
+-- Only the existing formatter used by the immutable fact builder.
+GRANT EXECUTE ON FUNCTION hft.format_signed_micro_v2(bigint) TO hft_r1_posting_owner;
+DO $formatter_acl$ BEGIN
+ IF has_function_privilege('hft_r1_app_runtime','hft.format_signed_micro_v2(bigint)','EXECUTE')
+ OR NOT has_function_privilege('hft_r1_posting_owner','hft.format_signed_micro_v2(bigint)','EXECUTE')
+ THEN RAISE EXCEPTION 'HF115_RECEIVE_FORMATTER_ACL_INVALID'; END IF;
+END $formatter_acl$;
 -- Writer reached actual ledger fact reconstruction in PG18.7; the original
 -- untyped empty array fails at runtime. Preserve every fact field and digest.
 DO $fact_type_fix$ DECLARE fn text; BEGIN
