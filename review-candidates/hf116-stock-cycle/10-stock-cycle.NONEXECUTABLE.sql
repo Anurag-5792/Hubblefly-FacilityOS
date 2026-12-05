@@ -355,4 +355,17 @@ GRANT UPDATE(session_id) ON hft.p0_count_epoch TO hft_r1_posting_owner;
 CREATE TRIGGER hf116_lock_column_guard BEFORE UPDATE OF person_id ON hft.p0_count_counter_grant FOR EACH STATEMENT EXECUTE FUNCTION hft.hf116_lock_column_guard_v1();
 ALTER TABLE hft.p0_count_counter_grant ENABLE ALWAYS TRIGGER hf116_lock_column_guard;
 GRANT UPDATE(person_id) ON hft.p0_count_counter_grant TO hft_r1_posting_owner;
+-- Actual protected TRANSFER exposed the inherited RECEIVE/ISSUE/RETURN-only
+-- fragment CHECK. Preserve all original predicates; admit only versioned V2
+-- TRANSFER with an exact nonempty fragment bound to its original source key.
+CREATE TEMP TABLE hf116_expected_fragment_constraint(kind text,fragment_id text,CHECK((kind='RECEIVE' AND fragment_id='') OR (kind IN ('ISSUE','RETURN') AND fragment_id<>''))) ON COMMIT DROP;
+DO $fragment_pin$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint c WHERE c.conrelid='hft.stock_command'::regclass AND c.conname='p2_fragment_identity_check' AND c.contype='c' AND c.convalidated
+ AND pg_get_expr(c.conbin,c.conrelid)=(SELECT pg_get_expr(x.conbin,x.conrelid) FROM pg_constraint x WHERE x.conrelid='pg_temp.hf116_expected_fragment_constraint'::regclass AND x.contype='c'))
+ THEN RAISE EXCEPTION 'HF116_ORIGINAL_FRAGMENT_CHECK_DRIFT'; END IF;
+END $fragment_pin$;
+ALTER TABLE hft.stock_command DROP CONSTRAINT p2_fragment_identity_check;
+ALTER TABLE hft.stock_command ADD CONSTRAINT p2_fragment_identity_check CHECK(
+ (kind='RECEIVE' AND fragment_id='') OR (kind IN ('ISSUE','RETURN') AND fragment_id<>'')
+ OR (kind='TRANSFER' AND payload_contract_version='HFT-R1-OPS-A-P2-VERSIONED-POST-V2-PROPOSED' AND fragment_id<>'' AND fragment_id=source_action_key));
 COMMIT;
