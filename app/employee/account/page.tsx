@@ -4,7 +4,7 @@ import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import styles from '../../administration.module.css';
 import {permissionLabel} from '../../../lib/hft/ui-reuse/access-labels.ts';
 import {useCallback,useEffect,useRef,useState} from 'react';
-type Context={state:'PENDING_ROLE'|'ROLE_ASSIGNED';employeeId:string;fullName:string;email:string;legalEntityId:string;siteId:string;expiresAt:number;registrationWarehouses:string[];masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;scopes:{warehouseId:string;permissions:string[]}[]};
+type Context={state:'PENDING_ROLE'|'ROLE_ASSIGNED';employeeId:string;fullName:string;email:string;legalEntityId:string;siteId:string;expiresAt:number;registrationWarehouses:string[];masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;qrMediaEnabled?:boolean;scopes:{warehouseId:string;permissions:string[]}[]};
 import type {EmployeeDirectoryRow,EmailTarget as Target} from '../../../lib/hft/live/employee-login-backend.ts';
 class AccessError extends Error {constructor(message:string,readonly status:number){super(message);}}
 async function request(body:unknown,signal?:AbortSignal){
@@ -48,7 +48,7 @@ export default function EmployeeAccount(){
  }
  async function signOut(){const run=begin();if(!run)return;clear();try{const r=await fetch('/api/hft/live-masters/signout',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('SIGNOUT');setMessage('Signed out.');}catch{if(run.n===generation.current)setMessage('Sign-out unconfirmed. Close this tab.');}finally{end(run.n);}}
  const canRoles=!!context?.scopes.some(s=>s.permissions.includes('roles.read'));
- return <WorkspaceShell title="Employee account" section="Administration / Employee account" description="Manage your registered identity and review your verified employee access." active="/employee/account" links={accountNavigation(canRoles,context?.masterReadEnabled===true&&context.registrationWarehouses.length>0,context?.employeeMasterEnabled===true&&(context.registrationWarehouses.length>0||context.scopes.some(s=>s.permissions.includes('module.EMPLOYEES.read'))),context?.governedMastersEnabled===true&&(context.registrationWarehouses.length>0||context.scopes.some(s=>s.permissions.includes('module.ITEMS.read')||s.permissions.includes('module.SUPPLIERS.read'))))}
+ return <WorkspaceShell title="Employee account" section="Administration / Employee account" description="Manage your registered identity and review your verified employee access." active="/employee/account" links={accountNavigation(canRoles,context?.masterReadEnabled===true&&context.registrationWarehouses.length>0,context?.employeeMasterEnabled===true&&(context.registrationWarehouses.length>0||context.scopes.some(s=>s.permissions.includes('module.EMPLOYEES.read'))),context?.governedMastersEnabled===true&&(context.registrationWarehouses.length>0||context.scopes.some(s=>s.permissions.includes('module.ITEMS.read')||s.permissions.includes('module.SUPPLIERS.read'))),context?.qrMediaEnabled===true&&context.scopes.some(s=>s.permissions.length>0))}
   actions={context?<><button type="button" disabled={busy} onClick={()=>void refresh()}>Refresh access</button><button type="button" disabled={busy} onClick={()=>void signOut()}>Sign out</button></>:null}>
  <div className={styles.stack}>
  <div className={styles.notice} role="status" aria-live="polite" aria-busy={busy}><p>{busy?'Verifying employee access…':message}</p></div>

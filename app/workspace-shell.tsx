@@ -5,11 +5,12 @@ import s from './masters/live/workspace.module.css';
 import a from './administration.module.css';
 
 export type WorkspaceNavigation={label:string;href:string|null;icon?:string};
-export const accountNavigation=(roles:boolean,masters=false,employees=false,governed=false):WorkspaceNavigation[]=>[
+export const accountNavigation=(roles:boolean,masters=false,employees=false,governed=false,qr=false):WorkspaceNavigation[]=>[
  {label:'Employee account',href:'/employee/account',icon:'people'},
  ...(roles?[{label:'Users & Roles',href:'/settings/users-roles',icon:'lock'}]:[]),
  ...(employees?[{label:'Employee Master',href:'/masters/employees',icon:'people'}]:[]),
  ...(governed?[{label:'Governed masters',href:'/masters/governed',icon:'box'}]:[]),
+ ...(qr?[{label:'Stores QR & photographs',href:'/stores/identity',icon:'box'}]:[]),
  ...(masters?[{label:'Master data',href:'/masters/catalog',icon:'box'}]:[])
 ];
 /** Navigation is presentation only. API handlers continue to enforce actual access. */

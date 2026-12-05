@@ -31,8 +31,13 @@ export const MANUFACTURING_VERSIONS_PROFILE='HFT_R1_CANONICAL_MANUFACTURING_VERS
 export function manufacturingVersionsProfileAdmitted(e:Env):boolean{
  return governedMastersProfileAdmitted(e)&&e.HFT_EMPLOYEE_MANUFACTURING_VERSIONS_PROFILE===MANUFACTURING_VERSIONS_PROFILE&&pin(e.HFT_EMPLOYEE_MANUFACTURING_VERSIONS_ADMISSION_SHA256);
 }
+export function qrMediaProfileAdmitted(e:Env):boolean{
+ return employeeLoginProfileAdmitted(e)&&e.HFT_HF102_QR_MEDIA_PROFILE==='HFT_R1_QR_MEDIA_RETAINED_V1'&&
+ e.HFT_HF102_QR_MEDIA_PG_LOGIN==='hft_r1_qr_media_np_login'&&pin(e.HFT_HF102_QR_MEDIA_ADMISSION_SHA256);
+}
 export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boolean{
  if(!employeeLoginProfileAdmitted(e))return false;
+ if(qrMediaProfileAdmitted(e)&&((path==='/stores/identity'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/qr-media'&&method==='POST')))return true;
  if(governedMastersProfileAdmitted(e)&&((path==='/masters/governed'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/governed-masters'&&method==='POST')))return true;
  if(employeeP3ProfileAdmitted(e)&&((path==='/masters/employees'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/employee-master'&&method==='POST')))return true;
  if(masterReadProfileAdmitted(e)&&((path==='/masters/catalog'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/masters/catalog'&&method==='POST')))return true;
