@@ -78,12 +78,13 @@ GRANT EXECUTE ON FUNCTION hft_grn_workflow.receiving_v3(text,text,text,text,bigi
     q("""INSERT INTO hft.legal_entity(id,name) VALUES('HF102-HFT','Synthetic company');
 INSERT INTO hft.site(legal_entity_id,id,name) VALUES('HF102-HFT','HF102-SITE','Fixture site');
 INSERT INTO hft.warehouse(legal_entity_id,warehouse_id,site_id,name) VALUES('HF102-HFT','HF102-WH','HF102-SITE','Fixture warehouse');
-INSERT INTO hft.location(legal_entity_id,warehouse_id,location_id) VALUES('HF102-HFT','HF102-WH','BIN1');
+INSERT INTO hft.location(legal_entity_id,warehouse_id,location_id) VALUES('HF102-HFT','HF102-WH','AREA1');
+INSERT INTO hft.location(legal_entity_id,warehouse_id,location_id,parent_location_id) VALUES('HF102-HFT','HF102-WH','BIN1','AREA1');
 INSERT INTO hft.item(legal_entity_id,item_code,uom,control_type) VALUES('HF102-HFT','PART1','mL','NONE');
 INSERT INTO hft.item_version_catalog(legal_entity_id,item_code,version_code,state,created_by) VALUES('HF102-HFT','PART1','V1','ACTIVE','FIXTURE');
 INSERT INTO hft.supplier(legal_entity_id,supplier_id,legal_name,active) VALUES('HF102-HFT','SUP1','Synthetic supplier',true);
 INSERT INTO hft_app_roles.scope_lock(legal_entity_id,site_id,warehouse_id) VALUES('HF102-HFT','HF102-SITE','HF102-WH');
-INSERT INTO hft.p0_location_kind(legal_entity_id,warehouse_id,location_id,kind,certified_location_version,certified_by,certified_at) VALUES('HF102-HFT','HF102-WH','BIN1','BIN',1,'FIXTURE',clock_timestamp());
+INSERT INTO hft.p0_location_kind(legal_entity_id,warehouse_id,location_id,kind,certified_location_version,certified_by,certified_at) VALUES('HF102-HFT','HF102-WH','AREA1','AREA',1,'FIXTURE',clock_timestamp()),('HF102-HFT','HF102-WH','BIN1','BIN',1,'FIXTURE',clock_timestamp());
 INSERT INTO hft.item_photo_asset(legal_entity_id,item_code,captured_version_code,media_id,sha256,mime_type,byte_size,width,height,storage_key,source,rights_evidence_sha256,review_state,verified_by,verified_at) VALUES('HF102-HFT','PART1','V1','11111111-1111-4111-8111-111111111111',repeat('a',64),'image/png',256,128,128,'hft-item-media/fixture-only','HFT_CAPTURE',repeat('b',64),'APPROVED','fixture-only',now());
 INSERT INTO hft.item_version_photo_link(legal_entity_id,item_code,version_code,media_id,photo_role,linked_by) VALUES('HF102-HFT','PART1','V1','11111111-1111-4111-8111-111111111111','PRIMARY','fixture-only');""")
     for i,(name,roles) in enumerate([("BUYER",["PROCUREMENT"]),("QC",["QC_INSPECTOR"]),("CHECKER",["STORES_CHECKER"]),("OWNER",["OWNER_ADMIN"])]):
