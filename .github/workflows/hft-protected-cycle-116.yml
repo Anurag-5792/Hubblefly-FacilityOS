@@ -1,0 +1,21 @@
+name: HF116 canonical inventory cycle
+on:
+  push:
+    branches:
+      - engineering/hft-r1-protected-runtime-109
+    paths:
+      - 'tests/postgres/hf116_cycle_fixture.py'
+      - 'review-candidates/hf116-stock-cycle/**'
+      - '.github/workflows/hft-protected-cycle-116.yml'
+permissions:
+  contents: read
+jobs:
+  canonical-stock-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Actual protected inventory cycle with denial state digests
+        run: python3 tests/postgres/hf116_cycle_fixture.py

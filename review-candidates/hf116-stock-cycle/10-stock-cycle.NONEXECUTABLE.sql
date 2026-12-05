@@ -1,0 +1,358 @@
+-- HF116: strict independent duty provenance and newly exercised row-lock capabilities.
+-- Source candidate, no retained authority. Existing HF115 ledger and P3 guard bodies preserved.
+BEGIN;
+DO $STOP_HF116$ BEGIN RAISE EXCEPTION 'HF116_STOCK_CYCLE_INSTALLATION_NOT_ADMITTED'; END $STOP_HF116$;
+DO $pins$ BEGIN
+ IF (SELECT prosrc FROM pg_proc WHERE oid='hft.p2_bump_source_revision_v1()'::regprocedure) IS DISTINCT FROM $old_header$
+BEGIN
+ IF TG_TABLE_NAME='grn' THEN
+  IF (NEW.supplier_id,NEW.invoice_id,NEW.invoice_key,NEW.invoice_date,
+      NEW.warehouse_id,NEW.authorized_by,NEW.physical_receipt_id,NEW.prepared_by,NEW.checked_by)
+     IS DISTINCT FROM
+     (OLD.supplier_id,OLD.invoice_id,OLD.invoice_key,OLD.invoice_date,
+      OLD.warehouse_id,OLD.authorized_by,OLD.physical_receipt_id,OLD.prepared_by,OLD.checked_by)
+  THEN NEW.authorization_revision:=OLD.authorization_revision+1; END IF;
+ ELSIF TG_TABLE_NAME='material_issue' THEN
+  IF (NEW.employee_id,NEW.warehouse_id,NEW.purpose,NEW.approved_by,NEW.prepared_by,NEW.work_order_id)
+     IS DISTINCT FROM
+     (OLD.employee_id,OLD.warehouse_id,OLD.purpose,OLD.approved_by,OLD.prepared_by,OLD.work_order_id)
+  THEN NEW.authorization_revision:=OLD.authorization_revision+1; END IF;
+ ELSIF TG_TABLE_NAME='material_return' THEN
+  IF (NEW.issue_id,NEW.condition,NEW.accepted_by,NEW.evidence_reference)
+     IS DISTINCT FROM
+     (OLD.issue_id,OLD.condition,OLD.accepted_by,OLD.evidence_reference)
+  THEN NEW.authorization_revision:=OLD.authorization_revision+1; END IF;
+ END IF;
+ RETURN NEW;
+END $old_header$
+ OR (SELECT prosrc FROM pg_proc WHERE oid='hft.p2_assert_governed_approval_v1()'::regprocedure) IS DISTINCT FROM $old_gov$
+DECLARE
+ d hft.protected_approval_decision%ROWTYPE;
+ pol hft.posting_action_policy%ROWTYPE;
+ v_rev bigint; v_maker text:='';v_checker text:='';v_approver text;v_evidence text:='';
+ maker_person text;checker_person text;approver_person text;inspector_person text;actor_person text;
+BEGIN
+ SELECT * INTO d FROM hft.protected_approval_decision
+ WHERE legal_entity_id=NEW.legal_entity_id AND approval_id=NEW.approval_id
+ AND approval_revision=NEW.approval_revision FOR SHARE;
+ IF d.approval_id IS NULL OR d.policy_revision<>NEW.policy_revision
+ OR d.source_revision<>NEW.document_revision
+ OR d.payload_sha256<>NEW.payload_sha256
+ OR d.approver_subject<>NEW.approver_subject
+ OR d.inspection_evidence_id<>NEW.inspection_evidence_id
+ THEN RAISE EXCEPTION 'P2_GOVERNED_APPROVAL_DECISION_MISSING_OR_FORGED'; END IF;
+ SELECT * INTO pol FROM hft.posting_action_policy AS x
+ WHERE x.legal_entity_id=NEW.legal_entity_id AND x.site_id=NEW.site_id
+ AND x.warehouse_id=NEW.warehouse_id AND x.action_kind=NEW.kind
+ ORDER BY x.policy_revision DESC LIMIT 1 FOR SHARE;
+ IF pol.policy_revision IS NULL OR pol.policy_revision<>NEW.policy_revision
+ OR d.recorded_at<pol.valid_from OR d.recorded_at>=pol.valid_until
+ OR d.recorded_at<NEW.valid_from OR d.recorded_at>=NEW.valid_until
+ OR NEW.valid_until>pol.valid_until THEN
+   RAISE EXCEPTION 'P2_ACTION_POLICY_MISSING_OR_EXPIRED'; END IF;
+ IF NEW.kind='RECEIVE' THEN
+   SELECT g.authorization_revision,g.prepared_by,g.checked_by,g.authorized_by
+   INTO v_rev,v_maker,v_checker,v_approver
+   FROM hft.grn AS g WHERE g.id::text=NEW.document_id
+   AND g.legal_entity_id=NEW.legal_entity_id
+   AND g.warehouse_id=NEW.warehouse_id
+   AND g.status IN ('AUTHORIZED','PARTIALLY_RECEIVED') FOR SHARE;
+ ELSIF NEW.kind='ISSUE' THEN
+   SELECT i.authorization_revision,i.prepared_by,i.approved_by
+   INTO v_rev,v_maker,v_approver
+   FROM hft.material_issue AS i WHERE i.id::text=NEW.document_id
+   AND i.legal_entity_id=NEW.legal_entity_id AND i.warehouse_id=NEW.warehouse_id
+   AND i.status IN ('AUTHORIZED','ISSUED') FOR SHARE;
+ ELSIF NEW.kind='RETURN' THEN
+   SELECT mr.authorization_revision,mr.accepted_by,mr.evidence_reference
+   INTO v_rev,v_approver,v_evidence
+   FROM hft.material_return AS mr WHERE mr.id::text=NEW.document_id
+   AND mr.legal_entity_id=NEW.legal_entity_id AND mr.warehouse_id=NEW.warehouse_id
+   AND mr.status IN ('AUTHORIZED','RETURNED') FOR SHARE;
+ ELSIF NEW.kind='TRANSFER' THEN
+   SELECT t.revision,t.prepared_by,t.checked_by,t.approved_by
+   INTO v_rev,v_maker,v_checker,v_approver
+   FROM hft.ops_a2_transfer_document AS t
+   WHERE t.id::text=NEW.document_id
+   AND t.legal_entity_id=NEW.legal_entity_id
+   AND t.site_id=NEW.site_id AND t.warehouse_id=NEW.warehouse_id
+   AND t.status IN('AUTHORIZED','PARTIALLY_MOVED','MOVED')
+   AND t.approval_evidence_sha256=d.decision_evidence_sha256
+   FOR SHARE;
+ ELSE RAISE EXCEPTION 'P2_UNKNOWN_APPROVAL_ACTION'; END IF;
+ IF v_rev IS NULL OR v_rev<>NEW.document_revision
+ OR v_approver IS DISTINCT FROM NEW.approver_subject
+ OR COALESCE(v_maker,'')<>NEW.prepared_by
+ OR COALESCE(v_checker,'')<>NEW.checked_by
+ OR d.prepared_subject IS DISTINCT FROM NULLIF(NEW.prepared_by,'')
+ OR d.checked_subject IS DISTINCT FROM NULLIF(NEW.checked_by,'')
+ THEN RAISE EXCEPTION 'P2_APPROVAL_SOURCE_ROLE_OR_REVISION_MISMATCH'; END IF;
+ IF (pol.require_preparer AND (d.prepared_subject IS NULL OR d.prepared_session_id IS NULL))
+ OR (pol.require_checker AND (d.checked_subject IS NULL OR d.checked_session_id IS NULL))
+ OR (pol.require_inspector AND (d.inspector_subject IS NULL OR d.inspector_session_id IS NULL))
+ THEN RAISE EXCEPTION 'P2_MANDATORY_HUMAN_DUTY_ABSENT'; END IF;
+ IF d.prepared_subject IS NOT NULL THEN
+ maker_person:=hft.p2_qualified_human_v1(NEW.legal_entity_id,
+ d.prepared_subject,d.prepared_session_id,NEW.kind,'PREPARER',d.recorded_at); END IF;
+ IF d.checked_subject IS NOT NULL THEN
+ checker_person:=hft.p2_qualified_human_v1(NEW.legal_entity_id,
+ d.checked_subject,d.checked_session_id,NEW.kind,'CHECKER',d.recorded_at); END IF;
+ approver_person:=hft.p2_qualified_human_v1(NEW.legal_entity_id,
+ d.approver_subject,d.approver_session_id,NEW.kind,'APPROVER',d.recorded_at);
+ IF d.inspector_subject IS NOT NULL THEN
+ inspector_person:=hft.p2_qualified_human_v1(NEW.legal_entity_id,
+ d.inspector_subject,d.inspector_session_id,NEW.kind,'INSPECTOR',d.recorded_at); END IF;
+ SELECT login.person_id INTO actor_person FROM hft.approval_human_login AS login
+ WHERE login.legal_entity_id=NEW.legal_entity_id
+ AND login.actor_subject=NEW.actor_subject;
+ IF actor_person IS NULL THEN RAISE EXCEPTION 'P2_ACTOR_HUMAN_NOT_REGISTERED'; END IF;
+ IF pol.require_checker AND maker_person=checker_person THEN
+   RAISE EXCEPTION 'P2_CHECKER_HUMAN_NOT_INDEPENDENT'; END IF;
+ IF pol.require_independent_approver AND
+ (approver_person=actor_person OR approver_person=maker_person
+ OR approver_person=checker_person) THEN
+   RAISE EXCEPTION 'P2_APPROVER_HUMAN_NOT_INDEPENDENT'; END IF;
+ -- TRANSFER requires three independent qualified corporate people irrespective
+ -- of a legacy policy row permitting weaker V1 role separation.
+ IF NEW.kind='TRANSFER' AND (
+   maker_person IS NULL OR checker_person IS NULL OR approver_person IS NULL
+   OR actor_person IS NULL OR maker_person=checker_person
+   OR maker_person=approver_person OR checker_person=approver_person
+   OR approver_person=actor_person OR maker_person=actor_person
+   OR checker_person=actor_person)
+ THEN RAISE EXCEPTION 'OPS_A2_TRANSFER_HUMAN_PERSON_SEPARATION_DENIED'; END IF;
+ IF pol.require_independent_inspector AND NEW.kind='RETURN' AND
+ (inspector_person IS NULL OR inspector_person=approver_person OR
+  inspector_person=actor_person OR inspector_person=maker_person OR
+  inspector_person=checker_person)
+ THEN RAISE EXCEPTION 'P2_INSPECTOR_HUMAN_NOT_INDEPENDENT'; END IF;
+ IF NEW.kind='RETURN' AND (
+ NEW.inspection_evidence_id='' OR v_evidence<>NEW.inspection_evidence_id
+ OR d.inspection_evidence_id<>NEW.inspection_evidence_id OR
+ inspector_person IS NULL OR NOT EXISTS (
+ SELECT 1 FROM hft.return_inspection_attestation AS att
+ JOIN hft.governance_evidence_manifest AS signed
+ ON signed.manifest_id=att.manifest_id AND signed.purpose='RETURN_INSPECTION'
+ WHERE att.legal_entity_id=NEW.legal_entity_id
+ AND att.return_document_id=NEW.document_id
+ AND att.approval_id=NEW.approval_id AND att.approval_revision=NEW.approval_revision
+ AND att.evidence_id=NEW.inspection_evidence_id
+ AND signed.payload->>'evidenceSha256'=att.evidence_sha256
+ AND signed.payload->>'decisionSha256'=d.decision_evidence_sha256
+ AND att.inspector_subject=d.inspector_subject
+ AND att.inspector_session_id=d.inspector_session_id)
+ ) THEN RAISE EXCEPTION 'P2_RETURN_INSPECTION_AUTHORITY_INVALID'; END IF;
+ RETURN NULL;
+END $old_gov$
+ THEN RAISE EXCEPTION 'HF116_SOURCE_PREREQUISITE_DRIFT'; END IF;
+END $pins$;
+-- No backfill: old records without evidence remain old records. Strict new policy
+-- cannot issue a decision until the independent duties are actually bound.
+ALTER TABLE hft.material_issue ADD COLUMN checked_by text;
+ALTER TABLE hft.material_return ADD COLUMN prepared_by text, ADD COLUMN checked_by text;
+ALTER TABLE hft.material_issue ADD CONSTRAINT hf116_issue_duties_distinct CHECK(checked_by IS NULL OR (checked_by<>prepared_by AND (approved_by IS NULL OR checked_by<>approved_by)));
+ALTER TABLE hft.material_return ADD CONSTRAINT hf116_return_duties_distinct CHECK((prepared_by IS NULL OR checked_by IS NULL OR prepared_by<>checked_by) AND (prepared_by IS NULL OR accepted_by IS NULL OR prepared_by<>accepted_by) AND (checked_by IS NULL OR accepted_by IS NULL OR checked_by<>accepted_by));
+CREATE OR REPLACE FUNCTION hft.p2_bump_source_revision_v1() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $hf116_header$
+BEGIN
+ IF TG_TABLE_NAME='grn' THEN
+  IF (NEW.supplier_id,NEW.invoice_id,NEW.invoice_key,NEW.invoice_date,
+      NEW.warehouse_id,NEW.authorized_by,NEW.physical_receipt_id,NEW.prepared_by,NEW.checked_by)
+     IS DISTINCT FROM
+     (OLD.supplier_id,OLD.invoice_id,OLD.invoice_key,OLD.invoice_date,
+      OLD.warehouse_id,OLD.authorized_by,OLD.physical_receipt_id,OLD.prepared_by,OLD.checked_by)
+  THEN NEW.authorization_revision:=OLD.authorization_revision+1; END IF;
+ ELSIF TG_TABLE_NAME='material_issue' THEN
+  IF (NEW.employee_id,NEW.warehouse_id,NEW.purpose,NEW.approved_by,NEW.prepared_by,NEW.work_order_id,NEW.checked_by)
+     IS DISTINCT FROM
+     (OLD.employee_id,OLD.warehouse_id,OLD.purpose,OLD.approved_by,OLD.prepared_by,OLD.work_order_id,OLD.checked_by)
+  THEN NEW.authorization_revision:=OLD.authorization_revision+1; END IF;
+ ELSIF TG_TABLE_NAME='material_return' THEN
+  IF (NEW.issue_id,NEW.condition,NEW.accepted_by,NEW.evidence_reference,NEW.prepared_by,NEW.checked_by)
+     IS DISTINCT FROM
+     (OLD.issue_id,OLD.condition,OLD.accepted_by,OLD.evidence_reference,OLD.prepared_by,OLD.checked_by)
+  THEN NEW.authorization_revision:=OLD.authorization_revision+1; END IF;
+ END IF;
+ RETURN NEW;
+END $hf116_header$;
+CREATE OR REPLACE FUNCTION hft.p2_assert_governed_approval_v1() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $hf116_gov$
+DECLARE
+ d hft.protected_approval_decision%ROWTYPE;
+ pol hft.posting_action_policy%ROWTYPE;
+ v_rev bigint; v_maker text:='';v_checker text:='';v_approver text;v_evidence text:='';
+ maker_person text;checker_person text;approver_person text;inspector_person text;actor_person text;
+BEGIN
+ SELECT * INTO d FROM hft.protected_approval_decision
+ WHERE legal_entity_id=NEW.legal_entity_id AND approval_id=NEW.approval_id
+ AND approval_revision=NEW.approval_revision FOR SHARE;
+ IF d.approval_id IS NULL OR d.policy_revision<>NEW.policy_revision
+ OR d.source_revision<>NEW.document_revision
+ OR d.payload_sha256<>NEW.payload_sha256
+ OR d.approver_subject<>NEW.approver_subject
+ OR d.inspection_evidence_id<>NEW.inspection_evidence_id
+ THEN RAISE EXCEPTION 'P2_GOVERNED_APPROVAL_DECISION_MISSING_OR_FORGED'; END IF;
+ SELECT * INTO pol FROM hft.posting_action_policy AS x
+ WHERE x.legal_entity_id=NEW.legal_entity_id AND x.site_id=NEW.site_id
+ AND x.warehouse_id=NEW.warehouse_id AND x.action_kind=NEW.kind
+ ORDER BY x.policy_revision DESC LIMIT 1 FOR SHARE;
+ IF pol.policy_revision IS NULL OR pol.policy_revision<>NEW.policy_revision
+ OR d.recorded_at<pol.valid_from OR d.recorded_at>=pol.valid_until
+ OR d.recorded_at<NEW.valid_from OR d.recorded_at>=NEW.valid_until
+ OR NEW.valid_until>pol.valid_until THEN
+   RAISE EXCEPTION 'P2_ACTION_POLICY_MISSING_OR_EXPIRED'; END IF;
+ IF NEW.kind='RECEIVE' THEN
+   SELECT g.authorization_revision,g.prepared_by,g.checked_by,g.authorized_by
+   INTO v_rev,v_maker,v_checker,v_approver
+   FROM hft.grn AS g WHERE g.id::text=NEW.document_id
+   AND g.legal_entity_id=NEW.legal_entity_id
+   AND g.warehouse_id=NEW.warehouse_id
+   AND g.status IN ('AUTHORIZED','PARTIALLY_RECEIVED') FOR SHARE;
+ ELSIF NEW.kind='ISSUE' THEN
+   SELECT i.authorization_revision,i.prepared_by,i.checked_by,i.approved_by
+   INTO v_rev,v_maker,v_checker,v_approver
+   FROM hft.material_issue AS i WHERE i.id::text=NEW.document_id
+   AND i.legal_entity_id=NEW.legal_entity_id AND i.warehouse_id=NEW.warehouse_id
+   AND i.status IN ('AUTHORIZED','ISSUED') FOR SHARE;
+ ELSIF NEW.kind='RETURN' THEN
+   SELECT mr.authorization_revision,mr.prepared_by,mr.checked_by,mr.accepted_by,mr.evidence_reference
+   INTO v_rev,v_maker,v_checker,v_approver,v_evidence
+   FROM hft.material_return AS mr WHERE mr.id::text=NEW.document_id
+   AND mr.legal_entity_id=NEW.legal_entity_id AND mr.warehouse_id=NEW.warehouse_id
+   AND mr.status IN ('AUTHORIZED','RETURNED') FOR SHARE;
+ ELSIF NEW.kind='TRANSFER' THEN
+   SELECT t.revision,t.prepared_by,t.checked_by,t.approved_by
+   INTO v_rev,v_maker,v_checker,v_approver
+   FROM hft.ops_a2_transfer_document AS t
+   WHERE t.id::text=NEW.document_id
+   AND t.legal_entity_id=NEW.legal_entity_id
+   AND t.site_id=NEW.site_id AND t.warehouse_id=NEW.warehouse_id
+   AND t.status IN('AUTHORIZED','PARTIALLY_MOVED','MOVED')
+   AND t.approval_evidence_sha256=d.decision_evidence_sha256
+   FOR SHARE;
+ ELSE RAISE EXCEPTION 'P2_UNKNOWN_APPROVAL_ACTION'; END IF;
+ IF v_rev IS NULL OR v_rev<>NEW.document_revision
+ OR v_approver IS DISTINCT FROM NEW.approver_subject
+ OR COALESCE(v_maker,'')<>NEW.prepared_by
+ OR COALESCE(v_checker,'')<>NEW.checked_by
+ OR d.prepared_subject IS DISTINCT FROM NULLIF(NEW.prepared_by,'')
+ OR d.checked_subject IS DISTINCT FROM NULLIF(NEW.checked_by,'')
+ THEN RAISE EXCEPTION 'P2_APPROVAL_SOURCE_ROLE_OR_REVISION_MISMATCH'; END IF;
+ IF (pol.require_preparer AND (d.prepared_subject IS NULL OR d.prepared_session_id IS NULL))
+ OR (pol.require_checker AND (d.checked_subject IS NULL OR d.checked_session_id IS NULL))
+ OR (pol.require_inspector AND (d.inspector_subject IS NULL OR d.inspector_session_id IS NULL))
+ THEN RAISE EXCEPTION 'P2_MANDATORY_HUMAN_DUTY_ABSENT'; END IF;
+ IF d.prepared_subject IS NOT NULL THEN
+ maker_person:=hft.p2_qualified_human_v1(NEW.legal_entity_id,
+ d.prepared_subject,d.prepared_session_id,NEW.kind,'PREPARER',d.recorded_at); END IF;
+ IF d.checked_subject IS NOT NULL THEN
+ checker_person:=hft.p2_qualified_human_v1(NEW.legal_entity_id,
+ d.checked_subject,d.checked_session_id,NEW.kind,'CHECKER',d.recorded_at); END IF;
+ approver_person:=hft.p2_qualified_human_v1(NEW.legal_entity_id,
+ d.approver_subject,d.approver_session_id,NEW.kind,'APPROVER',d.recorded_at);
+ IF d.inspector_subject IS NOT NULL THEN
+ inspector_person:=hft.p2_qualified_human_v1(NEW.legal_entity_id,
+ d.inspector_subject,d.inspector_session_id,NEW.kind,'INSPECTOR',d.recorded_at); END IF;
+ SELECT login.person_id INTO actor_person FROM hft.approval_human_login AS login
+ WHERE login.legal_entity_id=NEW.legal_entity_id
+ AND login.actor_subject=NEW.actor_subject;
+ IF actor_person IS NULL THEN RAISE EXCEPTION 'P2_ACTOR_HUMAN_NOT_REGISTERED'; END IF;
+ IF pol.require_checker AND maker_person=checker_person THEN
+   RAISE EXCEPTION 'P2_CHECKER_HUMAN_NOT_INDEPENDENT'; END IF;
+ IF pol.require_independent_approver AND
+ (approver_person=actor_person OR approver_person=maker_person
+ OR approver_person=checker_person) THEN
+   RAISE EXCEPTION 'P2_APPROVER_HUMAN_NOT_INDEPENDENT'; END IF;
+ -- TRANSFER requires three independent qualified corporate people irrespective
+ -- of a legacy policy row permitting weaker V1 role separation.
+ IF NEW.kind='TRANSFER' AND (
+   maker_person IS NULL OR checker_person IS NULL OR approver_person IS NULL
+   OR actor_person IS NULL OR maker_person=checker_person
+   OR maker_person=approver_person OR checker_person=approver_person
+   OR approver_person=actor_person OR maker_person=actor_person
+   OR checker_person=actor_person)
+ THEN RAISE EXCEPTION 'OPS_A2_TRANSFER_HUMAN_PERSON_SEPARATION_DENIED'; END IF;
+ IF pol.require_independent_inspector AND NEW.kind='RETURN' AND
+ (inspector_person IS NULL OR inspector_person=approver_person OR
+  inspector_person=actor_person OR inspector_person=maker_person OR
+  inspector_person=checker_person)
+ THEN RAISE EXCEPTION 'P2_INSPECTOR_HUMAN_NOT_INDEPENDENT'; END IF;
+ IF NEW.kind='RETURN' AND (
+ NEW.inspection_evidence_id='' OR v_evidence<>NEW.inspection_evidence_id
+ OR d.inspection_evidence_id<>NEW.inspection_evidence_id OR
+ inspector_person IS NULL OR NOT EXISTS (
+ SELECT 1 FROM hft.return_inspection_attestation AS att
+ JOIN hft.governance_evidence_manifest AS signed
+ ON signed.manifest_id=att.manifest_id AND signed.purpose='RETURN_INSPECTION'
+ WHERE att.legal_entity_id=NEW.legal_entity_id
+ AND att.return_document_id=NEW.document_id
+ AND att.approval_id=NEW.approval_id AND att.approval_revision=NEW.approval_revision
+ AND att.evidence_id=NEW.inspection_evidence_id
+ AND signed.payload->>'evidenceSha256'=att.evidence_sha256
+ AND signed.payload->>'decisionSha256'=d.decision_evidence_sha256
+ AND att.inspector_subject=d.inspector_subject
+ AND att.inspector_session_id=d.inspector_session_id)
+ ) THEN RAISE EXCEPTION 'P2_RETURN_INSPECTION_AUTHORITY_INVALID'; END IF;
+ RETURN NULL;
+END $hf116_gov$;
+CREATE FUNCTION hft.hf116_duty_mutation_guard_v1() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $guard$
+BEGIN
+ IF TG_RELID NOT IN('hft.material_issue'::regclass,'hft.material_return'::regclass) OR TG_OP<>'UPDATE' OR TG_WHEN<>'BEFORE' OR TG_LEVEL<>'STATEMENT' THEN RAISE EXCEPTION 'HF116_DUTY_TRIGGER_DENIED'; END IF;
+ IF current_user='hft_r1_posting_owner' THEN RAISE EXCEPTION 'HF116_DUTY_MUTATION_DENIED' USING ERRCODE='42501'; END IF;
+ RETURN NULL;
+END $guard$;
+REVOKE ALL ON FUNCTION hft.hf116_duty_mutation_guard_v1() FROM PUBLIC,hft_r1_app_runtime,hft_r1_posting_owner;
+CREATE TRIGGER hf116_duty_mutation_guard BEFORE UPDATE OF checked_by ON hft.material_issue FOR EACH STATEMENT EXECUTE FUNCTION hft.hf116_duty_mutation_guard_v1();
+CREATE TRIGGER hf116_duty_mutation_guard BEFORE UPDATE OF prepared_by,checked_by ON hft.material_return FOR EACH STATEMENT EXECUTE FUNCTION hft.hf116_duty_mutation_guard_v1();
+ALTER TABLE hft.material_issue ENABLE ALWAYS TRIGGER hf116_duty_mutation_guard;
+ALTER TABLE hft.material_return ENABLE ALWAYS TRIGGER hf116_duty_mutation_guard;
+-- COUNT is evidence only; keep its two actual entrypoints under the existing NOLOGIN owner.
+GRANT SELECT ON hft.p0_count_epoch,hft.p0_count_snapshot,hft.p0_count_counter_grant,hft.p0_count_observation,hft.p0_count_proof_nonce,hft.p0_count_audit TO hft_r1_posting_owner;
+GRANT INSERT ON hft.p0_count_observation,hft.p0_count_proof_nonce,hft.p0_count_audit TO hft_r1_posting_owner;
+GRANT CREATE ON SCHEMA hft TO hft_r1_posting_owner;
+ALTER FUNCTION hft.p0_append_count_observation_v1(jsonb,jsonb) OWNER TO hft_r1_posting_owner;
+ALTER FUNCTION hft.p0_reconcile_count_observation_v1(jsonb,jsonb) OWNER TO hft_r1_posting_owner;
+REVOKE CREATE ON SCHEMA hft FROM hft_r1_posting_owner;
+DO $lock_preflight$ DECLARE target record; owner_oid oid;
+BEGIN
+ SELECT oid INTO owner_oid FROM pg_roles WHERE rolname='hft_r1_posting_owner' AND NOT(rolcanlogin OR rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication);
+ IF owner_oid IS NULL THEN RAISE EXCEPTION 'HF116_POSTING_OWNER_DENIED'; END IF;
+ FOR target IN SELECT * FROM (VALUES ('hft.employee'::regclass,'employee_id'),('hft.governance_evidence_manifest'::regclass,'manifest_id'),('hft.ops_a2_account_provision_order'::regclass,'order_id'),('hft.ops_a2_independent_scope_v1'::regclass,'order_id'),('hft.approval_human_login'::regclass,'actor_subject'),('hft.approval_human'::regclass,'person_id'),('hft.p0_count_epoch'::regclass,'session_id'),('hft.p0_count_counter_grant'::regclass,'person_id')) v(relation,column_name)
+ LOOP
+  IF EXISTS(SELECT 1 FROM pg_class c WHERE c.oid=target.relation AND pg_has_role(owner_oid,c.relowner,'MEMBER'))
+   OR NOT has_table_privilege(owner_oid,target.relation,'SELECT')
+   OR has_any_column_privilege(owner_oid,target.relation,'UPDATE')
+   OR NOT EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=target.relation AND a.attname=target.column_name AND a.attnum>0 AND NOT a.attisdropped)
+  THEN RAISE EXCEPTION 'HF116_LOCK_RELATION_OR_ACL_INVALID:%',target.relation; END IF;
+ END LOOP;
+END $lock_preflight$;
+CREATE FUNCTION hft.hf116_lock_column_guard_v1() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $guard$
+BEGIN
+ IF TG_OP<>'UPDATE' OR TG_LEVEL<>'STATEMENT' OR TG_WHEN<>'BEFORE' OR TG_RELID NOT IN('hft.employee'::regclass,'hft.governance_evidence_manifest'::regclass,'hft.ops_a2_account_provision_order'::regclass,'hft.ops_a2_independent_scope_v1'::regclass,'hft.approval_human_login'::regclass,'hft.approval_human'::regclass,'hft.p0_count_epoch'::regclass,'hft.p0_count_counter_grant'::regclass) THEN RAISE EXCEPTION 'HF116_LOCK_TRIGGER_CONTEXT_DENIED'; END IF;
+ IF current_user='hft_r1_posting_owner' THEN RAISE EXCEPTION 'HF116_LOCK_COLUMN_MUTATION_DENIED' USING ERRCODE='42501'; END IF;
+ RETURN NULL;
+END $guard$;
+REVOKE ALL ON FUNCTION hft.hf116_lock_column_guard_v1() FROM PUBLIC,hft_r1_app_runtime,hft_r1_posting_owner;
+CREATE TRIGGER hf116_lock_column_guard BEFORE UPDATE OF employee_id ON hft.employee FOR EACH STATEMENT EXECUTE FUNCTION hft.hf116_lock_column_guard_v1();
+ALTER TABLE hft.employee ENABLE ALWAYS TRIGGER hf116_lock_column_guard;
+GRANT UPDATE(employee_id) ON hft.employee TO hft_r1_posting_owner;
+CREATE TRIGGER hf116_lock_column_guard BEFORE UPDATE OF manifest_id ON hft.governance_evidence_manifest FOR EACH STATEMENT EXECUTE FUNCTION hft.hf116_lock_column_guard_v1();
+ALTER TABLE hft.governance_evidence_manifest ENABLE ALWAYS TRIGGER hf116_lock_column_guard;
+GRANT UPDATE(manifest_id) ON hft.governance_evidence_manifest TO hft_r1_posting_owner;
+CREATE TRIGGER hf116_lock_column_guard BEFORE UPDATE OF order_id ON hft.ops_a2_account_provision_order FOR EACH STATEMENT EXECUTE FUNCTION hft.hf116_lock_column_guard_v1();
+ALTER TABLE hft.ops_a2_account_provision_order ENABLE ALWAYS TRIGGER hf116_lock_column_guard;
+GRANT UPDATE(order_id) ON hft.ops_a2_account_provision_order TO hft_r1_posting_owner;
+CREATE TRIGGER hf116_lock_column_guard BEFORE UPDATE OF order_id ON hft.ops_a2_independent_scope_v1 FOR EACH STATEMENT EXECUTE FUNCTION hft.hf116_lock_column_guard_v1();
+ALTER TABLE hft.ops_a2_independent_scope_v1 ENABLE ALWAYS TRIGGER hf116_lock_column_guard;
+GRANT UPDATE(order_id) ON hft.ops_a2_independent_scope_v1 TO hft_r1_posting_owner;
+CREATE TRIGGER hf116_lock_column_guard BEFORE UPDATE OF actor_subject ON hft.approval_human_login FOR EACH STATEMENT EXECUTE FUNCTION hft.hf116_lock_column_guard_v1();
+ALTER TABLE hft.approval_human_login ENABLE ALWAYS TRIGGER hf116_lock_column_guard;
+GRANT UPDATE(actor_subject) ON hft.approval_human_login TO hft_r1_posting_owner;
+CREATE TRIGGER hf116_lock_column_guard BEFORE UPDATE OF person_id ON hft.approval_human FOR EACH STATEMENT EXECUTE FUNCTION hft.hf116_lock_column_guard_v1();
+ALTER TABLE hft.approval_human ENABLE ALWAYS TRIGGER hf116_lock_column_guard;
+GRANT UPDATE(person_id) ON hft.approval_human TO hft_r1_posting_owner;
+CREATE TRIGGER hf116_lock_column_guard BEFORE UPDATE OF session_id ON hft.p0_count_epoch FOR EACH STATEMENT EXECUTE FUNCTION hft.hf116_lock_column_guard_v1();
+ALTER TABLE hft.p0_count_epoch ENABLE ALWAYS TRIGGER hf116_lock_column_guard;
+GRANT UPDATE(session_id) ON hft.p0_count_epoch TO hft_r1_posting_owner;
+CREATE TRIGGER hf116_lock_column_guard BEFORE UPDATE OF person_id ON hft.p0_count_counter_grant FOR EACH STATEMENT EXECUTE FUNCTION hft.hf116_lock_column_guard_v1();
+ALTER TABLE hft.p0_count_counter_grant ENABLE ALWAYS TRIGGER hf116_lock_column_guard;
+GRANT UPDATE(person_id) ON hft.p0_count_counter_grant TO hft_r1_posting_owner;
+COMMIT;

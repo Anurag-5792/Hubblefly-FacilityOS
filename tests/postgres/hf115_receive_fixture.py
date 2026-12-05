@@ -8,7 +8,7 @@ import hashlib,hmac,json,secrets,time,uuid
 from decimal import Decimal
 import hf109_protected_integration_fixture as base
 
-def exercise(q,db,container,root,quote):
+def exercise(q,db,container,root,quote,continuation=None):
     assert db.startswith("hft_r1_disposable_hf109_")
     assert json.loads(base.run("inspect",container).stdout)[0]["HostConfig"]["NetworkMode"]=="none"
     oid=q("SELECT oid::text FROM pg_database WHERE datname=current_database();").stdout.strip()
@@ -191,5 +191,8 @@ COMMIT;""")
     assert replay.returncode,replay.stdout
     assert q("SELECT count(*) FROM hft.stock_entry").stdout.strip()=="2"
     print("HF115_PROTECTED_RECEIVE_PG18=PASS; two balanced ledger legs; persisted account 5.000000 version 1; replay denied",flush=True)
+
+    if continuation is not None:
+        continuation(q,db,container,root,quote,guarded,owner,call,cmd,keys,account,command)
 
 if __name__=="__main__":base.main(receive=True)

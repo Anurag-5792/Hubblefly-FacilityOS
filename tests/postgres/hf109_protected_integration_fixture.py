@@ -205,7 +205,7 @@ COMMIT;""")
             assert direct.returncode and "permission denied" in direct.stderr,direct.stderr
     print("HF109_SIGNED_UOM_PROOF=PASS; real P0 and RETURN proof verifier exact canonical literal, valid wrong-case MAC denied, runtime helper EXECUTE denied; no stock post",flush=True)
 
-def main(bridge=False,receive=False):
+def main(bridge=False,receive=False,receive_continuation=None):
     bootstrap=None
     try:
         run("run","-d","--rm","--network","none","--name",C,"-e","POSTGRES_HOST_AUTH_METHOD=trust","postgres:18.7")
@@ -326,7 +326,7 @@ GRANT hft_r1_governance_issuer TO hf115_issuer WITH INHERIT FALSE, SET FALSE;"""
         q(lock_source.replace(stop,guard,1))
         if receive:
             from hf115_receive_fixture import exercise
-            exercise(q,DB,C,ROOT,quoted)
+            exercise(q,DB,C,ROOT,quoted,continuation=receive_continuation)
         elif bridge:
             from hf111_employee_bridge_fixture import exercise
             exercise(q,DB,C,ROOT,quoted)
