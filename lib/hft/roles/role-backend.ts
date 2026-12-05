@@ -1,3 +1,4 @@
+import {providerCompatibleCatalog} from '../live/provider-crypto-admission.ts';
 import {employeeLoginAttempt,employeeLoginProfileAdmitted} from '../live/employee-login-profile.ts';
 import {isRoleQualificationAttempt,assertRoleQualificationProfile,assertQualificationConnection,QUAL077_PROFILE}
  from './role-isolated-profile.ts';
@@ -208,9 +209,13 @@ SELECT current_database() AS db,session_user AS db_login,
   WHERE a.attrelid=pg_catalog.to_regclass('hft.stock_account') AND a.attnum>0 AND NOT a.attisdropped
    AND pg_catalog.has_column_privilege(current_user,a.attrelid,a.attnum,'SELECT')) AS stock_account_read
 `;
+export function compatibleRoleCatalogSql(e:RoleBackendEnv={}){
+ return providerCompatibleCatalog(ROLE_BACKEND_CATALOG_SQL,e);
+}
 export type RoleDatabaseIdentity=Readonly<{database:string;oid:string;address:string;port:number}>;
 type Catalog=Readonly<{
  db_oid:string;server_address:string;server_port:number;
+ crypto_safe?:boolean;crypto_present?:boolean;secret_safe?:boolean;
  protected_column_write_count:number;binding_column_write_count:number;audit_column_write_count:number;
  scope_unauthorized_write:boolean;
  missing_required_schemas:string[];secret_schema_present:boolean;enforcement:unknown;replication_mode:string;
@@ -236,17 +241,19 @@ export async function assertRoleConnection(client:RoleSqlClient,
  // Retained Neon terminates TLS at its proxy; verify the actual client socket.
  // The separately admitted CLI profile keeps its original backend TLS requirement.
  if(!isolated)assertVerifiedLiveTls(client,env.HFT_ROLE_PG_HOST!,Number(env.HFT_ROLE_PG_PORT));
- const result=await client.query<Catalog>(ROLE_BACKEND_CATALOG_SQL);
+ const employee=employeeLoginProfileAdmitted(env);
+ const result=await client.query<Catalog>(employee?compatibleRoleCatalogSql(env):ROLE_BACKEND_CATALOG_SQL);
  const v=result.rows[0];
  // Canonical 0001–0006 + role bootstrap is the minimum Roles-only target.
  // The actual catalog must prove hft_secret absent, not merely omit it from a required list.
  if(v&&Array.isArray(v.missing_required_schemas)){
   if(rolesOnly){
-   if(v.missing_required_schemas.length!==1||v.missing_required_schemas[0]!=='hft_secret'||v.secret_schema_present!==false)
-    throw Error('ROLE_REQUIRED_SCHEMAS_NOT_INSTALLED');
+   const legacy=v.missing_required_schemas.length===1&&v.missing_required_schemas[0]==='hft_secret'&&v.secret_schema_present===false;
+    const additive=employee&&v.missing_required_schemas.length===0&&v.secret_schema_present===true&&v.crypto_present===true&&v.secret_safe===true;
+    if(!legacy&&!additive)throw Error('ROLE_REQUIRED_SCHEMAS_NOT_INSTALLED');
   }else if(v.missing_required_schemas.length)throw Error('ROLE_REQUIRED_SCHEMAS_NOT_INSTALLED');
  }
- if(result.rows.length!==1||!v||!Array.isArray(v.missing_required_schemas)||
+ if(result.rows.length!==1||!v||(employee&&v.crypto_safe!==true)||!Array.isArray(v.missing_required_schemas)||
   typeof v.db_oid!=='string'||!/^\d+$/.test(v.db_oid)||Number(v.db_oid)<1||
   typeof v.server_address!=='string'||!isIP(v.server_address)||
   !Number.isInteger(v.server_port)||v.server_port<1||v.server_port>65535||
