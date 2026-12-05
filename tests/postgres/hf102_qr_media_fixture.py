@@ -98,6 +98,9 @@ GRANT USAGE ON SCHEMA hft TO hft_engineering;
 ALTER TABLE hft.item_version_current_primary OWNER TO hft_engineering;
 ALTER FUNCTION hft.hf102_primary_link_v1() OWNER TO hft_engineering;
 ALTER FUNCTION hft.hf102_primary_revoke_v1() OWNER TO hft_engineering;""")
+            # Reproduce exact retained HF100 closed ACLs, independently read
+            # back for these 25 original helper signatures. No new grants.
+            q("REVOKE EXECUTE ON FUNCTION hft.assert_account_reconstruction_v2(),hft.assert_command_seal_v1(uuid),hft.assert_grn_receipt_cumulative_v2(uuid),hft.block_postseal_entry_insert_v1(),hft.deny_fact_mutation(),hft.deny_posted_grn_header_rewrite_v1(),hft.deny_posted_grn_line_rewrite_v1(),hft.deny_posted_invoice_header_rewrite_v1(),hft.deny_posted_invoice_line_rewrite_v1(),hft.deny_posted_receipt_mutation_v1(),hft.deny_stock_account_identity_change_v1(),hft.enforce_grn_cumulative_trigger_v2(),hft.enforce_original_issue_line_v3(),hft.enforce_stock_command_parent_v3(),hft.format_signed_micro_v2(bigint),hft.lock_posting_gate_for_mutation(),hft.lock_seal_posting_dependencies_v2(uuid),hft.require_balanced_command(),hft.require_command_completion(),hft.require_command_entries(),hft.require_stock_command_seal_v1(),hft.seal_stock_command_v1(uuid),hft.verify_invoice_line_reconstruction_v2(),hft.verify_posted_invoice_receipt_v2(),hft.verify_stock_entry_account_v2() FROM PUBLIC;")
             meta=json.loads(f.run("inspect",f.C).stdout)[0]
             assert meta["HostConfig"]["NetworkMode"]=="none" and not meta["HostConfig"]["PortBindings"]
             oid=q("SELECT oid::text FROM pg_database WHERE datname=current_database();").stdout.strip()
