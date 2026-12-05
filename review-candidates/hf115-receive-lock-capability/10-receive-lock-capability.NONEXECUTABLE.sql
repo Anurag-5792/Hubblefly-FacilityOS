@@ -96,4 +96,11 @@ END $existing_guard$;
 GRANT UPDATE(warehouse_id) ON hft.warehouse TO hft_r1_posting_owner;
 GRANT UPDATE(id) ON hft.site TO hft_r1_posting_owner;
 GRANT UPDATE(id) ON hft.legal_entity TO hft_r1_posting_owner;
+-- The protected writer invokes this exact existing cumulative receipt validator.
+GRANT EXECUTE ON FUNCTION hft.assert_grn_receipt_cumulative_v2(uuid) TO hft_r1_posting_owner;
+DO $helper_acl$ BEGIN
+ IF has_function_privilege('hft_r1_app_runtime','hft.assert_grn_receipt_cumulative_v2(uuid)','EXECUTE')
+ OR NOT has_function_privilege('hft_r1_posting_owner','hft.assert_grn_receipt_cumulative_v2(uuid)','EXECUTE')
+ THEN RAISE EXCEPTION 'HF115_RECEIVE_VALIDATOR_ACL_INVALID'; END IF;
+END $helper_acl$;
 COMMIT;
