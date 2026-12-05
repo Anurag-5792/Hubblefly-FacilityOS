@@ -117,7 +117,7 @@ INSERT INTO hft.item_version_photo_link(legal_entity_id,item_code,version_code,m
     assert call(dict(action="READ_RECEIPT_SOURCE",requestId=issue["requestId"]))==saved
     assert q("SELECT count(*) FROM hft.stock_entry").stdout.strip()=="0"
     print("HF115_INVOICE_GRN_QC_SOURCE=PASS",flush=True)
-    # Independently signed synthetic approval and a zero-only account fixture.
+    # Synthetic independent approval/decision records and a zero-only account fixture.
     # Real account provisioning and corporate approval issuance are not claimed.
     actor,approver,checker="HF102-BUYER-SUB","HF102-OWNER-SUB","HF102-CHECKER-SUB"
     for person,duty in [("HF102-BUYER-PERSON","PREPARER"),("HF102-CHECKER-PERSON","CHECKER"),("HF102-OWNER-PERSON","APPROVER")]:
@@ -135,7 +135,9 @@ INSERT INTO hft.item_version_photo_link(legal_entity_id,item_code,version_code,m
     q("BEGIN; INSERT INTO hft.protected_stock_approval(legal_entity_id,approval_id,approval_revision,approved,kind,document_id,source_action_key,document_revision,site_id,warehouse_id,item_code,location_id,quantity_micro,actor_subject,approver_subject,prepared_by,checked_by,policy_generation,condition,inspection_evidence_id,payload_sha256,approved_scope_sha256,valid_from,valid_until,policy_revision) VALUES("+vals(e,approval)+",1,true,"+vals("RECEIVE",one["grnId"],p["sourceActionKey"],p["sourceRevision"],s,w,"PART1","BIN1",5000000,actor,approver,actor,checker,generation,"GOOD",p["inspectionEvidenceId"],digest,p["approvedPayloadSha256"])+",now()-interval '1 minute',now()+interval '10 minutes',1); INSERT INTO hft.protected_approval_decision(legal_entity_id,approval_id,approval_revision,policy_revision,source_revision,payload_sha256,prepared_subject,prepared_session_id,checked_subject,checked_session_id,approver_subject,approver_session_id,inspection_evidence_id,decision_evidence_sha256) VALUES("+vals(e,approval)+",1,1,"+vals(p["sourceRevision"],digest,actor,"sess-"+actor,checker,"sess-"+checker,approver,"sess-"+approver,p["inspectionEvidenceId"],"e"*64)+"); COMMIT;")
     keys=[secrets.token_bytes(32),secrets.token_bytes(32)]
     for table,key in zip(["p0_stores_proof_key","invocation_key"],keys):
-        owner("INSERT INTO hft_secret."+table+"(key_version,key_bytes,not_before,not_after) VALUES(1,decode("+quote(key.hex())+",'hex'),now()-interval '1 day',now()+interval '1 day')")
+        sql="INSERT INTO hft_secret."+table+"(key_version,key_bytes,not_before,not_after) VALUES(1,decode("+quote(key.hex())+",'hex'),now()-interval '1 day',now()+interval '1 day')"
+        if table=="p0_stores_proof_key":q(sql+";")
+        else:owner(sql)
     def proof(domain,d,key):
         now=int(time.time());v=dict(proofVersion=domain,actorSubject=actor,sessionId="sess-"+actor,payloadSha256=d,issuedAt=str(now),expiresAt=str(now+35),nonce=secrets.token_hex(24),keyVersion="1")
         v["macSha256"]=hmac.new(key,lp(list(v.values())),hashlib.sha256).hexdigest();return v
