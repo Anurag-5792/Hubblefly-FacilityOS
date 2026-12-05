@@ -1,0 +1,131 @@
+'use client';
+import Link from 'next/link';
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
+import s from '../../administration.module.css';
+import {CatalogWorkspace} from '../catalog/catalog-workspace';
+
+type Kind='SUPPLIER'|'ITEM';
+type Intent='LIST'|'GET'|'REQUESTS'|'REVIEW_QUEUE';
+type Scope={legalEntityId:string;siteId:string;warehouseId:string};
+type Access={employeeId:string;legalEntityId:string;siteId:string;expiresAt:number;governedMastersEnabled?:boolean;masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[]};
+type Row={record_id:string;version:number|string;active:boolean;kind:Kind;values:Record<string,string>};
+type Change={request_id:string;record_id:string;kind:Kind;operation:string;expected_version:number|string;state:string;reason:string;requester_subject:string;payload_sha256:string;policy_revision?:string;proposed_values?:Record<string,string>};
+type Editor={operation:'CREATE'|'EDIT'|'ACTIVATE';recordId:string;expectedVersion:string;legalName:string;description:string;uom:string;controlType:string;reason:string};
+const endpoint='/api/hft/governed-masters',account='/api/hft/employee-account',marker='hf112.governed-master.unconfirmed';
+const titles={SUPPLIER:'Supplier Master',ITEM:'Item Master'};
+const moduleFor=(k:Kind)=>k==='ITEM'?'ITEMS':'SUPPLIERS';
+const fresh:Editor={operation:'CREATE',recordId:'',expectedVersion:'0',legalName:'',description:'',uom:'',controlType:'NONE',reason:''};
+const messages:Record<string,string>={
+ HF111_ACCESS_DENIED:'Your current employee role or governed scope does not permit this operation.',
+ HF111_INDEPENDENT_REVIEW_REQUIRED:'A separately qualified reviewer must decide this request. Self-approval is not permitted.',
+ HF111_REVISION_OR_STATE_CONFLICT:'The record or request has changed. Reload the canonical source.',
+ HF111_COMMIT_UNCONFIRMED:'The original operation needs reconciliation before another mutation.',
+ HF101_SESSION_REQUIRED:'Session expired or revoked. Sign in again.',
+ HF111_SOURCE_UNAVAILABLE:'The protected master service is unavailable or not yet admitted.',
+ HF111_INPUT_DENIED:'Check the required fields, literal UOM and identifier format.',
+ HF112_ITEM_DESCRIPTION_ONLY:'Existing UOM and tracking type must remain unchanged. Reload the item revision.',
+ HF112_MASTER_ACTION_DENIED:'This action is outside the admitted master workflow.',
+ HF112_PROTECTED_HISTORY:'Existing protected item history prevents this edit under the current P3 policy.'
+};
+class Failure extends Error{constructor(readonly status:number,readonly code:string){super(messages[code]??'The protected request was rejected or unavailable.');}}
+async function post(path:string,payload:unknown,signal:AbortSignal){
+ const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal});
+ const v=await r.json();if(!r.ok)throw new Failure(r.status,String(v.code??''));return v;
+}
+function warehouses(a:Access,k:Kind){return [...new Set([...a.registrationWarehouses,...a.scopes.filter(x=>x.permissions.includes('module.'+moduleFor(k)+'.read')).map(x=>x.warehouseId)])];}
+function authorized(a:Access,k:Kind,w:string,action:string){return a.registrationWarehouses.includes(w)||a.scopes.some(x=>x.warehouseId===w&&x.permissions.includes('module.'+moduleFor(k)+'.'+action)&&x.permissions.includes('module.'+moduleFor(k)+'.read'));}
+export default function GovernedMasters(){
+ const [readOnly,setReadOnly]=useState(false);
+ const [access,setAccess]=useState<Access|null>(null),[kind,setKind]=useState<Kind>('SUPPLIER'),[warehouse,setWarehouse]=useState(''),[search,setSearch]=useState('');
+ const [rows,setRows]=useState<Row[]|null>(null),[requests,setRequests]=useState<Change[]|null>(null),[queue,setQueue]=useState<Change[]|null>(null);
+ const [selected,setSelected]=useState<Row|null>(null),[editor,setEditor]=useState<Editor|null>(null),[review,setReview]=useState<Change|null>(null);
+ const [reason,setReason]=useState(''),[evidence,setEvidence]=useState(''),[message,setMessage]=useState('Checking verified employee access…'),[busy,setBusy]=useState(false),[pending,setPending]=useState('');
+ const control=useRef<AbortController|null>(null),locked=useRef(false),generation=useRef(0);
+ const clearDetail=()=>{setSelected(null);setEditor(null);setReview(null);setReason('');setEvidence('');};
+ const invalidate=useCallback(()=>{generation.current++;control.current?.abort();locked.current=false;},[]);
+ const forget=useCallback(()=>{invalidate();setBusy(false);setAccess(null);setWarehouse('');setRows(null);setRequests(null);setQueue(null);setSelected(null);setEditor(null);setReview(null);setReason('');setEvidence('');},[invalidate]);
+ const begin=()=>{if(locked.current)return null;locked.current=true;control.current?.abort();control.current=new AbortController();setBusy(true);return {n:++generation.current,signal:control.current.signal};};
+ const end=(n:number)=>{if(generation.current===n){locked.current=false;setBusy(false);}};
+ function report(e:unknown){if(e instanceof Failure&&(e.status===401||e.status===403))forget();setMessage(e instanceof Error?e.message:'Protected service unavailable.');}
+ useEffect(()=>{const c=new AbortController();
+  try{setPending(sessionStorage.getItem(marker)??'');}catch{setPending('Browser reconciliation storage unavailable');}
+  post(account,{action:'CONTEXT'},c.signal).then((a:Access)=>{
+   if(c.signal.aborted)return;
+   if(a.governedMastersEnabled!==true&&a.masterReadEnabled===true&&Array.isArray(a.registrationWarehouses)&&a.registrationWarehouses.length>0&&Number.isSafeInteger(a.expiresAt)&&a.expiresAt>Date.now()/1000){setReadOnly(true);return;}
+   if(a.governedMastersEnabled!==true||!Array.isArray(a.registrationWarehouses)||!Array.isArray(a.scopes)||!Number.isSafeInteger(a.expiresAt)||a.expiresAt<=Date.now()/1000)throw Error('Governed master access has not been admitted.');
+   const k=warehouses(a,'SUPPLIER').length?'SUPPLIER':'ITEM';
+   if(!warehouses(a,k).length)throw Error('No governed master scope is assigned.');
+   setKind(k);setAccess(a);setWarehouse(warehouses(a,k)[0]);setMessage('Employee access verified.');
+  }).catch(e=>{if(!c.signal.aborted){forget();setMessage(e.message);}});
+  return()=>{c.abort();invalidate();};
+ },[forget,invalidate]);
+ useEffect(()=>{if(!access)return;const t=setTimeout(()=>{forget();setMessage('Session expired. Sign in again.');},Math.max(0,access.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[access,forget]);
+ const scope:Scope|null=access&&warehouse?{legalEntityId:access.legalEntityId,siteId:access.siteId,warehouseId:warehouse}:null;
+ const canCreate=!!access&&authorized(access,kind,warehouse,'create'),canUpdate=!!access&&authorized(access,kind,warehouse,'update');
+ async function read(intent:Intent,id?:string,q=search.trim()){
+  if(!scope)return;const run=begin();if(!run)return;
+  if(intent==='LIST'){setRows(null);clearDetail();}else if(intent==='GET')clearDetail();else if(intent==='REQUESTS')setRequests(null);else{setQueue(null);setReview(null);}
+  try{
+   const v=await post(endpoint,{action:'READ',payload:{intent,kind,...scope,search:intent==='LIST'?q:'',...(id?{recordId:id}:{})}},run.signal);
+   if(run.n!==generation.current)return;
+   if(v.state!=='AVAILABLE'||!Array.isArray(v.records)||v.records.length>50||v.records.some((x:{kind?:string})=>x.kind!==kind))throw Error('Canonical readback unavailable.');
+   if(intent==='LIST')setRows(v.records);
+   else if(intent==='GET'){if(v.records.length!==1||v.records[0].record_id!==id)throw Error('Record not found in current scope.');setSelected(v.records[0]);}
+   else if(intent==='REQUESTS')setRequests(v.records);else setQueue(v.records);
+   setMessage('Canonical records verified. Up to 50 records per query.');
+  }catch(e){if(run.n===generation.current)report(e);}finally{end(run.n);}
+ }
+ useEffect(()=>{if(access&&warehouse)void read('LIST',undefined,'');},[access,warehouse,kind]); // eslint-disable-line react-hooks/exhaustive-deps
+ function clearPending(){sessionStorage.removeItem(marker);setPending('');}
+ async function mutate(payload:unknown,id:string,success:(v:Record<string,unknown>)=>void){
+  if(pending||!scope)return;const run=begin();if(!run)return;
+  try{sessionStorage.setItem(marker,id);setPending(id);}catch{setPending('Browser reconciliation storage unavailable');setMessage('Cannot safely track this operation. No request sent.');end(run.n);return;}
+  try{const v=await post(endpoint,payload,run.signal);if(run.n!==generation.current)return;success(v);clearPending();}
+  catch(e){if(run.n===generation.current){
+   if(e instanceof Failure&&([400,401,403,415,422].includes(e.status)||['HF111_INDEPENDENT_REVIEW_REQUIRED','HF111_REVISION_OR_STATE_CONFLICT','HF112_ITEM_DESCRIPTION_ONLY','HF112_MASTER_ACTION_DENIED','HF112_PROTECTED_HISTORY'].includes(e.code))){try{clearPending();}catch{/* preserve marker */}}
+   report(e);if(!(e instanceof Failure))setMessage('Outcome not confirmed. Reconcile the original request before another mutation.');
+  }}finally{end(run.n);}
+ }
+ function submit(){
+  if(!editor||!scope)return;const id=crypto.randomUUID(),op=editor.operation;
+  const values=op==='ACTIVATE'?{}:kind==='SUPPLIER'?{legalName:editor.legalName.trim()}:{uom:editor.uom,controlType:editor.controlType,description:editor.description.trim()};
+  const payload={contractVersion:kind==='ITEM'?'HFT-R1-P3-ITEM-DESCRIPTION-V2':'HFT-R1-P3-MASTER-V1',requestId:id,kind,operation:op,...scope,recordId:editor.recordId,expectedVersion:editor.expectedVersion,reason:editor.reason.trim(),values};
+  void mutate({action:'SUBMIT',payload},id,v=>{if(v.state!=='PENDING_APPROVAL'||v.requestId!==id)throw Error('Request not verified.');setEditor(null);setRows(null);setSelected(null);setRequests(null);setMessage('Request saved and read back. Awaiting independent approval.');});
+ }
+ function decide(decision:'APPROVED'|'DENIED'){
+  if(!review||!scope||!review.policy_revision||!window.confirm('Record this independent decision?'))return;
+  const payload={decisionVersion:'HFT-R1-P3-NONEMPLOYEE-DECISION-V1',kind,requestId:review.request_id,requestPayloadSha256:review.payload_sha256,recordId:review.record_id,expectedVersion:String(review.expected_version),policyRevision:review.policy_revision,decision,evidenceSha256:evidence.trim(),reason:reason.trim(),...scope};
+  void mutate({action:'DECIDE',payload},review.request_id,v=>{if(!['APPLIED','DENIED'].includes(String(v.state))||v.requestId!==review.request_id||v.kind!==kind)throw Error('Decision not verified.');setReview(null);setQueue(null);setRows(null);setSelected(null);setReason('');setEvidence('');setMessage(v.state==='APPLIED'?'Independent approval applied and canonical master readback verified. Refresh the list.':'Independent denial recorded.');});
+ }
+ function edit(op:'EDIT'|'ACTIVATE'){if(!selected)return;setEditor({...fresh,operation:op,recordId:selected.record_id,expectedVersion:String(selected.version),legalName:selected.values.legalName??'',description:selected.values.description??'',uom:selected.values.uom??'',controlType:selected.values.controlType??'NONE'});}
+ function switchKind(k:Kind){if(!access||!warehouses(access,k).length||k===kind)return;setKind(k);setWarehouse(warehouses(access,k).includes(warehouse)?warehouse:warehouses(access,k)[0]);setSearch('');setRows(null);setRequests(null);setQueue(null);clearDetail();}
+ const disabled=busy||!!pending;
+ const label=kind==='ITEM'?'Item':'Supplier';
+ const displayName=(r:Row)=>kind==='ITEM'?r.values.description??'Description not recorded':r.values.legalName;
+ if(readOnly)return <CatalogWorkspace governed/>;
+ return <WorkspaceShell title="Governed masters" section={'Masters / '+titles[kind]} description="Work with canonical item descriptions and supplier records. Independent approval and stock controls remain enforced." active="/masters/governed" links={accountNavigation(!!access?.scopes.some(x=>x.permissions.includes('roles.read')),access?.masterReadEnabled===true&&!!access.registrationWarehouses.length,access?.employeeMasterEnabled===true,true)}
+ actions={access?<button className={s.primary} disabled={disabled||!canCreate} onClick={()=>{clearDetail();setEditor({...fresh});}}>Add {label}</button>:undefined}>
+ <div className={s.stack}>
+ <div className={s.notice} role="status" aria-live="polite" aria-busy={busy}>{busy?'Verifying protected master service…':message} {!access&&<Link href="/employee/account">Open employee account</Link>}</div>
+ {pending&&<section className="panel"><h2>Unconfirmed operation</h2><p>Reference: <strong>{pending}</strong>. Inspect the original request and current revision before attempting another mutation.</p><button disabled={busy||!access} onClick={()=>{if(window.confirm('Confirm that the original outcome has been independently reconciled.')){try{clearPending();setMessage('Reconciliation acknowledged. Refresh the source before editing.');}catch{setMessage('Tracking storage unavailable.');}}}}>Acknowledge reconciled outcome</button></section>}
+ {access&&scope&&<>
+ <section className="panel"><div className={s.actions}>{(['SUPPLIER','ITEM'] as const).map(k=><button key={k} aria-pressed={kind===k} className={kind===k?s.primary:s.secondary} disabled={busy||!warehouses(access,k).length} onClick={()=>switchKind(k)}>{titles[k]}</button>)}</div><h2>{titles[kind]}</h2><p>{scope.legalEntityId} / {scope.siteId}. {kind==='ITEM'?'New items remain inactive until separately approved manufacturing-version and media requirements are satisfied. Existing UOM and tracking are preserved on description edits.':'New suppliers remain inactive until independent activation approval.'}</p>
+ <form className={s.form+' '+s.formRow} onSubmit={e=>{e.preventDefault();void read('LIST');}}>
+ <label>Authorized warehouse<select disabled={busy} value={warehouse} onChange={e=>{setWarehouse(e.target.value);setRows(null);setRequests(null);setQueue(null);clearDetail();}}>{warehouses(access,kind).map(w=><option key={w}>{w}</option>)}</select></label>
+ <label>Search records<input value={search} maxLength={80} disabled={busy} onChange={e=>setSearch(e.target.value)} placeholder="Code or recorded name"/></label><button disabled={busy}>Search records</button></form>
+ <div className={s.actions}><button disabled={busy} onClick={()=>void read('LIST',undefined,'')}>Refresh directory</button><button disabled={busy} onClick={()=>void read('REQUESTS')}>My requests</button><button disabled={busy} onClick={()=>void read('REVIEW_QUEUE')}>Independent review queue</button></div>
+ {rows&&<div className={s.directory}><p>{rows.length} records. Maximum 50 per query.</p><div className={s.tableWrap}><table><thead><tr><th>Code</th><th>Name / description</th>{kind==='ITEM'&&<><th>UOM</th><th>Tracking</th></>}<th>Status</th><th>Revision</th><th>Action</th></tr></thead><tbody>{rows.map(r=><tr key={r.record_id}><td>{r.record_id}</td><td>{displayName(r)}</td>{kind==='ITEM'&&<><td>{r.values.uom}</td><td>{r.values.controlType}</td></>}<td>{r.active?'Active':'Inactive'}</td><td>{r.version}</td><td><button disabled={busy} onClick={()=>void read('GET',r.record_id)}>Open {r.record_id}</button></td></tr>)}</tbody></table></div>{!rows.length&&<p>No matching records in this scope.</p>}</div>}</section>
+ {selected&&<section className="panel"><h2>{displayName(selected)}</h2><p>{selected.record_id} · {selected.active?'Active':'Inactive'} · Revision {selected.version}</p><div className={s.actions}><button disabled={disabled||!canUpdate} onClick={()=>edit('EDIT')}>Edit {label}</button>{kind==='SUPPLIER'&&!selected.active&&<button disabled={disabled||!canUpdate} onClick={()=>edit('ACTIVATE')}>Request activation</button>}</div></section>}
+ {editor&&<section className="panel"><h2>{editor.operation==='CREATE'?'Add '+label:editor.operation==='EDIT'?'Edit '+label:'Activate supplier'}</h2><p>Submit a governed request. Only independent approval changes the canonical record.</p>
+ <form className={s.form} onSubmit={e=>{e.preventDefault();submit();}}>
+ <label>Record code<input required pattern={"[A-Z0-9][A-Z0-9._\\-]{1,63}"} maxLength={64} disabled={disabled||editor.operation!=='CREATE'} value={editor.recordId} onChange={e=>setEditor({...editor,recordId:e.target.value})}/></label>
+ {editor.operation!=='ACTIVATE'&&(kind==='SUPPLIER'?<label>Supplier legal name<input required maxLength={160} value={editor.legalName} disabled={disabled} onChange={e=>setEditor({...editor,legalName:e.target.value})}/></label>:<>
+ <label>Item description<input required maxLength={160} value={editor.description} disabled={disabled} onChange={e=>setEditor({...editor,description:e.target.value})}/></label><label>Literal UOM<input required maxLength={64} value={editor.uom} readOnly={editor.operation==='EDIT'} disabled={disabled} onChange={e=>setEditor({...editor,uom:e.target.value})}/></label><label>Tracking type<select value={editor.controlType} disabled={disabled||editor.operation==='EDIT'} onChange={e=>setEditor({...editor,controlType:e.target.value})}><option>NONE</option><option>BATCH</option><option>SERIAL</option></select></label></>)}
+ <label>Change reason<textarea required minLength={8} maxLength={300} value={editor.reason} disabled={disabled} onChange={e=>setEditor({...editor,reason:e.target.value})}/></label><div className={s.actions}><button className={s.primary} disabled={disabled||editor.reason.trim().length<8}>Submit for approval</button><button type="button" disabled={busy} onClick={()=>setEditor(null)}>Cancel</button></div></form></section>}
+ {requests&&<section className="panel"><h2>My requests</h2><div className={s.tableWrap}><table><thead><tr><th>Code</th><th>Operation</th><th>Status</th><th>Reason</th><th>Reference</th></tr></thead><tbody>{requests.map(x=><tr key={x.request_id}><td>{x.record_id}</td><td>{x.operation}</td><td>{x.state.replaceAll('_',' ')}</td><td>{x.reason}</td><td>{x.request_id}</td></tr>)}</tbody></table></div>{!requests.length&&<p>No requests found.</p>}</section>}
+ {queue&&<section className="panel"><h2>Independent review queue</h2><p>Only currently eligible pending requests are returned by PostgreSQL.</p><div className={s.tableWrap}><table><thead><tr><th>Code</th><th>Operation</th><th>Maker</th><th>Reason</th><th>Action</th></tr></thead><tbody>{queue.map(x=><tr key={x.request_id}><td>{x.record_id}</td><td>{x.operation}</td><td>{x.requester_subject}</td><td>{x.reason}</td><td><button disabled={disabled||!canUpdate} onClick={()=>{clearDetail();setReview(x);}}>Review request</button></td></tr>)}</tbody></table></div>{!queue.length&&<p>No eligible pending approvals.</p>}</section>}
+ {review&&<section className="panel"><h2>Review {review.record_id}</h2><p>{review.operation} · Expected revision {review.expected_version} · Policy revision {review.policy_revision}</p><dl className={s.scope}>{Object.entries(review.proposed_values??{}).map(([k,v])=><div key={k}><dt>{k==='legalName'?'Legal name':k==='controlType'?'Tracking type':k}</dt><dd>{v}</dd></div>)}</dl><div className={s.form}><label>Independent evidence SHA-256<input maxLength={64} value={evidence} disabled={disabled} onChange={e=>setEvidence(e.target.value)}/></label><label>Decision reason<textarea minLength={8} maxLength={300} value={reason} disabled={disabled} onChange={e=>setReason(e.target.value)}/></label><div className={s.actions}><button className={s.primary} disabled={disabled||reason.trim().length<8||! /^[0-9a-f]{64}$/.test(evidence)||evidence==='0'.repeat(64)} onClick={()=>decide('APPROVED')}>Approve and apply</button><button disabled={disabled||reason.trim().length<8||! /^[0-9a-f]{64}$/.test(evidence)||evidence==='0'.repeat(64)} onClick={()=>decide('DENIED')}>Deny request</button></div></div></section>}
+ </>}
+ </div></WorkspaceShell>;
+}

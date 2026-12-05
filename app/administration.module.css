@@ -1,0 +1,47 @@
+/* Shared administrative workspace styling; uses the existing corporate shell. */
+.shell .sidebar{height:auto;min-height:100vh}
+.navigation a{text-decoration:none}
+.unavailable{font-size:12px;color:#6b6b6b;padding:9px 12px;overflow-wrap:anywhere}
+.main,.content,.main :global(.panel){min-width:0}
+.main :global(.panel){border-radius:12px;box-shadow:none;border-color:#e5dfd8;padding:22px;background:white}
+.main :global(.panel) h2{font-size:19px;line-height:1.35;margin:0 0 12px}
+.main :global(.panel) h3{font-size:15px;margin:16px 0 8px}
+.main :global(.panel) p{line-height:1.55;overflow-wrap:anywhere}
+.main :global(.panel) small{color:#595959;overflow-wrap:anywhere}
+.main :is(button,a):focus-visible,.main :is(input,select,textarea):focus-visible{outline:3px solid #a9450a;outline-offset:2px}
+.main button:not([class]),.main .secondary{display:inline-flex;justify-content:center;align-items:center;min-height:40px;padding:9px 14px;border:1px solid #cfc8c1;border-radius:8px;background:white;color:#303030;font-weight:650;font-size:13px;line-height:1.35;cursor:pointer}
+.main button:not([class]):hover:not(:disabled),.main .secondary:hover:not(:disabled){background:#fff2e8;border-color:#a9450a}
+.main :global(.primary-button),.primary{display:inline-flex;justify-content:center;align-items:center;min-height:42px;padding:10px 16px;border:1px solid #f6904f;border-radius:8px;background:#f6904f;color:#101010;text-decoration:none;font-weight:750;font-size:13px;line-height:1.35;box-shadow:none}
+.main :global(.primary-button):hover:not(:disabled),.primary:hover:not(:disabled){background:#e47c38;border-color:#e47c38}
+.main :is(button,input,select,textarea):disabled{opacity:.55;cursor:not-allowed}
+.main label{min-width:0}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.stack{display:grid;gap:16px}
+.accountGrid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:16px;align-items:start}
+.notice{padding:13px 16px;border-radius:9px;border:1px solid #e0d7cc;background:#fffaf4;color:#473b30;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.notice p{margin:0}
+.notice[aria-busy=true]{border-color:#b7c7d4;background:#f4f7fa;color:#283f52}
+.scope{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.scope div{padding:11px 13px;border:1px solid #e7e1da;background:#faf8f5;border-radius:8px;overflow-wrap:anywhere}
+.scope dt{font-size:11px;font-weight:700;color:#595959;margin-bottom:4px}
+.scope dd{margin:0;font-size:14px;font-weight:650}
+.permissions{display:flex;gap:7px;flex-wrap:wrap;list-style:none;padding:0;margin:8px 0 16px}
+.permission{display:inline-flex;align-items:center;max-width:100%;padding:6px 10px;border-radius:6px;border:1px solid #e4ddd5;background:#f8f5f1;color:#404040;font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.form{display:grid;gap:14px;margin-top:14px}
+.form label{display:grid;gap:6px;font-size:13px;font-weight:650;color:#404040}
+.form :is(input:not([type=checkbox]),select,textarea){width:100%;min-width:0;min-height:42px;padding:10px 12px;border:1px solid #cfc8c1;border-radius:8px;background:#fff;color:#101010;font:inherit}
+.form button{justify-self:start}
+.form .check{display:flex;align-items:flex-start;gap:9px}
+.form .check input{flex:0 0 auto;margin-top:4px}
+.formRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:12px}
+.searchRow{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px}
+.directory{margin-top:18px;border-top:1px solid #e5dfd8;padding-top:12px;min-width:0}
+.tableWrap{max-width:100%;overflow:auto;border:1px solid #e5dfd8;border-radius:8px}
+.tableWrap table{width:100%;border-collapse:collapse;min-width:640px;text-align:left}
+.tableWrap th{background:#f6f3ef;color:#595959;padding:12px;font-size:12px;font-weight:700}
+.tableWrap td{padding:12px;border-top:1px solid #e5dfd8;font-size:13px;vertical-align:middle;overflow-wrap:anywhere}
+.editor{margin-top:20px;padding-top:18px;border-top:1px solid #e5dfd8}
+.recovery{padding:16px;background:#fff6f2;border:1px solid #e4b8a8;border-radius:9px;display:grid;gap:12px}
+.recovery p{color:#852e20;margin:0;font-size:13px}
+@media(max-width:950px){.accountGrid,.formRow{grid-template-columns:1fr}.formRow button{justify-self:start}}
+@media(max-width:720px){.shell .sidebar{min-height:0;height:auto;position:static}.navigation{grid-template-columns:repeat(auto-fit,minmax(98px,1fr))}.main :global(.panel){padding:16px}.scope,.searchRow{grid-template-columns:1fr}.actions{width:100%}.content{min-width:0}}
