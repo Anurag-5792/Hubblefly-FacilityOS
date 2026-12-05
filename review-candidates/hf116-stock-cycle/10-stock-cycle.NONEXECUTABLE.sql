@@ -389,13 +389,13 @@ BEGIN
   THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_FIELDS_INVALID'; END IF;
  END LOOP;
  IF proof->>'proofVersion'<>'HFT-R1-P0-STORES-READ-HMAC-V1'
- OR proof->>'nonce' !~ '^[0-9a-f]{48}
- OR proof->>'macSha256' !~ '^[0-9a-f]{64}
- OR proof->>'keyVersion' !~ '^[1-9][0-9]{0,8}
- OR proof->>'issuedAt' !~ '^[1-9][0-9]{0,18}
- OR proof->>'expiresAt' !~ '^[1-9][0-9]{0,18}
- OR proof->>'actorSubject' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}
- OR proof->>'sessionId' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}
+ OR proof->>'nonce' !~ '^[0-9a-f]{48}$'
+ OR proof->>'macSha256' !~ '^[0-9a-f]{64}$'
+ OR proof->>'keyVersion' !~ '^[1-9][0-9]{0,8}$'
+ OR proof->>'issuedAt' !~ '^[1-9][0-9]{0,18}$'
+ OR proof->>'expiresAt' !~ '^[1-9][0-9]{0,18}$'
+ OR proof->>'actorSubject' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$'
+ OR proof->>'sessionId' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$'
  THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_FORMAT_INVALID'; END IF;
  fields:=ARRAY[q->>'contractVersion',q->>'intent',
   q->>'legalEntityId',q->>'siteId',q->>'warehouseId',
@@ -405,7 +405,7 @@ BEGIN
  OR q->>'contractVersion'<>'HFT-R1-P0-READ-V1'
  OR q->>'intent' NOT IN('BALANCES','MOVEMENTS','CUSTODY')
  OR q->>'cursor'<>'' OR
- q->>'limit' !~ '^[1-9][0-9]{0,2} OR
+ q->>'limit' !~ '^[1-9][0-9]{0,2}$' OR
  (q->>'limit')::integer>100 OR
  (q->>'intent')='CUSTODY' AND q->>'employeeId'=''
  THEN RAISE EXCEPTION 'OPS_A2_READ_SCOPE_OR_UNQUALIFIED_CURSOR'; END IF;
@@ -469,13 +469,13 @@ BEGIN
   THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_FIELDS_INVALID'; END IF;
  END LOOP;
  IF proof->>'proofVersion'<>'HFT-R1-P0-STORES-READ-HMAC-V1'
- OR proof->>'nonce' !~ '^[0-9a-f]{48}
- OR proof->>'macSha256' !~ '^[0-9a-f]{64}
- OR proof->>'keyVersion' !~ '^[1-9][0-9]{0,8}
- OR proof->>'issuedAt' !~ '^[1-9][0-9]{0,18}
- OR proof->>'expiresAt' !~ '^[1-9][0-9]{0,18}
- OR proof->>'actorSubject' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}
- OR proof->>'sessionId' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}
+ OR proof->>'nonce' !~ '^[0-9a-f]{48}$'
+ OR proof->>'macSha256' !~ '^[0-9a-f]{64}$'
+ OR proof->>'keyVersion' !~ '^[1-9][0-9]{0,8}$'
+ OR proof->>'issuedAt' !~ '^[1-9][0-9]{0,18}$'
+ OR proof->>'expiresAt' !~ '^[1-9][0-9]{0,18}$'
+ OR proof->>'actorSubject' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$'
+ OR proof->>'sessionId' !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$'
  THEN RAISE EXCEPTION 'OPS_A2_READ_PROOF_FORMAT_INVALID'; END IF;
  fields:=ARRAY[q->>'contractVersion',q->>'intent',
   q->>'legalEntityId',q->>'siteId',q->>'warehouseId',
@@ -485,7 +485,7 @@ BEGIN
  OR q->>'contractVersion'<>'HFT-R1-P0-READ-V1'
  OR q->>'intent' NOT IN('BALANCES','MOVEMENTS','CUSTODY')
  OR q->>'cursor'<>'' OR
- q->>'limit' !~ '^[1-9][0-9]{0,2} OR
+ q->>'limit' !~ '^[1-9][0-9]{0,2}$' OR
  (q->>'limit')::integer>100 OR
  (q->>'intent')='CUSTODY' AND q->>'employeeId'=''
  THEN RAISE EXCEPTION 'OPS_A2_READ_SCOPE_OR_UNQUALIFIED_CURSOR'; END IF;
