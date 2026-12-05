@@ -110,6 +110,13 @@ DO $formatter_acl$ BEGIN
  OR NOT has_function_privilege('hft_r1_posting_owner','hft.format_signed_micro_v2(bigint)','EXECUTE')
  THEN RAISE EXCEPTION 'HF115_RECEIVE_FORMATTER_ACL_INVALID'; END IF;
 END $formatter_acl$;
+-- Commit-time source-counter reconstruction requires this existing read-only view.
+GRANT SELECT ON hft.invoice_line_receipt_reconstruction_v2 TO hft_r1_posting_owner;
+DO $reconstruction_acl$ BEGIN
+ IF has_table_privilege('hft_r1_app_runtime','hft.invoice_line_receipt_reconstruction_v2','SELECT')
+ OR NOT has_table_privilege('hft_r1_posting_owner','hft.invoice_line_receipt_reconstruction_v2','SELECT')
+ THEN RAISE EXCEPTION 'HF115_RECONSTRUCTION_VIEW_ACL_INVALID'; END IF;
+END $reconstruction_acl$;
 -- Writer reached actual ledger fact reconstruction in PG18.7; the original
 -- untyped empty array fails at runtime. Preserve every fact field and digest.
 DO $fact_type_fix$ DECLARE fn text; BEGIN
