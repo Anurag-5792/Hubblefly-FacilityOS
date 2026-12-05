@@ -1,0 +1,127 @@
+{
+  "schema": "HF111_HF112_SHARED_NATIVE_V1",
+  "state": "DERIVED_EXECUTABLE_DISPOSABLE_QUALIFICATION_PENDING_RETAINED_NOT_AUTHORIZED",
+  "master_comment": 7412907817,
+  "application_commits": [
+    "ce2ae57dcbf79c0e0239b35321c0af36e60d99ee",
+    "7b1705fcda9bead8d3e65599fe31813b7789dbc3"
+  ],
+  "sql_sha256": "5ecd804a4666e24a547653c586415171172d66463aeec05258ea6f671a8c299b",
+  "native_statements": 234,
+  "source_chain": [
+    {
+      "ref": "8b3ac80b7bcbbe03645c13988aec4bbd84cca4b9",
+      "path": "db/security/HFT-R1-P2-ONE-WRITER-REVIEW.sql",
+      "blob": "25489b56cbd5049e409d4ffebaf3c33635ea74b9",
+      "sha256": "2cef3309608781a5a02ac3158d3886e847bb7d6b2acd9e5f2007ef69d21bf443"
+    },
+    {
+      "ref": "8b3ac80b7bcbbe03645c13988aec4bbd84cca4b9",
+      "path": "db/security/HFT-R1-P3-MASTERS-REVIEW.sql",
+      "blob": "5f6945c98e71adfb99f7db0b50425ecc60b62a86",
+      "sha256": "33eac12f493ca70463ffe50cfec62377e904d9a84d51e1c6eedb6797f34bb4c1"
+    },
+    {
+      "ref": "8b3ac80b7bcbbe03645c13988aec4bbd84cca4b9",
+      "path": "review-candidates/hf111-employee-p3/10-employee-p3.NONEXECUTABLE.sql",
+      "blob": "4bbae1382c0ed93aacf0b9aec0b446dbec93da76",
+      "sha256": "c67bb402e543896f3825b7d21bf9204f8dcfe758dcbbb8dc1affe1d4a83e658f"
+    },
+    {
+      "ref": "8b3ac80b7bcbbe03645c13988aec4bbd84cca4b9",
+      "path": "review-candidates/hf109-item-description/10-item-description.NONEXECUTABLE.sql",
+      "blob": "e028928bf77d7cf013d90821a96f29d3707b5952",
+      "sha256": "dfd4c1979fe8c2fd0bae411a98c636d9c4436ac98e8f11d0863e1ab7efdf1881"
+    },
+    {
+      "ref": "8b3ac80b7bcbbe03645c13988aec4bbd84cca4b9",
+      "path": "db/security/HFT-R1-P3-NONEMPLOYEE-APPLY-NONEXECUTABLE.sql",
+      "blob": "cc8ad2b4d67442e92854c4325b89cb697b4afc8d",
+      "sha256": "f691866ced20c90de07cfe2c11cc6ceff19669c4a3e0e12695b076555d023c71"
+    },
+    {
+      "ref": "8b3ac80b7bcbbe03645c13988aec4bbd84cca4b9",
+      "path": "review-candidates/hf109-lock-capability/10-lock-capability.NONEXECUTABLE.sql",
+      "blob": "52b56eda401e81190d3740e457090603ef45fa53",
+      "sha256": "b815d355659b4a8d0efca1bc504c70779c50fc30148587b21d69bec6ab9bfcf3"
+    },
+    {
+      "ref": "7b1705fcda9bead8d3e65599fe31813b7789dbc3",
+      "path": "review-candidates/hf112-governed-masters/10-governed-masters.NONEXECUTABLE.sql",
+      "blob": "8dd7f0fb0c454bec0e12287f852d65fbba729cdf",
+      "sha256": "6b4b6eea9ce43e6663e7c5f2921d1e957ec155d8b340a91e032e83ef1d481586"
+    },
+    {
+      "ref": "ce2ae57dcbf79c0e0239b35321c0af36e60d99ee",
+      "path": "lib/hft/live/provider-crypto-admission.ts",
+      "blob": "566b1efe6a7552a057d7c79d5ee7da3eedbe03f6",
+      "sha256": "f5e5b8259e35978799700ddfe5d4f2720b2166254a3d4583520cc986db58a2f1"
+    },
+    {
+      "ref": "ce2ae57dcbf79c0e0239b35321c0af36e60d99ee",
+      "path": "review-candidates/hf111-provider-prerequisites/10-crypto-adapter.NONEXECUTABLE.sql",
+      "blob": "fd4d9565147d6d53838bf91e9caa34ab5140f1dd",
+      "sha256": "361d9a0954ea4dad09c51ffa5ee73e5f6b4a2d5c44e3bc397cd4644c6552dd4a"
+    },
+    {
+      "ref": "bc22c4d9c601d7095b638d1fee31e2125539025d",
+      "path": "tools/hf100-native-transport/native-statements.mjs",
+      "blob": "d29b1c1e90510a497bfe00683cede1e99c0fd472",
+      "sha256": "bba2d9a92121bb9496c1f8d8d82acf3d0a4529ed984da28b24ecb23d799224bd"
+    },
+    {
+      "ref": "1030ee4452408514d36910afe0f8c83ee0712058",
+      "path": "review-candidates/hf110-master-read/20-forward-master-read-provider.sql",
+      "blob": "cfd8cadbd4a2361412d6187ca136bff5a340cc42",
+      "sha256": "c6c21a7cb3aeacdd3eb396774d80ef1043b15ac4b9024795b5ad1ba65c9198b0"
+    }
+  ],
+  "p2_statement_indices": [
+    23,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    35,
+    36,
+    37,
+    38,
+    40,
+    42,
+    89,
+    90,
+    91,
+    93,
+    102,
+    103,
+    104,
+    105,
+    119
+  ],
+  "scope": "Exact shared crypto, minimum session/person/revocation/epoch, P3 masters, HF111 bridge and HF112 successor; no stock writer, no real keys, no runtime login",
+  "delta": [
+    "Use exact accepted grammar and UOM transformations",
+    "Create P3 definer objects directly as designated owner instead of temporary cross-owner transfer",
+    "Preserve raw pgcrypto private namespace; exact corrected shared capsule predicate",
+    "Create only P3 key tables as secret owner; no real key rows",
+    "Lock-only capability subset for P3, no stock writer or P0 key",
+    "No broad old ACL revokes; old catalog preserved excluding exact new grantees",
+    "Provider-specific outer guards and current authority/recovery markers",
+    "HF112 exact predecessor body preflight and successor bodies"
+  ],
+  "authority": {
+    "retained": null,
+    "qualification": "Disposable only; outer provider branch/db identity and recovery required"
+  },
+  "target": {
+    "project": "wandering-cake-50222227",
+    "branch": "br-shiny-night-b3qgsj8t",
+    "database": "hft_r1_retained_masters_np077",
+    "provider_database_id": 860001,
+    "oid": 16397,
+    "version": 180007
+  }
+}
