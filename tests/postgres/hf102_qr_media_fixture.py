@@ -102,7 +102,10 @@ ALTER FUNCTION hft.hf102_primary_revoke_v1() OWNER TO hft_engineering;""")
             assert meta["HostConfig"]["NetworkMode"]=="none" and not meta["HostConfig"]["PortBindings"]
             oid=q("SELECT oid::text FROM pg_database WHERE datname=current_database();").stdout.strip()
             worker=subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/hf114_qr_transport_worker.mjs")],input=json.dumps(dict(db=f.DB,oid=oid,socket=str(sock))),text=True,capture_output=True,timeout=150)
-            if worker.returncode:raise RuntimeError(worker.stdout[-2000:]+"\n"+worker.stderr[-6000:])
+            if worker.returncode:
+                catalog=q("""SELECT jsonb_build_object('functions',(SELECT jsonb_agg(n.nspname||'.'||p.proname||'('||oidvectortypes(p.proargtypes)||')') FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE left(n.nspname,3)<>'pg_' AND n.nspname<>'information_schema' AND has_function_privilege('hft_r1_qr_media_np_login',p.oid,'EXECUTE')),'tables',(SELECT jsonb_agg(n.nspname||'.'||c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE left(n.nspname,3)<>'pg_' AND n.nspname<>'information_schema' AND c.relkind IN('r','p','v','m','f') AND has_table_privilege('hft_r1_qr_media_np_login',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')),'columns',(SELECT jsonb_agg(n.nspname||'.'||c.relname||'.'||a.attname) FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE left(n.nspname,3)<>'pg_' AND n.nspname<>'information_schema' AND c.relkind IN('r','p','v','m','f') AND a.attnum>0 AND NOT a.attisdropped AND has_column_privilege('hft_r1_qr_media_np_login',c.oid,a.attnum,'SELECT,INSERT,UPDATE,REFERENCES')));""").stdout.strip()
+                print("HF114_ISOLATED_ACL_DIAGNOSTIC="+catalog,flush=True)
+                raise RuntimeError(worker.stdout[-2000:]+"\n"+worker.stderr[-6000:])
             assert "HF114_AUTHENTICATED_QR_MEDIA_PG18=PASS" in worker.stdout
             print(worker.stdout.strip(),flush=True)
             assert q("SELECT count(*) FROM hft_qr_media.label;").stdout.strip()=="2"
