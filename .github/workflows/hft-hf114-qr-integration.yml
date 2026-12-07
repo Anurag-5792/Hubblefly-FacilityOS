@@ -1,0 +1,35 @@
+name: HF114 authenticated QR and photo integration
+on:
+  push:
+    branches:
+      - engineering/hft-r1-hf114-qr-photo-integration
+permissions:
+  contents: read
+jobs:
+  qr-application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint && npm run typecheck
+      - run: node tools/hft_check_lockfile.mjs && node --experimental-strip-types --test tests/unit/hft-stores-scan-first.test.ts tests/unit/hft-qr-media.test.ts
+      - run: npm run build
+      - run: node tests/browser/hf102-identity-http.mjs
+  qr-native-transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - run: HF114_QR_TRANSPORT_ONLY=1 python3 tests/postgres/hf102_qr_media_fixture.py
