@@ -38,8 +38,14 @@ export function qrMediaProfileAdmitted(e:Env):boolean{
 export function grnWorkflowProfileAdmitted(e:Env):boolean{
  return employeeLoginProfileAdmitted(e)&&e.HFT_HF105_GRN_PROFILE==='HFT_R1_GRN_QC_RETAINED_V1'&&e.HFT_HF105_GRN_PG_LOGIN==='hft_r1_grn_workflow_np_login'&&/^[0-9a-f]{64}$/.test(e.HFT_HF105_GRN_ADMISSION_SHA256??'')&&e.HFT_HF105_GRN_ADMISSION_SHA256!=='0'.repeat(64)&&e.HFT_HF106_RECEIVING_PROFILE==='HFT_R1_RECEIVING_FRAGMENTS_V1'&&/^[0-9a-f]{64}$/.test(e.HFT_HF106_RECEIVING_ADMISSION_SHA256??'')&&e.HFT_HF106_RECEIVING_ADMISSION_SHA256!=='0'.repeat(64)&&e.HFT_HF107_RECEIPT_SOURCE_PROFILE==='HFT_R1_TYPED_RECEIPT_SOURCE_V1'&&/^[0-9a-f]{64}$/.test(e.HFT_HF107_RECEIPT_SOURCE_ADMISSION_SHA256??'')&&e.HFT_HF107_RECEIPT_SOURCE_ADMISSION_SHA256!=='0'.repeat(64)&&e.HFT_HF108_RECEIPT_EVOLUTION_PROFILE==='HFT_R1_RECEIPT_EVOLUTION_V1'&&/^[0-9a-f]{64}$/.test(e.HFT_HF108_RECEIPT_EVOLUTION_ADMISSION_SHA256??'')&&e.HFT_HF108_RECEIPT_EVOLUTION_ADMISSION_SHA256!=='0'.repeat(64);
 }
+export function stockReadProfileAdmitted(e:Env):boolean{
+ return employeeLoginProfileAdmitted(e)&&e.HFT_EMPLOYEE_STOCK_READ_PROFILE==='HFT_R1_EMPLOYEE_STOCK_READ_V1'&&
+ e.HFT_PROVIDER_POSTING_CATALOG_PROFILE==='HFT_R1_POSTING_CATALOG_V1'&&pin(e.HFT_PROVIDER_POSTING_SECRET_CATALOG_SHA256)&&
+ e.HFT_EMPLOYEE_STOCK_READ_PG_LOGIN==='hft_r1_stores_read_np_login'&&pin(e.HFT_EMPLOYEE_STOCK_READ_ADMISSION_SHA256)&&pin(e.HFT_EMPLOYEE_STOCK_READ_DEPENDENCY_SHA256);
+}
 export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boolean{
  if(!employeeLoginProfileAdmitted(e))return false;
+ if(stockReadProfileAdmitted(e)&&((path==='/stores/inventory'&&['GET','HEAD'].includes(method))||(path==='/api/hft/employee-stock-read'&&method==='POST')))return true;
  if(grnWorkflowProfileAdmitted(e)&&((['/stores/grn','/stores/receiving'].includes(path)&&['GET','HEAD'].includes(method))||(path==='/api/hft/grn-workflow'&&method==='POST')))return true;
  if((method==='GET'||method==='HEAD')&&(path==='/masters/employees'||path==='/masters/governed'&&masterReadProfileAdmitted(e)))return true;
  if(qrMediaProfileAdmitted(e)&&((path==='/stores/identity'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/qr-media'&&method==='POST')))return true;

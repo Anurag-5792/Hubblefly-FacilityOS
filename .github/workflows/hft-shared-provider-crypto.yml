@@ -5,6 +5,7 @@ on:
       - engineering/hft-r1-hf111-employee-master-ui
       - engineering/hft-r1-hf112-governed-masters
       - engineering/hft-r1-hf113-manufacturing-versions
+      - engineering/hft-r1-hf119-posting-provider-compatibility
 permissions:
   contents: read
 jobs:
