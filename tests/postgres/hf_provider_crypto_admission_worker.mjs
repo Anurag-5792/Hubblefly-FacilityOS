@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import pg from 'pg';
 import {compileProviderCryptoAdapter} from '../../tools/hf-provider-crypto-postflight.mjs';
-import {providerNativeCatalogSql,providerSecretCatalogSql,providerCryptoCtes,providerCompatibleCatalog} from '../../lib/hft/live/provider-crypto-admission.ts';
+import {providerNativeCatalogSql,providerSecretCatalogSql,providerCryptoCtes,providerCompatibleCatalog,POSTING_CATALOG_PROFILE} from '../../lib/hft/live/provider-crypto-admission.ts';
+import {compilePostingCryptoDelta} from '../../tools/hf119-posting-crypto-postflight.mjs';
 import {assertMasterReadCatalog} from '../../lib/hft/live/master-read-admission.ts';
 import {compatibleEmployeeAclSql} from '../../lib/hft/live/employee-login-backend.ts';
 import {compatibleRoleCatalogSql} from '../../lib/hft/roles/role-backend.ts';
@@ -114,4 +115,43 @@ try{
  const f=await emp.query(providerCompatibleCatalog("SELECT 1 AS value",env));
  assert.equal(f.rows[0].crypto_safe,true);
  console.log('HF_PROVIDER_CRYPTO_ADMISSION_PG18=PASS; legacy, capsule-only, private key schema, account/reader/role catalog and actual read; exact wrapper KAT; nine adverse crypto changes and secret privilege denials');
+
+ const delta=readFileSync(new URL('../../review-candidates/hf119-posting-provider/10-posting-crypto.NONEXECUTABLE.sql',import.meta.url),'utf8');
+ const stop119="DO $STOP_HF119_POSTING_CRYPTO$ BEGIN RAISE EXCEPTION 'HF119_POSTING_CRYPTO_INSTALLATION_NOT_ADMITTED'; END $STOP_HF119_POSTING_CRYPTO$;";
+ await assert.rejects(()=>installer.query(delta),/HF119_POSTING_CRYPTO_INSTALLATION_NOT_ADMITTED/);await installer.query('ROLLBACK');
+ const compiled119=compilePostingCryptoDelta(delta,env.HFT_PROVIDER_CRYPTO_NATIVE_SHA256);
+ const derived119=compiled119.replace(stop119,"DO $fixture119$ BEGIN IF inet_server_addr() IS NOT NULL OR current_database()<>'"+db+"' OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>'"+oid+"' THEN RAISE EXCEPTION 'FIXTURE_DENIED'; END IF; END $fixture119$;").replace("current_database()<>'hft_r1_retained_masters_np077'","current_database()<>'"+db+"'").replace("<>16397","<>"+oid);
+ await admin.query("DO $r$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='hft_engineering') THEN CREATE ROLE hft_engineering NOLOGIN NOINHERIT; END IF; END $r$;");
+ const keyShape=readFileSync(new URL('./hf119-posting-key-shape.sql',import.meta.url),'utf8');
+ const keyOwners="ALTER TABLE hft_secret.invocation_key OWNER TO hft_r1_posting_owner; ALTER TABLE hft_secret.governance_evidence_key OWNER TO hft_r1_posting_owner; ALTER TABLE hft_secret.ops_a2_scope_key_v1 OWNER TO hft_r1_posting_owner; ALTER TABLE hft_secret.p0_stores_proof_key OWNER TO hft_engineering; SET LOCAL ROLE hft_r1_posting_owner; GRANT USAGE ON SCHEMA hft_secret TO hft_engineering; RESET ROLE; SET LOCAL ROLE hft_engineering; GRANT SELECT ON hft_secret.p0_stores_proof_key TO hft_r1_posting_owner; GRANT UPDATE(key_version) ON hft_secret.p0_stores_proof_key TO hft_r1_posting_owner; RESET ROLE;";
+ const postingEnv={...env,HFT_PROVIDER_POSTING_CATALOG_PROFILE:POSTING_CATALOG_PROFILE};
+ await admin.query("BEGIN");
+ try{await admin.query(keyShape+keyOwners);postingEnv.HFT_PROVIDER_POSTING_SECRET_CATALOG_SHA256=(await admin.query(providerSecretCatalogSql)).rows[0].secret_sha256;}finally{await admin.query('ROLLBACK');}
+ assert.equal((await capsule(emp,postingEnv)).crypto_safe,false);
+ await installer.query(derived119);
+ assert.equal((await capsule(emp,env)).crypto_safe,false);
+ assert.equal((await capsule(emp,postingEnv)).crypto_safe,true);
+ assert.equal((await capsule(emp,postingEnv)).secret_safe,false);
+ await admin.query('BEGIN;'+keyShape+keyOwners+'COMMIT;');
+ assert.equal((await capsule(emp,postingEnv)).secret_safe,true);
+ const oldEnv={...env};Object.assign(env,postingEnv);await verifyReadAndRole(true);
+ await admin.query("SET ROLE hft_r1_posting_owner");
+ try{
+  assert.equal((await admin.query("SELECT encode(hft_crypto.digest('abc'::bytea,'sha256'),'hex') AS hash")).rows[0].hash,'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  assert.equal((await admin.query("SELECT encode(hft_crypto.hmac('Hi There'::bytea,decode(repeat('0b',20),'hex'),'sha256'),'hex') AS hash")).rows[0].hash,'b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7');
+  await assert.rejects(()=>admin.query("SELECT hft_crypto_native.digest('abc'::bytea,'sha256')"),/permission denied/);
+ }finally{await admin.query('RESET ROLE');}
+ for(const who of ['hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner','hf101_gateway','hf101_role_runtime']){
+  await admin.query('SET ROLE '+who);
+  try{await assert.rejects(()=>admin.query('SELECT key_bytes FROM hft_secret.invocation_key'),/permission denied/);}finally{await admin.query('RESET ROLE');}
+ }
+ await rejectDrift("GRANT EXECUTE ON FUNCTION hft_crypto.digest(bytea,text) TO hf101_gateway",'added runtime crypto consumer');
+ await admin.query('BEGIN');
+ try{await admin.query("GRANT SELECT(key_bytes) ON hft_secret.invocation_key TO hft_r1_p3_master_owner");
+  await admin.query("SET LOCAL ROLE hf101_gateway");const altered={...postingEnv,HFT_PROVIDER_POSTING_SECRET_CATALOG_SHA256:(await admin.query(providerSecretCatalogSql)).rows[0].secret_sha256};assert.equal((await capsule(admin,altered)).secret_safe,false,'new full pin cannot legalize cross-key grant');
+ }finally{await admin.query('ROLLBACK');}
+ assert.equal((await capsule(emp,{...postingEnv,HFT_PROVIDER_POSTING_SECRET_CATALOG_SHA256:'0'.repeat(64)})).secret_safe,false);
+ assert.equal((await capsule(emp,{...postingEnv,HFT_PROVIDER_POSTING_CATALOG_PROFILE:'UNKNOWN'})).crypto_safe,false);
+ assert.equal((await capsule(emp,oldEnv)).crypto_safe,false);await verifyReadAndRole(true);
+ console.log('HF119_ADDITIVE_POSTING_PROVIDER_PG18=PASS; original two wrappers, posting-owner SHA-256 KAT, exact six key tables and original application reader/roles retained; legacy/wrong profile, raw access, P3 cross-key and extra runtime consumer denied');
 }finally{await Promise.allSettled(clients.map(c=>c.end()));}
