@@ -35,8 +35,12 @@ export function qrMediaProfileAdmitted(e:Env):boolean{
  return employeeLoginProfileAdmitted(e)&&e.HFT_HF102_QR_MEDIA_PROFILE==='HFT_R1_QR_MEDIA_RETAINED_V1'&&
  e.HFT_HF102_QR_MEDIA_PG_LOGIN==='hft_r1_qr_media_np_login'&&pin(e.HFT_HF102_QR_MEDIA_ADMISSION_SHA256);
 }
+export function grnWorkflowProfileAdmitted(e:Env):boolean{
+ return employeeLoginProfileAdmitted(e)&&e.HFT_HF105_GRN_PROFILE==='HFT_R1_GRN_QC_RETAINED_V1'&&e.HFT_HF105_GRN_PG_LOGIN==='hft_r1_grn_workflow_np_login'&&/^[0-9a-f]{64}$/.test(e.HFT_HF105_GRN_ADMISSION_SHA256??'')&&e.HFT_HF105_GRN_ADMISSION_SHA256!=='0'.repeat(64)&&e.HFT_HF106_RECEIVING_PROFILE==='HFT_R1_RECEIVING_FRAGMENTS_V1'&&/^[0-9a-f]{64}$/.test(e.HFT_HF106_RECEIVING_ADMISSION_SHA256??'')&&e.HFT_HF106_RECEIVING_ADMISSION_SHA256!=='0'.repeat(64)&&e.HFT_HF107_RECEIPT_SOURCE_PROFILE==='HFT_R1_TYPED_RECEIPT_SOURCE_V1'&&/^[0-9a-f]{64}$/.test(e.HFT_HF107_RECEIPT_SOURCE_ADMISSION_SHA256??'')&&e.HFT_HF107_RECEIPT_SOURCE_ADMISSION_SHA256!=='0'.repeat(64)&&e.HFT_HF108_RECEIPT_EVOLUTION_PROFILE==='HFT_R1_RECEIPT_EVOLUTION_V1'&&/^[0-9a-f]{64}$/.test(e.HFT_HF108_RECEIPT_EVOLUTION_ADMISSION_SHA256??'')&&e.HFT_HF108_RECEIPT_EVOLUTION_ADMISSION_SHA256!=='0'.repeat(64);
+}
 export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boolean{
  if(!employeeLoginProfileAdmitted(e))return false;
+ if(grnWorkflowProfileAdmitted(e)&&((['/stores/grn','/stores/receiving'].includes(path)&&['GET','HEAD'].includes(method))||(path==='/api/hft/grn-workflow'&&method==='POST')))return true;
  if((method==='GET'||method==='HEAD')&&(path==='/masters/employees'||path==='/masters/governed'&&masterReadProfileAdmitted(e)))return true;
  if(qrMediaProfileAdmitted(e)&&((path==='/stores/identity'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/qr-media'&&method==='POST')))return true;
  if(governedMastersProfileAdmitted(e)&&((path==='/masters/governed'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/governed-masters'&&method==='POST')))return true;
