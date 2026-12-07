@@ -1,5 +1,6 @@
 import {resolveVerifiedRequestOperator} from '../../../../lib/hft/security/verified-request.ts';
 import {object,exactKeys,scopeFrom} from '../../../../lib/hft/roles/role-assignment.ts';
+import {parsePortfolioSelection} from '../../../../lib/hft/planning/portfolio-demand.ts';
 import {assertMisRequirementsProfile,openMisReadPool,executeMisRead} from '../../../../lib/hft/planning/mis-read-backend.ts';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -27,6 +28,10 @@ export async function POST(req:Request){
    exactKeys(p,['intent','scope','modelId','units']);
    if(typeof p.modelId!=='string'||!uuid.test(p.modelId)||!Number.isSafeInteger(p.units)||(p.units as number)<1||(p.units as number)>100000)throw Error('INPUT');
    input={intent:'REQUIREMENTS',scope:scopeFrom(p.scope),modelId:p.modelId,units:p.units as number};
+  }else if(p.intent==='PORTFOLIO'){
+   exactKeys(p,['intent','scope','catalogEpoch','selection']);
+   if(typeof p.catalogEpoch!=='string'||!/^[0-9a-f]{64}$/.test(p.catalogEpoch))throw Error('INPUT');
+   input={intent:'PORTFOLIO',scope:scopeFrom(p.scope),catalogEpoch:p.catalogEpoch,selection:parsePortfolioSelection(p.selection)};
   }else return fail(503,'MIS_STOCK_SOURCE_NOT_ADMITTED');
  }catch{return fail(422,'MIS_REQUEST_INVALID');}
  let pool:ReturnType<typeof openMisReadPool>|undefined;

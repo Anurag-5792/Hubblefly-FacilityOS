@@ -10,6 +10,7 @@ import {assertVerifiedRequestOperator,type VerifiedRequestOperator} from '../sec
 import {sameScope,type Scope} from '../roles/role-assignment.ts';
 import {misRequirementsConfigured,MIS_READER_LOGIN,MIS_READER_OWNER} from './mis-profile.ts';
 import {parseRequirementsCatalog,calculateRequirements,type RequirementsCatalog} from './requirements.ts';
+import {assertPortfolioCatalog,parsePortfolioSelection,portfolioDemand,type PortfolioSelection} from './portfolio-demand.ts';
 
 const readSig='hft.planning_requirements_read_v1(text,text,text,text,text,text,uuid)';
 const actionSig='hft.planning_action_allowed_v1(text,text,text,text,text,text,text)';
@@ -110,7 +111,7 @@ async function read(c:RoleSqlClient,actor:VerifiedRequestOperator,scope:Scope,mo
  if(r.rows.length!==1)throw Error('MIS_SOURCE_UNAVAILABLE');return r.rows[0].data;
 }
 export async function executeMisRead(pool:ManagedRolePool,env:RoleBackendEnv,actor:VerifiedRequestOperator,input:
- {intent:'CONTEXT'}|{intent:'OVERVIEW';scope:Scope}|{intent:'REQUIREMENTS';scope:Scope;modelId:string;units:number}){
+ {intent:'CONTEXT'}|{intent:'OVERVIEW';scope:Scope}|{intent:'REQUIREMENTS';scope:Scope;modelId:string;units:number}|{intent:'PORTFOLIO';scope:Scope;catalogEpoch:string;selection:PortfolioSelection[]}){
  const c=await pool.connect();let began=false,discard=false;
  try{
   await assertMisReaderConnection(c,env);
@@ -131,6 +132,19 @@ export async function executeMisRead(pool:ManagedRolePool,env:RoleBackendEnv,act
    if(!scopes.length)throw Object.assign(Error('MIS_SCOPE_DENIED'),{code:'42501'});
    result={state:'MIS_CONTEXT',contextId:actor.hostedOperatorContext,expiresAt:actor.expiresAt,
     scopes:scopes.map(x=>({scope:x.scope,scopeName:x.scopeName})),stockAdmitted:false};
+  }else if(input.intent==='PORTFOLIO'){
+   // The admitted native reader holds its shared role-operation fence for this
+   // read-only transaction. Recheck each model and catalog; effective-date
+   // changes or revised approval evidence invalidate the entire result.
+   const selected=parsePortfolioSelection(input.selection);
+   const first=parseRequirementsCatalog(await read(c,actor,input.scope,null),input.scope);
+   assertPortfolioCatalog(input.catalogEpoch,first,first);
+   for(const pick of selected)if(!first.models.some(m=>m.id===pick.modelId&&m.revisionId===pick.revisionId))throw Error('MIS_PORTFOLIO_MODEL_CHANGED');
+   const initial=[],fresh=[];
+   for(const pick of selected)initial.push(calculateRequirements(await read(c,actor,input.scope,pick.modelId),input.scope,pick.modelId,pick.units));
+   for(const pick of selected)fresh.push(calculateRequirements(await read(c,actor,input.scope,pick.modelId),input.scope,pick.modelId,pick.units));
+   const closing=parseRequirementsCatalog(await read(c,actor,input.scope,null),input.scope);
+   result=portfolioDemand(first,selected,initial,fresh,closing);
   }else{
    const raw=await read(c,actor,input.scope,input.intent==='REQUIREMENTS'?input.modelId:null);
    result=input.intent==='OVERVIEW'?parseRequirementsCatalog(raw,input.scope):calculateRequirements(raw,input.scope,input.modelId,input.units);
