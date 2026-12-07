@@ -19,3 +19,9 @@ test('independent readback must confirm actual disposition and no stock authorit
  const flags={durable:true,stockChanged:false,postingAuthorized:false},p={requestId:id,action:'RELEASE_FRAGMENT'},r={state:'RECEIVING_REQUEST_RECORDED',requestId:id,action:p.action,grnId:id,fragmentId:other,inspectionId:id,revision:1,result:'PASS',...flags},v={state:'FRAGMENTS_READ',grnId:id,fragments:[{fragmentId:other,inspectionId:id,revision:1,result:'PASS',released:true}],...flags};
  assert.equal(assertReceivingReadback(p,r,r,v),v);assert.throws(()=>assertReceivingReadback(p,r,r,{...v,fragments:[{...v.fragments[0],released:false}]}));assert.throws(()=>assertReceivingReadback(p,r,r,{...v,postingAuthorized:true}));
 });
+
+test('receiving preserves literal mixed-case canonical UOM',()=>{
+ const cmd={...base,action:'SUBMIT_INVOICE',supplierId:'SUP1',invoiceNumber:'INV-1',invoiceDate:'2026-01-01',lines:[{itemCode:'PART1',productVersion:'V1',uom:'mL',quantity:'1'}]};
+ assert.deepEqual(validateReceiving(cmd).payload.lines,cmd.lines);
+ assert.throws(()=>validateReceiving({...cmd,lines:[{...cmd.lines[0],uom:' mL'}]}));
+});
