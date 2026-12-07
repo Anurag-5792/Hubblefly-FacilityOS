@@ -17,7 +17,7 @@ try:
     src=src.replace(anchor,'"--network","none","--name",C,"-v",'+repr(str(sock)+":/var/run/postgresql")+',"-e"')
     anchor="CREATE ROLE hf115_issuer LOGIN NOINHERIT;"
     assert src.count(anchor)==1
-    src=src.replace(anchor,anchor+"\\nCREATE ROLE hft_r1_stores_read_np_login LOGIN NOINHERIT;")
+    src=src.replace(anchor,anchor+"\nCREATE ROLE hft_r1_stores_read_np_login LOGIN NOINHERIT;")
     # Retain the existing network-isolated bootstrap session exactly as HF118.
     # The trusted extension's functions belong to the bootstrap owner, not
     # the ordinary engineering session; REVOKE by the latter was ineffective.
