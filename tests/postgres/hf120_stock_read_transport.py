@@ -17,7 +17,23 @@ try:
     src=src.replace(anchor,'"--network","none","--name",C,"-v",'+repr(str(sock)+":/var/run/postgresql")+',"-e"')
     anchor="CREATE ROLE hf115_issuer LOGIN NOINHERIT;"
     assert src.count(anchor)==1
-    p.write_text(src.replace(anchor,anchor+"\nCREATE ROLE hft_r1_stores_read_np_login LOGIN NOINHERIT;"))
+    src=src.replace(anchor,anchor+"\\nCREATE ROLE hft_r1_stores_read_np_login LOGIN NOINHERIT;")
+    # Retain the existing network-isolated bootstrap session exactly as HF118.
+    # The trusted extension's functions belong to the bootstrap owner, not
+    # the ordinary engineering session; REVOKE by the latter was ineffective.
+    old="        output,_=bootstrap.communicate(timeout=180)\n        assert bootstrap.returncode==0,output[-8000:]"
+    new="""        bootstrap.stdin.write("\\\\echo HF120_BASE_INSTALLED\\n");bootstrap.stdin.flush()
+        output=[]
+        while True:
+            line=bootstrap.stdout.readline()
+            assert line,"".join(output)[-8000:]
+            if line.strip()=="HF120_BASE_INSTALLED":break
+            output.append(line)
+        assert bootstrap.poll() is None,"".join(output)[-8000:]
+        globals()["hf120_bootstrap"]=bootstrap"""
+    assert src.count(old)==1
+    src=src.replace(old,new)
+    p.write_text(src)
     candidate="review-candidates/hf120-employee-stock-read/10-employee-stock-read.NONEXECUTABLE.sql"
     (native/candidate).parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(ROOT/candidate,native/candidate)
@@ -36,13 +52,29 @@ try:
     event=dict(requestId=req,after=assignment,actorSubject="FIXTURE",actorSessionId="FIXTURE",reason="Synthetic inventory reader qualification")
     q("BEGIN; INSERT INTO hft_app_roles.assignment VALUES("+",".join(val(x) for x in (e,s,w,"HF102-POSTER"))+",1,"+enc(assignment)+"); INSERT INTO hft_app_roles.assignment_event(request_id,legal_entity_id,site_id,warehouse_id,employee_id,revision,event,event_sha256) VALUES("+",".join(val(x) for x in (req,e,s,w,"HF102-POSTER"))+",1,"+enc(event)+",repeat('a',64)); COMMIT;")
     q(guarded("review-candidates/hf120-employee-stock-read/10-employee-stock-read.NONEXECUTABLE.sql","DO $STOP_HF120$ BEGIN RAISE EXCEPTION 'HF120_READ_INSTALLATION_NOT_ADMITTED'; END $STOP_HF120$;","HF120_READ_INSTALLATION_NOT_ADMITTED"))
-    # Plain local fixture has pgcrypto, not Neon's private wrapper capsule.
-    # Close raw PUBLIC privileges and retain only required owner functions.
-    q("""DO $hf120_fixture_crypto$ DECLARE x record; BEGIN
-    IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_depend d ON d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e' JOIN pg_extension e ON e.oid=d.refobjid WHERE n.nspname='hft_crypto' AND e.extname='pgcrypto' AND e.extnamespace=n.oid AND e.extversion='1.4')<>37 THEN RAISE EXCEPTION 'HF120_UNEXPECTED_FIXTURE_CRYPTO'; END IF;
+    # The original network-none bootstrap owns the trusted extension.
+    # Do not exempt raw function ACLs in the real application predicate.
+    b=base.hf120_bootstrap
+    b.stdin.write("""RESET SESSION AUTHORIZATION;
+DO $hf120_fixture_crypto$ DECLARE x record; BEGIN
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_crypto')<>37
+    OR (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_depend d ON d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e' JOIN pg_extension e ON e.oid=d.refobjid WHERE n.nspname='hft_crypto' AND e.extname='pgcrypto' AND e.extnamespace=n.oid AND e.extversion='1.4' AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname=current_user))<>37 THEN RAISE EXCEPTION 'HF120_UNEXPECTED_FIXTURE_CRYPTO'; END IF;
     FOR x IN SELECT p.oid::regprocedure AS signature FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_crypto' LOOP EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC',x.signature); END LOOP;
-    END $hf120_fixture_crypto$;
-    GRANT EXECUTE ON FUNCTION hft_crypto.digest(bytea,text),hft_crypto.hmac(bytea,bytea,text) TO hft_r1_posting_owner;""")
+END $hf120_fixture_crypto$;
+GRANT EXECUTE ON FUNCTION hft_crypto.digest(bytea,text),hft_crypto.hmac(bytea,bytea,text) TO hft_r1_posting_owner;
+DO $post$ BEGIN
+ IF EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_crypto' AND (has_function_privilege('hft_r1_stores_read_np_login',p.oid,'EXECUTE') OR EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))) THEN RAISE EXCEPTION 'HF120_FIXTURE_RAW_EXECUTE_REMAINS'; END IF;
+END $post$;
+\\\\echo HF120_FIXTURE_CRYPTO_CLOSED
+""")
+    b.stdin.flush()
+    observed=[]
+    while True:
+        row=b.stdout.readline()
+        assert row,"".join(observed)[-8000:]
+        if row.strip()=="HF120_FIXTURE_CRYPTO_CLOSED":break
+        observed.append(row)
+    print("HF120_FIXTURE_CRYPTO_CLOSED=PASS; original bootstrap owner, exact extension functions, no raw gateway execute",flush=True)
     before=snapshot()
     worker=subprocess.run(["node","--experimental-strip-types",os.environ["HF120_WORKER"]],input=json.dumps(dict(db=db,oid=oid,socket=os.environ["HF120_SOCKET"],key=keys[0].hex(),employee=emp,issue=fresh["commandId"])),text=True,capture_output=True,timeout=120)
     if worker.returncode:raise RuntimeError(worker.stdout[-4000:]+"\\\\n"+worker.stderr[-12000:])
