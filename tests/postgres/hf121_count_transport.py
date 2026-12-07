@@ -93,6 +93,14 @@ END $post$;
         if row.strip()=="HF121_FIXTURE_CRYPTO_CLOSED":break
         observed.append(row)
     print("HF121_FIXTURE_CRYPTO_CLOSED=PASS; original bootstrap owner, exact extension functions, no raw gateway execute",flush=True)
+    # The accepted native cycle already counted BIN1 and BIN2 in its epoch.
+    # Qualify the employee transport against a separate independently captured
+    # disposable snapshot; preserve the native one-observation-per-key fence.
+    count_session="COUNT-"+rid().upper();epoch="EPOCH-"+rid().upper()
+    q("INSERT INTO hft.p0_count_epoch VALUES("+",".join(val(x) for x in (count_session,e,s,w,epoch,"OPEN",True,sha(lp(["HF121 synthetic physical snapshot",count_session,available,bin2])),"f"*64,maker,checker))+",now());")
+    q("INSERT INTO hft.p0_count_snapshot(session_id,legal_entity_id,site_id,warehouse_id,leaf_location_id,location_path,item_code,product_version,batch_no,serial_no,condition,bucket,reference_micro,snapshot_account_version) SELECT "+val(count_session)+",legal_entity_id,site_id,warehouse_id,location_key,warehouse_id||'/AREA1/'||location_key,item_code,product_version_code,batch_key,serial_key,condition,'LOOSE',qty_micro,version FROM hft.stock_account WHERE account_kind='AVAILABLE';")
+    assert one("SELECT count(*) FROM hft.p0_count_snapshot WHERE session_id="+val(count_session))=="2"
+    assert one("SELECT count(*) FROM hft.p0_count_observation WHERE session_id="+val(count_session))=="0"
     before=snapshot([t for t in tables if not t.startswith('p0_count_')])
     worker=subprocess.run(["node","--experimental-strip-types",os.environ["HF121_WORKER"]],input=json.dumps(dict(db=db,oid=oid,socket=os.environ["HF121_SOCKET"],key=keys[0].hex(),countSession=count_session,stockEpoch=epoch)),text=True,capture_output=True,timeout=120)
     if worker.returncode:raise RuntimeError(worker.stdout[-4000:]+"\\\\n"+worker.stderr[-12000:])
