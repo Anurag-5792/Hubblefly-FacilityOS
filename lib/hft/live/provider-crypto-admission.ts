@@ -76,7 +76,37 @@ export const providerInfrastructureCtes=`hf_provider_roles AS (
  )`;
 /** All checks and exclusions share the statement snapshot. No namespace-wide
  * exemption or trust in caller-supplied role/actor identity. */
+export const POSTING_CATALOG_PROFILE='HFT_R1_POSTING_CATALOG_V1';
+const postingKeyNames="'invocation_key','governance_evidence_key','p0_stores_proof_key','ops_a2_scope_key_v1'";
+/** Exact additive profile only. The existing minimal P3 predicate is unchanged
+ * without this profile; no runtime consumer or raw crypto schema grant. */
 export function providerCryptoCtes(e:Env={}):string{
+ const attempted=e.HFT_PROVIDER_POSTING_CATALOG_PROFILE!==undefined;
+ const posting=e.HFT_PROVIDER_POSTING_CATALOG_PROFILE===POSTING_CATALOG_PROFILE;
+ const profileSafe=!attempted||posting;
+ const consumerNames="'hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner'"+(posting?",'hft_r1_posting_owner'":'');
+ const consumerCount=posting?3:2;
+ const keyNames="'p3_master_invocation_key','p3_master_decision_key'"+(posting?','+postingKeyNames:'');
+ const secretDigest=pin(posting?e.HFT_PROVIDER_POSTING_SECRET_CATALOG_SHA256:e.HFT_PROVIDER_P3_SECRET_CATALOG_SHA256);
+ const secretOwners="'hft_r1_retained_masters_np077_owner','hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner'"+(posting?",'hft_engineering'":'');
+ const keyOwnerGuard=posting?`
+ AND EXISTS(SELECT 1 FROM pg_roles er WHERE er.rolname='hft_engineering'
+  AND NOT(er.rolcanlogin OR er.rolinherit OR er.rolsuper OR er.rolcreatedb OR er.rolcreaterole OR er.rolreplication OR er.rolbypassrls)
+  AND ${providerAdminOnly('er')})
+ AND NOT EXISTS(SELECT 1 FROM pg_class k JOIN pg_roles own ON own.oid=k.relowner
+  WHERE k.relnamespace=n.oid AND k.relkind='r' AND k.relname IN(${postingKeyNames}) AND (
+   own.rolname<>CASE WHEN k.relname='p0_stores_proof_key' THEN 'hft_engineering' ELSE 'hft_r1_posting_owner' END
+   OR k.relrowsecurity OR k.relforcerowsecurity
+   OR EXISTS(SELECT 1 FROM aclexplode(coalesce(k.relacl,acldefault('r',k.relowner))) a WHERE a.grantee<>k.relowner AND
+    NOT(k.relname='p0_stores_proof_key' AND a.grantee=o.oid AND a.grantor=k.relowner AND a.privilege_type='SELECT' AND NOT a.is_grantable))
+   OR EXISTS(SELECT 1 FROM pg_attribute ca CROSS JOIN LATERAL aclexplode(ca.attacl) a
+    WHERE ca.attrelid=k.oid AND ca.attnum>0 AND NOT ca.attisdropped AND
+    NOT(k.relname='p0_stores_proof_key' AND ca.attname='key_version' AND a.grantee=o.oid AND a.grantor=k.relowner AND a.privilege_type='UPDATE' AND NOT a.is_grantable))
+   OR NOT has_table_privilege(o.oid,k.oid,'SELECT')
+   OR (k.relname='p0_stores_proof_key' AND NOT has_column_privilege(o.oid,k.oid,'key_version','UPDATE'))
+   OR EXISTS(SELECT 1 FROM pg_roles z WHERE z.rolname IN('hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner') AND
+     (has_table_privilege(z.oid,k.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') OR has_any_column_privilege(z.oid,k.oid,'SELECT,INSERT,UPDATE,REFERENCES')))
+  ))`:'';
  return `${providerInfrastructureCtes},
  hf_native_pin AS (${providerNativeCatalogSql}),
  hf_secret_pin AS (${providerSecretCatalogSql}),
@@ -84,8 +114,8 @@ export function providerCryptoCtes(e:Env={}):string{
  SELECT CASE
  WHEN NOT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='hft_crypto_native')
   AND NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='hft_r1_crypto_adapter_owner')
- THEN true
- ELSE EXISTS(
+ THEN ${!attempted}
+ ELSE ${profileSafe} AND EXISTS(
   SELECT 1 FROM pg_extension x JOIN pg_namespace raw ON raw.oid=x.extnamespace
   JOIN pg_namespace box ON box.nspname='hft_crypto'
   JOIN pg_roles a ON a.oid=box.nspowner
@@ -116,13 +146,13 @@ export function providerCryptoCtes(e:Env={}):string{
    OR EXISTS(SELECT 1 FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) c WHERE c.grantee NOT IN(0,cloud.oid) OR c.grantee=0 AND c.is_grantable)
    OR EXISTS(SELECT 1 FROM pg_roles z WHERE NOT z.rolsuper AND has_function_privilege(z.oid,f.oid,'EXECUTE WITH GRANT OPTION'))))
   AND (SELECT count(*) FROM pg_proc f WHERE f.pronamespace=box.oid)=2
-  AND (SELECT count(*) FROM pg_roles z WHERE z.rolname IN('hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner')
+  AND (SELECT count(*) FROM pg_roles z WHERE z.rolname IN(${consumerNames})
    AND NOT(z.rolcanlogin OR z.rolinherit OR z.rolsuper OR z.rolcreatedb OR z.rolcreaterole OR z.rolreplication OR z.rolbypassrls)
    AND ${providerAdminOnly('z')}
-   AND has_schema_privilege(z.oid,box.oid,'USAGE') AND NOT has_schema_privilege(z.oid,box.oid,'CREATE,USAGE WITH GRANT OPTION'))=2
+   AND has_schema_privilege(z.oid,box.oid,'USAGE') AND NOT has_schema_privilege(z.oid,box.oid,'CREATE,USAGE WITH GRANT OPTION'))=${consumerCount}
   AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(box.nspacl,acldefault('n',box.nspowner))) c LEFT JOIN pg_roles z ON z.oid=c.grantee
-   WHERE c.grantee<>a.oid AND (z.rolname IS NULL OR z.rolname NOT IN('hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner') OR c.is_grantable OR c.privilege_type<>'USAGE' OR c.grantor<>a.oid))
-  AND NOT EXISTS(SELECT 1 FROM pg_roles z WHERE NOT z.rolsuper AND z.oid<>a.oid AND z.rolname NOT IN('hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner') AND z.oid NOT IN(SELECT oid FROM hf_provider_roles) AND z.oid<>i.oid AND has_schema_privilege(z.oid,box.oid,'USAGE,CREATE'))
+   WHERE c.grantee<>a.oid AND (z.rolname IS NULL OR z.rolname NOT IN(${consumerNames}) OR c.is_grantable OR c.privilege_type<>'USAGE' OR c.grantor<>a.oid))
+  AND NOT EXISTS(SELECT 1 FROM pg_roles z WHERE NOT z.rolsuper AND z.oid<>a.oid AND z.rolname NOT IN(${consumerNames}) AND z.oid NOT IN(SELECT oid FROM hf_provider_roles) AND z.oid<>i.oid AND has_schema_privilege(z.oid,box.oid,'USAGE,CREATE'))
   AND NOT EXISTS(SELECT 1 FROM pg_proc f JOIN pg_language l ON l.oid=f.prolang WHERE f.pronamespace=box.oid AND NOT (
    f.proowner=a.oid AND f.prokind='f' AND f.prosecdef AND f.proisstrict AND f.provolatile='i' AND NOT f.proretset AND NOT f.proleakproof
    AND f.pronargdefaults=0 AND f.provariadic=0 AND f.prorettype='bytea'::regtype AND l.lanname='plpgsql'
@@ -130,9 +160,9 @@ export function providerCryptoCtes(e:Env={}):string{
    AND ((f.proname='digest' AND oidvectortypes(f.proargtypes)='bytea, text' AND f.prosrc=$hf_digest$${PROVIDER_DIGEST_BODY}$hf_digest$)
     OR (f.proname='hmac' AND oidvectortypes(f.proargtypes)='bytea, bytea, text' AND f.prosrc=$hf_hmac$${PROVIDER_HMAC_BODY}$hf_hmac$))
    AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) c LEFT JOIN pg_roles z ON z.oid=c.grantee
-    WHERE c.grantee<>a.oid AND (z.rolname IS NULL OR z.rolname NOT IN('hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner') OR c.is_grantable OR c.grantor<>a.oid OR c.privilege_type<>'EXECUTE'))
-   AND (SELECT count(*) FROM pg_roles z WHERE z.rolname IN('hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner') AND has_function_privilege(z.oid,f.oid,'EXECUTE') AND NOT has_function_privilege(z.oid,f.oid,'EXECUTE WITH GRANT OPTION'))=2
-   AND NOT EXISTS(SELECT 1 FROM pg_roles z WHERE NOT z.rolsuper AND z.oid<>a.oid AND z.rolname NOT IN('hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner') AND has_function_privilege(z.oid,f.oid,'EXECUTE'))))
+    WHERE c.grantee<>a.oid AND (z.rolname IS NULL OR z.rolname NOT IN(${consumerNames}) OR c.is_grantable OR c.grantor<>a.oid OR c.privilege_type<>'EXECUTE'))
+   AND (SELECT count(*) FROM pg_roles z WHERE z.rolname IN(${consumerNames}) AND has_function_privilege(z.oid,f.oid,'EXECUTE') AND NOT has_function_privilege(z.oid,f.oid,'EXECUTE WITH GRANT OPTION'))=${consumerCount}
+   AND NOT EXISTS(SELECT 1 FROM pg_roles z WHERE NOT z.rolsuper AND z.oid<>a.oid AND z.rolname NOT IN(${consumerNames}) AND has_function_privilege(z.oid,f.oid,'EXECUTE'))))
  ) END AS crypto_safe,
  EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='hft_crypto_native') AS crypto_present
  ),
@@ -141,18 +171,19 @@ export function providerCryptoCtes(e:Env={}):string{
  WHERE c.crypto_safe AND c.crypto_present AND n.nspname='hft_crypto_native'
  ),
  hf_secret_state AS (
- SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='hft_secret') THEN true
- ELSE EXISTS(SELECT 1 FROM pg_namespace n JOIN pg_roles o ON o.oid=n.nspowner CROSS JOIN hf_secret_pin sp
+ SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='hft_secret') THEN ${!attempted}
+ ELSE ${profileSafe} AND EXISTS(SELECT 1 FROM pg_namespace n JOIN pg_roles o ON o.oid=n.nspowner CROSS JOIN hf_secret_pin sp
  WHERE n.nspname='hft_secret' AND o.rolname='hft_r1_posting_owner' AND NOT(o.rolcanlogin OR o.rolinherit OR o.rolsuper OR o.rolcreaterole OR o.rolcreatedb OR o.rolreplication OR o.rolbypassrls)
  AND ${providerAdminOnly('o')}
  AND (SELECT safe FROM hf_provider_infrastructure)
- AND sp.secret_sha256=${pin(e.HFT_PROVIDER_P3_SECRET_CATALOG_SHA256)}
- AND (SELECT count(*) FROM pg_class c WHERE c.relnamespace=n.oid AND c.relkind='r' AND c.relname IN('p3_master_invocation_key','p3_master_decision_key'))=2
+ AND sp.secret_sha256=${secretDigest}
+ AND (SELECT count(*) FROM pg_class c WHERE c.relnamespace=n.oid AND c.relkind='r' AND c.relname IN(${keyNames}))=${posting?6:2}
  AND NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.relnamespace=n.oid AND c.relkind NOT IN('i','r'))
- AND NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.relnamespace=n.oid AND c.relkind='r' AND c.relname NOT IN('p3_master_invocation_key','p3_master_decision_key'))
+ AND NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.relnamespace=n.oid AND c.relkind='r' AND c.relname NOT IN(${keyNames}))
  AND NOT EXISTS(SELECT 1 FROM pg_proc f WHERE f.pronamespace=n.oid)
- AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(n.nspacl,acldefault('n',n.nspowner))) c LEFT JOIN pg_roles z ON z.oid=c.grantee WHERE c.grantee<>o.oid AND (z.rolname IS NULL OR z.rolname NOT IN('hft_r1_retained_masters_np077_owner','hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner') OR c.privilege_type<>'USAGE' OR c.is_grantable))
- AND NOT EXISTS(SELECT 1 FROM pg_roles z WHERE NOT z.rolsuper AND z.rolname NOT IN('hft_r1_retained_masters_np077_owner','hft_r1_posting_owner','hft_r1_p3_master_owner','hft_r1_p3_employee_bridge_owner') AND z.oid NOT IN(SELECT oid FROM hf_provider_roles) AND has_schema_privilege(z.oid,n.oid,'USAGE,CREATE'))
+ AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(n.nspacl,acldefault('n',n.nspowner))) c LEFT JOIN pg_roles z ON z.oid=c.grantee WHERE c.grantee<>o.oid AND (z.rolname IS NULL OR z.rolname NOT IN(${secretOwners}) OR c.privilege_type<>'USAGE' OR c.is_grantable))
+ AND NOT EXISTS(SELECT 1 FROM pg_roles z WHERE NOT z.rolsuper AND z.rolname NOT IN(${secretOwners},'hft_r1_posting_owner') AND z.oid NOT IN(SELECT oid FROM hf_provider_roles) AND has_schema_privilege(z.oid,n.oid,'USAGE,CREATE'))
+ ${keyOwnerGuard}
  AND NOT has_schema_privilege(current_user,n.oid,'USAGE,CREATE')
  AND NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.relnamespace=n.oid AND c.relkind='r' AND (
   has_table_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
