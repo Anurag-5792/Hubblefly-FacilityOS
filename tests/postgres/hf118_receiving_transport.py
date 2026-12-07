@@ -44,6 +44,17 @@ if True:
     # Exact retained owner properties, with a separate read-only witness.
     b=base.hf118_bootstrap
     b.stdin.write("""RESET SESSION AUTHORIZATION;
+-- The plain PG fixture predates the retained private wrapper capsule.
+-- Exact extension membership is checked before removing only its PUBLIC
+-- function EXECUTE defaults. Never exempt raw functions from the census.
+DO $hf118_crypto_fixture$ DECLARE x record; BEGIN
+ IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_crypto')<>37
+ OR (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_depend d ON d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e' JOIN pg_extension e ON e.oid=d.refobjid WHERE n.nspname='hft_crypto' AND e.extname='pgcrypto' AND e.extnamespace=n.oid AND e.extversion='1.4')<>37
+ THEN RAISE EXCEPTION 'HF118_UNEXPECTED_FIXTURE_CRYPTO'; END IF;
+ FOR x IN SELECT p.oid::regprocedure AS signature FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_crypto' LOOP
+ EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC',x.signature);
+ END LOOP;
+END $hf118_crypto_fixture$;
 ALTER ROLE hft_engineering NOLOGIN NOINHERIT;
 GRANT hft_r1_employee_login_owner,hft_r1_p3_employee_bridge_owner,hft_r1_grn_workflow_owner,hft_r77_gateway_owner,hft_r1_p3_master_owner TO hft_engineering WITH INHERIT FALSE;
 CREATE ROLE hf118_observer LOGIN NOINHERIT;
