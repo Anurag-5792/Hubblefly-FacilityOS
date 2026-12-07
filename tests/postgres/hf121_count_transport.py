@@ -15,9 +15,6 @@ try:
     anchor='"--network","none","--name",C,"-e"'
     assert src.count(anchor)==1
     src=src.replace(anchor,'"--network","none","--name",C,"-v",'+repr(str(sock)+":/var/run/postgresql")+',"-e"')
-    anchor="CREATE ROLE hf115_issuer LOGIN NOINHERIT;"
-    assert src.count(anchor)==1
-    src=src.replace(anchor,anchor+"\nCREATE ROLE hft_r1_stores_np_login LOGIN NOINHERIT;\nGRANT hft_r1_app_runtime TO hft_r1_stores_np_login WITH ADMIN FALSE, INHERIT FALSE, SET FALSE;")
     # Retain the existing network-isolated bootstrap session exactly as HF118.
     # The trusted extension's functions belong to the bootstrap owner, not
     # the ordinary engineering session; REVOKE by the latter was ineffective.
@@ -51,6 +48,21 @@ try:
     req=rid()
     event=dict(requestId=req,after=assignment,actorSubject="FIXTURE",actorSessionId="FIXTURE",reason="Synthetic inventory reader qualification")
     q("BEGIN; INSERT INTO hft_app_roles.assignment VALUES("+",".join(val(x) for x in (e,s,w,"HF102-POSTER"))+",1,"+enc(assignment)+"); INSERT INTO hft_app_roles.assignment_event(request_id,legal_entity_id,site_id,warehouse_id,employee_id,revision,event,event_sha256) VALUES("+",".join(val(x) for x in (req,e,s,w,"HF102-POSTER"))+",1,"+enc(event)+",repeat('a',64)); COMMIT;")
+    # Admit only the synthetic count role after the accepted native fixture
+    # has completed its original runtime census. Never change its checks.
+    b=base.hf121_bootstrap
+    b.stdin.write("""RESET SESSION AUTHORIZATION;
+CREATE ROLE hft_r1_stores_np_login LOGIN NOINHERIT;
+GRANT hft_r1_app_runtime TO hft_r1_stores_np_login WITH ADMIN FALSE, INHERIT FALSE, SET FALSE;
+\\\\echo HF121_FIXTURE_COUNT_ROLE_READY
+""")
+    b.stdin.flush()
+    observed=[]
+    while True:
+        row=b.stdout.readline()
+        assert row,"".join(observed)[-8000:]
+        if row.strip()=="HF121_FIXTURE_COUNT_ROLE_READY":break
+        observed.append(row)
     q(guarded("review-candidates/hf121-employee-count/10-employee-count.NONEXECUTABLE.sql","DO $STOP_HF121$ BEGIN RAISE EXCEPTION 'HF121_COUNT_INSTALLATION_NOT_ADMITTED'; END $STOP_HF121$;","HF121_COUNT_INSTALLATION_NOT_ADMITTED"))
     # The original network-none bootstrap owns the trusted extension.
     # Do not exempt raw function ACLs in the real application predicate.

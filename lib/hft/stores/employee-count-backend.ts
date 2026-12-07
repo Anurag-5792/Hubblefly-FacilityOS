@@ -26,7 +26,7 @@ export async function admitEmployeeCountCatalog(c:RoleSqlClient,e:Env,target:{db
   if(name==='hft_stores_command.count_v1'&&d.body!==COUNT_BRIDGE_BODY)throw Error('HF121_GATEWAY_BODY_DENIED');
  }
  const ctx=deps.find(d=>d.name==='hft_employee_login.employee_login_context_v1');
- if(!ctx||ctx.owner!=='hft_r1_employee_login_owner'||ctx.definer!==true||createHash('sha256').update(ctx.body).digest('hex')!==EMPLOYEE_FUNCTION_PINS.employee_login_context_v1.sha256)throw Error('HF121_EMPLOYEE_CONTEXT_DENIED');
+ if(!ctx||ctx.owner!=='hft_r1_employee_login_owner'||ctx.definer!==true||typeof ctx.body!=='string'||createHash('sha256').update(ctx.body).digest('hex')!==EMPLOYEE_FUNCTION_PINS.employee_login_context_v1.sha256)throw Error('HF121_EMPLOYEE_CONTEXT_DENIED');
  return createHash('sha256').update(JSON.stringify(deps)).digest('hex');
 }
 export function checkedEmployeeCount(raw:unknown,a:Envelope){
