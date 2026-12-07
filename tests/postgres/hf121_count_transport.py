@@ -38,6 +38,12 @@ try:
     import hf109_protected_integration_fixture as base
     f=native/"tests/postgres/hf116_cycle_fixture.py"
     src=f.read_text()
+    # The native fixture used lowercase UUID suffixes in these synthetic IDs.
+    # The existing public P0 contract requires uppercase reference IDs.
+    # Keep the canonical request validator unchanged; only seed valid test IDs.
+    count_ids='    count_session="COUNT-"+rid();epoch="EPOCH-"+rid()'
+    assert src.count(count_ids)==1
+    src=src.replace(count_ids,'    count_session="COUNT-"+rid().upper();epoch="EPOCH-"+rid().upper()',1)
     anchor='    print("HF116_CANONICAL_CYCLE=PASS",flush=True)'
     assert src.count(anchor)==1
     f.write_text(src.replace(anchor,anchor+'''
