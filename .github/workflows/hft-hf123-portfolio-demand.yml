@@ -1,0 +1,22 @@
+name: HF123 approved portfolio material demand
+on:
+  push:
+    branches:
+      - engineering/hft-r1-hf123-portfolio-demand
+permissions:
+  contents: read
+jobs:
+  portfolio-application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint && npm run typecheck
+      - run: node --experimental-strip-types --test tests/unit/hft-portfolio-demand.test.ts tests/unit/hft-mis-requirements-098.test.ts tests/unit/hft-management-report-099.test.ts
+      - run: npm run build

@@ -4,6 +4,7 @@ import {useEffect,useRef,useState} from 'react';
 import {CorporateBrand,Icon} from '../masters/live/workspace-components';
 import {requirementsReportCsv,procurementReview} from '../../lib/hft/planning/management-report.ts';
 import BuildPlanner from './build-planner';
+import {PORTFOLIO_LIMIT,parsePortfolioSelection,type PortfolioResult} from '../../lib/hft/planning/portfolio-demand.ts';
 import type {Scope} from '../../lib/hft/roles/role-assignment.ts';
 import type {ScopeName,RequirementsCatalog,RequirementsResult,RequirementsRow} from '../../lib/hft/planning/requirements.ts';
 import s from './planning.module.css';
@@ -22,15 +23,16 @@ function RequirementsOverview({planning}:{planning:boolean}){
  const [model,setModel]=useState(''),[units,setUnits]=useState('1'),[detail,setDetail]=useState<RequirementsResult|null>(null);
  const [view,setView]=useState<'direct'|'grossLeaf'|'assemblies'|'procurement'>('direct'),[query,setQuery]=useState('');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('Checking authorized management access…');
+ const [portfolioUnits,setPortfolioUnits]=useState<Record<string,string>>({}),[portfolio,setPortfolio]=useState<PortfolioResult|null>(null),[portfolioView,setPortfolioView]=useState<'grossLeaf'|'assemblies'>('grossLeaf');
  const epoch=useRef(0),abort=useRef<AbortController|null>(null);
  function invalidate(){epoch.current++;abort.current?.abort();setBusy(false);}
  function clear(reason:string){
-  invalidate();ctxRef.current=null;setCtx(null);setSelected('');setCatalog(null);setModel('');setUnits('1');setDetail(null);setQuery('');setView('direct');setMessage(reason);
+  invalidate();ctxRef.current=null;setCtx(null);setSelected('');setCatalog(null);setModel('');setUnits('1');setDetail(null);setQuery('');setView('direct');setPortfolioUnits({});setPortfolio(null);setPortfolioView('grossLeaf');setMessage(reason);
  }
  function next(){invalidate();const c=new AbortController();abort.current=c;setBusy(true);return {n:++epoch.current,signal:c.signal};}
  function current(n:number,signal:AbortSignal,c?:Context){return n===epoch.current&&!signal.aborted&&(!c||ctxRef.current===c&&c.expiresAt>Date.now()/1000);}
  async function overview(c:Context,scope:Scope){
-  setCatalog(null);setModel('');setDetail(null);setQuery('');setView('direct');
+  setCatalog(null);setModel('');setDetail(null);setQuery('');setView('direct');setPortfolioUnits({});setPortfolio(null);setPortfolioView('grossLeaf');
   const {n,signal}=next();
   try{
    const x=await read({intent:'OVERVIEW',scope},signal,c.contextId) as RequirementsCatalog;
@@ -78,6 +80,28 @@ function RequirementsOverview({planning}:{planning:boolean}){
   }catch{if(current(n,signal,c))clear('Management access, BOM revision or source verification changed. Reload the authorized source.');}
   finally{if(n===epoch.current)setBusy(false);}
  }
+ async function calculatePortfolio(){
+  const c=ctxRef.current,scope=c?.scopes.find(x=>scopeKey(x.scope)===selected)?.scope,cat=catalog;
+  if(!c||!scope||!cat||busy||!current(epoch.current,abort.current?.signal??new AbortController().signal,c))return;
+  let selection:ReturnType<typeof parsePortfolioSelection>;
+  try{
+   selection=parsePortfolioSelection(cat.models.filter(m=>portfolioUnits[m.id]!==undefined&&portfolioUnits[m.id]!=='').map(m=>{
+    const quantity=portfolioUnits[m.id];if(!/^[1-9]\d{0,5}$/.test(quantity))throw Error('INPUT');
+    return {modelId:m.id,revisionId:m.revisionId,units:Number(quantity)};
+   }));
+  }catch{setPortfolio(null);setMessage('Select 1 to '+PORTFOLIO_LIMIT+' models and enter 1–100,000 whole units for each.');return;}
+  setPortfolio(null);setPortfolioView('grossLeaf');const {n,signal}=next();
+  try{
+   const x=await read({intent:'PORTFOLIO',scope,catalogEpoch:cat.sourceEpoch,selection},signal,c.contextId) as PortfolioResult;
+   if(!current(n,signal,c))return;
+   if(x.state!=='PORTFOLIO_VERIFIED'||x.stockAdmitted!==false||x.capacity!==null||x.coverage!==null||x.readiness!=='NOT_ASSESSABLE'||
+    scopeKey(x.scope)!==scopeKey(scope)||x.catalogEpoch!==cat.sourceEpoch||!Array.isArray(x.models)||x.models.length!==selection.length||
+    x.models.some((m,i)=>m.model.id!==selection[i].modelId||m.model.revisionId!==selection[i].revisionId||m.units!==selection[i].units)||
+    ![x.grossLeaf,x.assemblies].every(rows=>Array.isArray(rows)&&rows.every(r=>r.available===null&&r.shortage===null&&Array.isArray(r.contributions))))throw Error('MIS_PORTFOLIO_SOURCE');
+   setPortfolio(x);setMessage('Combined approved BOM gross demand calculated. No stock, net purchase or capacity assessment.');
+  }catch{if(current(n,signal,c))clear('Portfolio source or authorization changed. No combined demand displayed. Refresh the authorized source.');}
+  finally{if(n===epoch.current)setBusy(false);}
+ }
  async function exportReport(){
   const c=ctxRef.current,d=detail;
   const scope=c?.scopes.find(x=>scopeKey(x.scope)===selected)?.scope;
@@ -123,6 +147,22 @@ function RequirementsOverview({planning}:{planning:boolean}){
     <div><strong>{m.name}</strong><span>{m.variant} · BOM revision {m.revision}</span><small>Approved effective revision · readiness {unknown.toLowerCase()}</small></div>
     <button type="button" disabled={busy} aria-pressed={model===m.id} onClick={()=>void requirements(m.id)}>View requirements</button></article>)}</div>}
   </section>
+  {catalog&&catalog.models.length>0&&<section className={s.panel} aria-label="Combined drone requirements">
+   <h2>Combined drone material demand</h2><p className={s.help}>Enter planned units for up to {PORTFOLIO_LIMIT} approved models; leave other models blank. Shared components are summed by exact item, version and literal UOM. This is gross demand, not a stock allocation.</p>
+   <form onSubmit={e=>{e.preventDefault();void calculatePortfolio();}}>
+    <div className={s.modelDirectory}>{catalog.models.map(m=><article key={m.id}><div><strong>{m.name}</strong><span>{m.variant} · BOM revision {m.revision}</span></div>
+     <label className={s.field}>Planned units<input type="number" min="1" max="100000" step="1" aria-label={'Portfolio units '+m.name+' '+m.variant} value={portfolioUnits[m.id]??''} disabled={busy} onChange={e=>{setPortfolio(null);setPortfolioUnits(prev=>({...prev,[m.id]:e.target.value}));}}/></label></article>)}</div>
+    <button type="submit" disabled={busy}>Calculate combined demand</button>
+   </form>
+   {portfolio&&<><p className={s.message}>{portfolio.models.length} approved models · {portfolio.models.reduce((n,m)=>n+m.units,0)} planned drones · stock and shortages not assessed.</p>
+    <div className={s.reqTabs}><button type="button" aria-pressed={portfolioView==='grossLeaf'} onClick={()=>setPortfolioView('grossLeaf')}>Gross component demand</button><button type="button" aria-pressed={portfolioView==='assemblies'} onClick={()=>setPortfolioView('assemblies')}>Assembly demand</button></div>
+    <p className={s.help}>Assembly demand is a separate view; do not add it to exploded component demand. No net purchase quantity is inferred.</p>
+    <div className={s.tableWrap}><table><thead><tr><th>Item / version</th><th>UOM</th><th>Gross required</th><th>Model breakdown</th><th>Child revision</th></tr></thead>
+    <tbody>{portfolio[portfolioView].map(r=><tr key={JSON.stringify([r.itemCode,r.productVersion,r.uom,r.childRevisionId])}><td><strong>{r.itemCode}</strong><small>{r.productVersion}</small></td><td>{r.uom}</td><td>{r.required}</td><td>{r.contributions.map(c=><div key={c.modelId}>{portfolio.models.find(m=>m.model.id===c.modelId)?.model.name}: {c.required}</div>)}</td><td>{r.childRevisionId??'Component'}</td></tr>)}</tbody></table></div>
+    {!portfolio[portfolioView].length&&<p>No approved lines in this view.</p>}
+    <details><summary>Verified source references</summary>{portfolio.models.map(m=><p key={m.model.id}>{m.model.name} · revision {m.model.revisionId} · source <code>{m.sourceEpoch}</code></p>)}</details>
+   </>}
+  </section>}
   {detail&&<section className={s.panel} id="requirements-detail">
    <div className={s.sectionTitle}><div><h2>{detail.model.name} — Material requirements</h2><p>{detail.model.variant} · BOM revision {detail.model.revision}</p></div>
     <form className={s.quantityForm} onSubmit={e=>{e.preventDefault();void requirements(model);}}><label>Planned units<input aria-label="Planned units" value={units} onChange={e=>setUnits(e.target.value)} type="number" min="1" max="100000" step="1" required/></label><button disabled={busy}>Calculate requirements</button></form>
