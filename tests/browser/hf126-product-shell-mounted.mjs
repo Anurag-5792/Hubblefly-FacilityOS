@@ -46,7 +46,10 @@ try{
  const tab=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page');assert.ok(tab);
  ws=new WebSocket(tab.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
  ws.addEventListener('message',event=>{const m=JSON.parse(String(event.data)),p=pending.get(m.id);if(p){pending.delete(m.id);if(m.error)p.reject(Error(JSON.stringify(m.error)));else p.resolve(m.result);}});
- await send('Page.enable');await send('Runtime.enable');await send('Page.addScriptToEvaluateOnNewDocument',{source:mock});await send('Page.navigate',{url:base+'/'});
+ await send('Page.enable');await send('Runtime.enable');await send('Page.navigate',{url:base+'/'});
+ await wait(()=>has('Continue with Google'),'REAL_SIGNED_OUT_ROOT');
+ assert.equal(await run('Boolean(document.getElementById("facilityos-sidebar"))'),false);
+ await send('Page.addScriptToEvaluateOnNewDocument',{source:mock});await send('Page.reload');
 
  await wait(()=>has('Welcome, Synthetic Owner'),'DASHBOARD');assert.equal(await has('Applications'),true);
  await wait(()=>run('document.querySelector("[aria-controls=facilityos-sidebar]")?.getAttribute("aria-expanded")==="true"'),'SIDEBAR_READY');
@@ -58,10 +61,11 @@ try{
  await run('document.querySelector("[aria-controls=facilityos-sidebar]").click()');
  await wait(()=>run('document.getElementById("facilityos-sidebar")?.hidden===false'),'SIDEBAR_SHOW');
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await wait(()=>run('window.innerWidth===390'),'MOBILE_VIEWPORT');
  assert.equal(await run('document.documentElement.scrollWidth<=390'),true);
  await send('Emulation.clearDeviceMetricsOverride');
  await send('Page.navigate',{url:base+'/login'});await wait(()=>has('Continue with Google'),'LOGIN');
- assert.equal(await run('Boolean(document.querySelector("a[href=\"/api/hft/live-masters/auth/start?return=employee\"]"))'),true);
+ assert.equal(await run("Array.from(document.querySelectorAll('a')).some(a=>a.getAttribute('href')==='/api/hft/live-masters/auth/start?return=employee')"),true);
  assert.equal(await run('Boolean(document.getElementById("facilityos-sidebar"))'),false);
  console.log('HF126_PRODUCT_SHELL=PASS; mounted dashboard, persistent sidebar collapse, mobile width, dedicated login, inherited HTTP write/session denial');
 }catch(e){console.error('HF126_PRODUCT_SHELL=FAIL',e);if(ws)try{console.error('SYNTHETIC_UI_STATE',await run('document.body.innerText.slice(0,1800)'));}catch{}process.exitCode=1;}
