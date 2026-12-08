@@ -21,7 +21,7 @@ export function WorkspaceFrame({title,section,description,active,links,actions,c
  const nav=[{label:'Dashboard',href:'/',icon:'box'},...links.filter(x=>x.href!=='/')];
  return <div className={old.shell+' '+a.shell+' '+s.shell} data-sidebar-hidden={hidden?'true':'false'}>
   <aside id="facilityos-sidebar" className={s.sidebar} hidden={hidden}>
-   <Link href="/" className={s.brandLink} aria-label="FacilityOS dashboard"><ProductBrand/></Link>
+   <Link href="/" className={s.brandLink} aria-label="HFT-OS dashboard"><ProductBrand/></Link>
    <p className={s.navTitle}>WORKSPACE</p>
    <nav aria-label="Application navigation" className={s.nav}>
     {nav.map(n=>n.href?<Link key={n.label} href={n.href} aria-current={active===n.href?'page':undefined} className={active===n.href?s.navActive:s.navLink}><Icon name={n.icon??'chevron'}/><span>{n.label}</span></Link>:<span key={n.label} className={s.navUnavailable}>{n.label}</span>)}
@@ -30,8 +30,8 @@ export function WorkspaceFrame({title,section,description,active,links,actions,c
   </aside>
   <main id="workspace-main" className={old.main+' '+a.main+' '+s.main}>
    <header className={s.topbar}>
-    <div className={s.headerStart}><button type="button" className={s.menuButton} aria-controls="facilityos-sidebar" aria-expanded={!hidden} aria-label={hidden?'Show sidebar':'Hide sidebar'} title={hidden?'Show sidebar':'Hide sidebar'} onClick={toggle}><Icon name="sidebar"/></button><div className={s.breadcrumb}><Link href="/">FacilityOS</Link><Icon name="chevron"/><strong>{section}</strong></div></div>
-    <div className={s.account}>{current?<><Link href="/employee/account" className={s.profile} title={profileName}><span className={s.avatar}>{profileName.slice(0,1).toUpperCase()}</span><span>{profileName}<small>Profile</small></span></Link><button type="button" className={s.logout} disabled={busy} onClick={()=>void signOut()} aria-label="Sign out of FacilityOS"><Icon name="logout"/><span>{busy?'Signing out…':'Sign out'}</span></button></>:<Link className={s.signinLink} href="/">Home</Link>}</div>
+    <div className={s.headerStart}><button type="button" className={s.menuButton} aria-controls="facilityos-sidebar" aria-expanded={!hidden} aria-label={hidden?'Show sidebar':'Hide sidebar'} title={hidden?'Show sidebar':'Hide sidebar'} onClick={toggle}><Icon name="sidebar"/></button><div className={s.breadcrumb}><Link href="/">HFT-OS</Link><Icon name="chevron"/><strong>{section}</strong></div></div>
+    <div className={s.account}>{current?<><Link href="/employee/account" className={s.profile} title={profileName}><span className={s.avatar}>{profileName.slice(0,1).toUpperCase()}</span><span>{profileName}<small>Profile</small></span></Link><button type="button" className={s.logout} disabled={busy} onClick={()=>void signOut()} aria-label="Sign out of HFT-OS"><Icon name="logout"/><span>{busy?'Signing out…':'Sign out'}</span></button></>:<Link className={s.signinLink} href="/">Home</Link>}</div>
    </header>
    <div className={s.content+' '+a.content}>
     {signoutError&&<p role="alert" className={s.feedback}>Sign-out could not be confirmed. Try again.</p>}
