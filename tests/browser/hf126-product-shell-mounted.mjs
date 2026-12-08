@@ -48,10 +48,15 @@ try{
  ws.addEventListener('message',event=>{const m=JSON.parse(String(event.data)),p=pending.get(m.id);if(p){pending.delete(m.id);if(m.error)p.reject(Error(JSON.stringify(m.error)));else p.resolve(m.result);}});
  await send('Page.enable');await send('Runtime.enable');await send('Page.navigate',{url:base+'/'});
  await wait(()=>has('Continue with Google'),'REAL_SIGNED_OUT_ROOT');
+ assert.equal(await has('HFT-OS'),true);assert.equal(await has('FacilityOS'),false);
+ assert.equal(await run('document.title.startsWith("HFT-OS |")'),true);
  assert.equal(await run('Boolean(document.getElementById("facilityos-sidebar"))'),false);
  await send('Page.addScriptToEvaluateOnNewDocument',{source:mock});await send('Page.reload');
 
  await wait(()=>has('Welcome, Synthetic Owner'),'DASHBOARD');assert.equal(await has('Applications'),true);
+ assert.equal(await has('HFT-OS'),true);assert.equal(await has('FacilityOS'),false);
+ assert.equal(await run('Boolean(document.querySelector(\'[aria-label="HFT-OS dashboard"]\'))'),true);
+ assert.equal(await run('Boolean(document.querySelector(\'[aria-label="Sign out of HFT-OS"]\'))'),true);
  await wait(()=>run('document.querySelector("[aria-controls=facilityos-sidebar]")?.getAttribute("aria-expanded")==="true"'),'SIDEBAR_READY');
  await run('document.querySelector("[aria-controls=facilityos-sidebar]").click()');
  await wait(()=>run('document.getElementById("facilityos-sidebar")?.hidden===true'),'SIDEBAR_HIDE');
@@ -65,6 +70,7 @@ try{
  assert.equal(await run('document.documentElement.scrollWidth<=390'),true);
  await send('Emulation.clearDeviceMetricsOverride');
  await send('Page.navigate',{url:base+'/login'});await wait(()=>has('Continue with Google'),'LOGIN');
+ assert.equal(await has('HFT-OS'),true);assert.equal(await has('FacilityOS'),false);
  assert.equal(await run("Array.from(document.querySelectorAll('a')).some(a=>a.getAttribute('href')==='/api/hft/live-masters/auth/start?return=employee')"),true);
  assert.equal(await run('Boolean(document.getElementById("facilityos-sidebar"))'),false);
  console.log('HF126_PRODUCT_SHELL=PASS; mounted dashboard, persistent sidebar collapse, mobile width, dedicated login, inherited HTTP write/session denial');

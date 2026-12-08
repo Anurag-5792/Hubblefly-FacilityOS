@@ -184,7 +184,7 @@ export default function StoresOperationsPage(){
  return <main className="masters-shell">
   <header className="masters-head"><div>
    <Link href="/" className="mis-link">Application dashboard</Link>
-   <p className="eyebrow">Hubblefly FacilityOS · Stores control</p>
+   <p className="eyebrow">HFT-OS · Stores control</p>
    <h1>Stores receiving and stock lookup</h1>
    <p>Actual warehouse, rack, level, position, stack slot and bin are verified only by the qualified location registry.</p>
   </div><div><Link className="masters-back" href="/settings/users-roles">Users &amp; Roles</Link>{context?<button type="button" onClick={()=>void signOut()}>Sign out</button>:<a className="primary-button" href="/api/hft/live-masters/auth/start?return=stores">Corporate Google sign-in</a>}</div></header>

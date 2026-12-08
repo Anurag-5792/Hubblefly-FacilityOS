@@ -5,7 +5,6 @@ import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import s from '../../administration.module.css';
 import {ReadOnlyEmployeeDirectory} from './read-only-directory';
 
-type Scope={legalEntityId:string;siteId:string;warehouseId:string};
 type Access={employeeId:string;legalEntityId:string;siteId:string;expiresAt:number;employeeMasterEnabled?:boolean;masterReadEnabled?:boolean;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[]};
 type Employee={record_id:string;version:number|string;active:boolean;values:{fullName:string;department:string;designation:string;siteId:string}};
 type Change={request_id:string;record_id:string;operation:string;expected_version:number|string;state:string;reason:string;requester_subject:string;payload_sha256:string;policy_revision?:string;proposed_values?:Record<string,string>};
