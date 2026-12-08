@@ -26,11 +26,11 @@ export function WorkspaceFrame({title,section,description,active,links,actions,c
    <nav aria-label="Application navigation" className={s.nav}>
     {nav.map(n=>n.href?<Link key={n.label} href={n.href} aria-current={active===n.href?'page':undefined} className={active===n.href?s.navActive:s.navLink}><Icon name={n.icon??'chevron'}/><span>{n.label}</span></Link>:<span key={n.label} className={s.navUnavailable}>{n.label}</span>)}
    </nav>
-   <div className={s.railFooter}>Hubblefly Technologies Limited</div>
+
   </aside>
   <main id="workspace-main" className={old.main+' '+a.main+' '+s.main}>
    <header className={s.topbar}>
-    <div className={s.headerStart}><button type="button" className={s.menuButton} aria-controls="facilityos-sidebar" aria-expanded={!hidden} aria-label={hidden?'Show sidebar':'Hide sidebar'} title={hidden?'Show sidebar':'Hide sidebar'} onClick={toggle}><Icon name="sidebar"/></button><div className={s.breadcrumb}><Link href="/">HFT-OS</Link><Icon name="chevron"/><strong>{section}</strong></div></div>
+    <div className={s.headerStart}>{hidden&&<Link href="/" className={s.collapsedBrand} aria-label="HFT-OS dashboard"><ProductBrand/></Link>}<button type="button" className={s.menuButton} aria-controls="facilityos-sidebar" aria-expanded={!hidden} aria-label={hidden?'Show sidebar':'Hide sidebar'} title={hidden?'Show sidebar':'Hide sidebar'} onClick={toggle}><Icon name="sidebar"/></button><div className={s.breadcrumb}><Link href="/">HFT-OS</Link><Icon name="chevron"/><strong>{section}</strong></div></div>
     <div className={s.account}>{current?<><Link href="/employee/account" className={s.profile} title={profileName}><span className={s.avatar}>{profileName.slice(0,1).toUpperCase()}</span><span>{profileName}<small>Profile</small></span></Link><button type="button" className={s.logout} disabled={busy} onClick={()=>void signOut()} aria-label="Sign out of HFT-OS"><Icon name="logout"/><span>{busy?'Signing out…':'Sign out'}</span></button></>:<Link className={s.signinLink} href="/">Home</Link>}</div>
    </header>
    <div className={s.content+' '+a.content}>

@@ -33,8 +33,8 @@ export function Icon({name}:{name:string}){return <svg aria-hidden="true" width=
 
 export function CorporateBrand({large=false}:{large?:boolean}){
  return <div className={s.corporateBrand+(large?' '+s.corporateLarge:'')}>
-  <Image src={logo} alt="Hubblefly corporate logo" unoptimized priority className={s.corporateLogo}/>
-  <span className={s.productName}>HFT-OS</span><span className={s.companyName}>Hubblefly Technologies Limited</span>
+  <span className={s.symbolOnly}><Image src={logo} alt="" unoptimized priority className={s.corporateLogo}/></span>
+  <span className={s.productName}>HFT-OS</span>
  </div>;
 }
 export function MasterNavigation({kind,ready,disabled,onChange,hidden=false}:{kind:LiveKind;ready:boolean;disabled:boolean;onChange:(kind:LiveKind)=>void;hidden?:boolean}){
