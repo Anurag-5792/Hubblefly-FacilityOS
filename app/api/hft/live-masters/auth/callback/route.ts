@@ -38,7 +38,7 @@ export async function GET(request:Request):Promise<Response>{
   if(config.employee){
    const cookie=await completeEmployeeLogin(config,process.env,flow,code);
    for(const old of clearAuthCookies)headers.append('Set-Cookie',old);
-   headers.append('Set-Cookie',cookie);headers.set('Location',base+'/employee/account');
+   headers.append('Set-Cookie',cookie);headers.set('Location',base+'/');
    return new Response(null,{status:302,headers});
   }
   const destination=flow.operatorReturn??(flow.intakeReturn?'intake':'masters');
@@ -56,7 +56,7 @@ export async function GET(request:Request):Promise<Response>{
    headers.append('Set-Cookie',clearIdentityProofCookie);
    return Response.json({state:'IDENTITY_NOT_VERIFIED',authorization:'NONE'},{status:403,headers});
   }
-  if(employeeLoginAttempt(process.env)){headers.append('Set-Cookie',clearEmployeeCookie);headers.set('Location',base+'/employee/account?auth=unavailable');return new Response(null,{status:302,headers});}
+  if(employeeLoginAttempt(process.env)){headers.append('Set-Cookie',clearEmployeeCookie);headers.set('Location',base+'/login?auth=unavailable');return new Response(null,{status:302,headers});}
   headers.set('Location',base+(hostedOperatorAttempt(process.env)?'/settings/users-roles?auth=unavailable':'/masters/live?auth=unavailable'));
   return new Response(null,{status:302,headers});
  }

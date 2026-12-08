@@ -1,0 +1,43 @@
+'use client';
+import {useEffect,useState,type ReactNode} from 'react';
+import Link from 'next/link';
+import {Icon} from './masters/live/workspace-components';
+import {ProductBrand} from './product-brand';
+import {loadProductContext} from './product-session';
+import type {WorkspaceNavigation,WorkspaceIdentity} from './workspace-shell';
+import s from './product-shell.module.css';
+import old from './masters/live/workspace.module.css';
+import a from './administration.module.css';
+const preference='facilityos.sidebar.hidden';
+export function WorkspaceFrame({title,section,description,active,links,actions,children,session}:{title:string;section:string;description:string;active:string;links:readonly WorkspaceNavigation[];actions?:ReactNode;children:ReactNode;session?:WorkspaceIdentity|null}){
+ const [hidden,setHidden]=useState(false),[identity,setIdentity]=useState<WorkspaceIdentity|null>(session??null),[busy,setBusy]=useState(false),[signoutError,setSignoutError]=useState(false);
+ useEffect(()=>{try{const v=localStorage.getItem(preference);setHidden(v===null?window.matchMedia('(max-width: 720px)').matches:v==='1');}catch{setHidden(window.matchMedia('(max-width: 720px)').matches);}},[]);
+ useEffect(()=>{if(session!==undefined){setIdentity(null);return;}const c=new AbortController();loadProductContext(c.signal).then(x=>{if(!c.signal.aborted)setIdentity(x);}).catch(()=>{if(!c.signal.aborted)setIdentity(null);});return()=>c.abort();},[session]);
+ useEffect(()=>{if(!identity)return;const t=setTimeout(()=>setIdentity(null),Math.max(0,identity.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[identity]);
+ function toggle(){setHidden(v=>{const next=!v;try{localStorage.setItem(preference,next?'1':'0');}catch{/* preference only */}return next;});}
+ async function signOut(){if(busy)return;setBusy(true);setSignoutError(false);try{const r=await fetch('/api/hft/live-masters/signout',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Sign out');window.location.assign('/');}catch{setSignoutError(true);setBusy(false);}}
+ const current=session===undefined?identity:session;
+ const profileName=current?.fullName||current?.employeeId||'My account';
+ const nav=[{label:'Dashboard',href:'/',icon:'box'},...links.filter(x=>x.href!=='/')];
+ return <div className={old.shell+' '+a.shell+' '+s.shell} data-sidebar-hidden={hidden?'true':'false'}>
+  <aside id="facilityos-sidebar" className={s.sidebar} hidden={hidden}>
+   <Link href="/" className={s.brandLink} aria-label="FacilityOS dashboard"><ProductBrand/></Link>
+   <p className={s.navTitle}>WORKSPACE</p>
+   <nav aria-label="Application navigation" className={s.nav}>
+    {nav.map(n=>n.href?<Link key={n.label} href={n.href} aria-current={active===n.href?'page':undefined} className={active===n.href?s.navActive:s.navLink}><Icon name={n.icon??'chevron'}/><span>{n.label}</span></Link>:<span key={n.label} className={s.navUnavailable}>{n.label}</span>)}
+   </nav>
+   <div className={s.railFooter}>Hubblefly Technologies Limited</div>
+  </aside>
+  <main id="workspace-main" className={old.main+' '+a.main+' '+s.main}>
+   <header className={s.topbar}>
+    <div className={s.headerStart}><button type="button" className={s.menuButton} aria-controls="facilityos-sidebar" aria-expanded={!hidden} aria-label={hidden?'Show sidebar':'Hide sidebar'} title={hidden?'Show sidebar':'Hide sidebar'} onClick={toggle}><Icon name="sidebar"/></button><div className={s.breadcrumb}><Link href="/">FacilityOS</Link><Icon name="chevron"/><strong>{section}</strong></div></div>
+    <div className={s.account}>{current?<><Link href="/employee/account" className={s.profile} title={profileName}><span className={s.avatar}>{profileName.slice(0,1).toUpperCase()}</span><span>{profileName}<small>Profile</small></span></Link><button type="button" className={s.logout} disabled={busy} onClick={()=>void signOut()} aria-label="Sign out of FacilityOS"><Icon name="logout"/><span>{busy?'Signing out…':'Sign out'}</span></button></>:<Link className={s.signinLink} href="/">Home</Link>}</div>
+   </header>
+   <div className={s.content+' '+a.content}>
+    {signoutError&&<p role="alert" className={s.feedback}>Sign-out could not be confirmed. Try again.</p>}
+    <header className={s.heading}><div><h1>{title}</h1><p>{description}</p></div>{actions&&<div className={a.actions}>{actions}</div>}</header>
+    {children}
+   </div>
+  </main>
+ </div>;
+}

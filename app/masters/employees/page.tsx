@@ -119,7 +119,7 @@ export default function EmployeeMaster(){
  }
  const disabled=busy||!!pending;
  if(readOnly)return <ReadOnlyEmployeeDirectory/>;
- return <WorkspaceShell title="Employee Master" section="Administration / Employee Master" description="Governed employee records, independent approvals and verified identity onboarding." active="/masters/employees" links={accountNavigation(!!access?.scopes.some(x=>x.permissions.includes('roles.read')),access?.masterReadEnabled===true&&!!access.registrationWarehouses.length,true)}
+ return <WorkspaceShell session={access} title="Employee Master" section="Administration / Employee Master" description="Governed employee records, independent approvals and verified identity onboarding." active="/masters/employees" links={accountNavigation(!!access?.scopes.some(x=>x.permissions.includes('roles.read')),access?.masterReadEnabled===true&&!!access.registrationWarehouses.length,true)}
  actions={access?<button className={s.primary} disabled={disabled||!canCreate} onClick={()=>{clearDetail();setEditor({...emptyEditor});}}>Add Employee</button>:undefined}>
  <div className={s.stack}>
  <div className={s.notice} role="status" aria-live="polite" aria-busy={busy}>{busy?'Verifying protected employee service…':message} {!access&&<Link href="/employee/account">Open employee account</Link>}</div>
