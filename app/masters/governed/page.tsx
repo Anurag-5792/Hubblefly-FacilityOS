@@ -125,7 +125,7 @@ export default function GovernedMasters(){
  const requestCode=(r:Change)=>r.kind==='ITEM_VERSION'&&r.proposed_values?r.proposed_values.itemCode+' / '+r.proposed_values.versionCode:r.record_id;
  const operation=(op:string)=>kind==='ITEM_VERSION'&&op==='DEACTIVATE'?'RETIRE':op;
  if(readOnly)return <CatalogWorkspace governed/>;
- return <WorkspaceShell title="Governed masters" section={'Masters / '+titles[kind]} description="Work with canonical item descriptions and supplier records. Independent approval and stock controls remain enforced." active="/masters/governed" links={accountNavigation(!!access?.scopes.some(x=>x.permissions.includes('roles.read')),access?.masterReadEnabled===true&&!!access.registrationWarehouses.length,access?.employeeMasterEnabled===true,true)}
+ return <WorkspaceShell session={access} title="Governed masters" section={'Masters / '+titles[kind]} description="Work with canonical item descriptions and supplier records. Independent approval and stock controls remain enforced." active="/masters/governed" links={accountNavigation(!!access?.scopes.some(x=>x.permissions.includes('roles.read')),access?.masterReadEnabled===true&&!!access.registrationWarehouses.length,access?.employeeMasterEnabled===true,true)}
  actions={access?<button className={s.primary} disabled={disabled||!canCreate} onClick={()=>{clearDetail();setEditor({...fresh});}}>Add {label}</button>:undefined}>
  <div className={s.stack}>
  <div className={s.notice} role="status" aria-live="polite" aria-busy={busy}>{busy?'Verifying protected master service…':message} {!access&&<Link href="/employee/account">Open employee account</Link>}</div>

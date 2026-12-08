@@ -33,7 +33,7 @@ export function CatalogWorkspace({governed=false}:{governed?:boolean}){
   return()=>c.abort();
  },[access,warehouse,kind,search,after,recordId,refresh]);
  function clearSelection(){setQuery('');setSearch('');setAfter('');setRecordId('');setResult(null);}
- return <WorkspaceShell title={governed?"Governed masters":"Master data"} section="Masters / Canonical records" description="Read and search actual admitted master records. No inventory balance or posting authority is inferred." active={governed?"/masters/governed":"/masters/catalog"} links={accountNavigation(!!access,true,!!access,!!access)}>
+ return <WorkspaceShell session={access} title={governed?"Governed masters":"Master data"} section="Masters / Canonical records" description="Read and search actual admitted master records. No inventory balance or posting authority is inferred." active={governed?"/masters/governed":"/masters/catalog"} links={accountNavigation(!!access,true,!!access,!!access)}>
  <div className={styles.notice} role="status" aria-live="polite">{status} {!access&&<a href="/employee/account">Open employee account</a>}</div>
  {governed&&<div className={styles.notice}><strong>Read-only access</strong><p>Create, edit, approval and activation are not available until the governed write gateway is activated. The lists below use the existing verified canonical reader.</p></div>}
  {access&&<section className="panel"><div className={styles.actions}>{(['ITEM','LOCATION','SUPPLIER'] as const).filter(k=>!governed||k!=='LOCATION').map(k=><button key={k} type="button" className={k===kind?styles.primary:styles.secondary} aria-pressed={k===kind} onClick={()=>{if(k!==kind){clearSelection();setKind(k);}}}>{titles[k]}</button>)}</div>

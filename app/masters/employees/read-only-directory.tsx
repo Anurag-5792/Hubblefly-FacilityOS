@@ -32,7 +32,7 @@ export function ReadOnlyEmployeeDirectory(){
   return()=>c.abort();
  },[warehouse,search,refresh]);
  useEffect(()=>{if(!access)return;const t=setTimeout(()=>{setAccess(null);setRows(null);setMessage('Session expired. Sign in again.');},Math.max(0,access.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[access]);
- return <WorkspaceShell title="Employee Master" section="Administration / Employee Master" description="Search the existing authorized employee directory." active="/masters/employees" links={accountNavigation(!!access,access?.masterReadEnabled===true,true,access?.masterReadEnabled===true)}>
+ return <WorkspaceShell session={access} title="Employee Master" section="Administration / Employee Master" description="Search the existing authorized employee directory." active="/masters/employees" links={accountNavigation(!!access,access?.masterReadEnabled===true,true,access?.masterReadEnabled===true)}>
  <div className={s.stack}>
  <div className={s.notice}><strong>Read-only access</strong><p>Employee creation, editing and independent approval are not yet activated. Existing account and role services remain available.</p></div>
  <div className={s.notice} role="status" aria-live="polite">{message} {!access&&<Link href="/employee/account">Open employee account</Link>}</div>
