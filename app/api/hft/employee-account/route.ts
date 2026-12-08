@@ -1,4 +1,4 @@
-import {employeeLoginProfileAdmitted,masterReadProfileAdmitted,employeeP3ProfileAdmitted,governedMastersProfileAdmitted,manufacturingVersionsProfileAdmitted,qrMediaProfileAdmitted} from '../../../../lib/hft/live/employee-login-profile.ts';
+import {employeeLoginProfileAdmitted,masterReadProfileAdmitted,employeeP3ProfileAdmitted,governedMastersProfileAdmitted,manufacturingVersionsProfileAdmitted,qrMediaProfileAdmitted,grnWorkflowProfileAdmitted,stockReadProfileAdmitted} from '../../../../lib/hft/live/employee-login-profile.ts';
 import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {currentEmployee,emailTarget,registerEmployeeEmail,employeeDirectory,rebindEmployeeProvider} from '../../../../lib/hft/live/employee-login-backend.ts';
 import {employeeAccess} from '../../../../lib/hft/live/employee-login-core.ts';
@@ -23,7 +23,7 @@ export async function POST(req:Request){
    exactKeys(p,['action']);const c=await currentEmployee(process.env,a),at=new Date().toISOString(),access=employeeAccess(c,at);
    const registrationWarehouses=c.assignments.filter(x=>rolesAt(x,at).includes('OWNER_ADMIN')).map(x=>x.scope.warehouseId);
    if(a.exp<=Date.now()/1000)return fail(401,'HF101_SESSION_REQUIRED');
-   return Response.json({...access,employeeId:c.employeeId,fullName:c.fullName,email:c.email,legalEntityId:c.legalEntityId,siteId:c.siteId,expiresAt:a.exp,registrationWarehouses,masterReadEnabled:masterReadProfileAdmitted(process.env),employeeMasterEnabled:employeeP3ProfileAdmitted(process.env),governedMastersEnabled:governedMastersProfileAdmitted(process.env),manufacturingVersionsEnabled:manufacturingVersionsProfileAdmitted(process.env),qrMediaEnabled:qrMediaProfileAdmitted(process.env)},{headers});
+   return Response.json({...access,employeeId:c.employeeId,fullName:c.fullName,email:c.email,legalEntityId:c.legalEntityId,siteId:c.siteId,expiresAt:a.exp,registrationWarehouses,masterReadEnabled:masterReadProfileAdmitted(process.env),employeeMasterEnabled:employeeP3ProfileAdmitted(process.env),governedMastersEnabled:governedMastersProfileAdmitted(process.env),manufacturingVersionsEnabled:manufacturingVersionsProfileAdmitted(process.env),qrMediaEnabled:qrMediaProfileAdmitted(process.env),grnWorkflowAvailable:grnWorkflowProfileAdmitted(process.env),stockReadEnabled:stockReadProfileAdmitted(process.env)},{headers});
   }
   if(p.action==='DIRECTORY'){
    exactKeys(p,['action','warehouseId','query']);const warehouseId=identifier(p.warehouseId);
