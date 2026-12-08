@@ -1,3 +1,4 @@
+import {misReaderSourcePinned} from '../planning/mis-profile.ts';
 /** HF101 is a distinct nonproduction identity/role profile, never a stock profile. */
 type Env=Readonly<Record<string,string|undefined>>;
 export const EMPLOYEE_LOGIN_PROFILE='HFT_R1_CANONICAL_EMPLOYEE_LOGIN_V1';
@@ -43,8 +44,12 @@ export function stockReadProfileAdmitted(e:Env):boolean{
  e.HFT_PROVIDER_POSTING_CATALOG_PROFILE==='HFT_R1_POSTING_CATALOG_V1'&&pin(e.HFT_PROVIDER_POSTING_SECRET_CATALOG_SHA256)&&
  e.HFT_EMPLOYEE_STOCK_READ_PG_LOGIN==='hft_r1_stores_read_np_login'&&pin(e.HFT_EMPLOYEE_STOCK_READ_ADMISSION_SHA256)&&pin(e.HFT_EMPLOYEE_STOCK_READ_DEPENDENCY_SHA256);
 }
+export function employeeMisRequirementsProfileAdmitted(e:Env):boolean{
+ return employeeLoginProfileAdmitted(e)&&e.HFT_EMPLOYEE_MIS_REQUIREMENTS_PROFILE==='HFT_R1_EMPLOYEE_MIS_REQUIREMENTS_V1'&&misReaderSourcePinned(e)&&pin(e.HFT_MIS_VIEW_SHA256);
+}
 export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boolean{
  if(!employeeLoginProfileAdmitted(e))return false;
+ if(employeeMisRequirementsProfileAdmitted(e)&&((path==='/mis'&&['GET','HEAD'].includes(method))||(path==='/api/hft/mis'&&method==='POST')))return true;
  if(stockReadProfileAdmitted(e)&&((path==='/stores/inventory'&&['GET','HEAD'].includes(method))||(path==='/api/hft/employee-stock-read'&&method==='POST')))return true;
  if(grnWorkflowProfileAdmitted(e)&&((['/stores/grn','/stores/receiving'].includes(path)&&['GET','HEAD'].includes(method))||(path==='/api/hft/grn-workflow'&&method==='POST')))return true;
  if((method==='GET'||method==='HEAD')&&(path==='/masters/employees'||path==='/masters/governed'&&masterReadProfileAdmitted(e)))return true;
