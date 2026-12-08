@@ -42,6 +42,6 @@ export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boole
  if(governedMastersProfileAdmitted(e)&&((path==='/masters/governed'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/governed-masters'&&method==='POST')))return true;
  if(employeeP3ProfileAdmitted(e)&&((path==='/masters/employees'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/employee-master'&&method==='POST')))return true;
  if(masterReadProfileAdmitted(e)&&((path==='/masters/catalog'&&(method==='GET'||method==='HEAD'))||(path==='/api/hft/masters/catalog'&&method==='POST')))return true;
- if(method==='GET'||method==='HEAD')return ['/','/employee/account','/settings','/settings/users-roles','/api/hft/live-masters/auth/start','/api/hft/live-masters/auth/callback'].includes(path);
+ if(method==='GET'||method==='HEAD')return ['/','/login','/employee/account','/settings','/settings/users-roles','/api/hft/live-masters/auth/start','/api/hft/live-masters/auth/callback'].includes(path);
  return method==='POST'&&['/api/hft/employee-account','/api/hft/settings/roles','/api/hft/live-masters/signout'].includes(path);
 }
