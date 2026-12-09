@@ -1,6 +1,6 @@
 /** SHA-256 of exact native prosrc; no executable stock SQL in runtime. */
 export const PHASE1_INVENTORY_PINS={
-  "dispatch": "4b54ece25bd70056e6670721ca9ec1ad13ad133df72cbd6c92cf11a6627923d3",
+  "dispatch": "1065730caeeb9cc55caed47275c91f4b480f5ad65c988623a8c8e9870357a935",
   "seal": "4b3be4290e1f85f0d1a55e6999a174090b2304e191df79a724d5faf43dc63e34",
   "account": "3a21dce5e1bb9eebe272531e8a046443f268f397b289814b549dbb715fd0966a",
   "leaf": "e7cf38d128d298a29b6365be65a57d8e6fc0608975322a9bc819e46058beb117",
