@@ -483,101 +483,8 @@ BEGIN
  FOREACH f IN ARRAY ARRAY['legalEntityId','employeeId','subject','personId','siteId','employeeVersion','loginVersion','sessionId','expiresAt'] LOOP
   IF jsonb_typeof(a->f) IS DISTINCT FROM 'string' THEN RAISE EXCEPTION 'HF133_TRANSPORT_DENIED'; END IF;
  END LOOP;
- IF a->>'expiresAt'!~'^[0-9]{1,12}$dispatch$;
-
--- Internal writer owns no canonical tables. Only the definer can mutate the
--- named columns; the runtime has no relation or sequence privileges.
-GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login,hft_phase1 TO hft_r1_phase1_inventory_owner;
-GRANT SELECT ON hft.employee,hft.legal_entity,hft.site,hft.warehouse,hft.item,hft.item_version_catalog,hft.location,hft.stock_hold,
- hft.stock_account,hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,
- hft.serial_registry,hft.opening_count_session,hft.opening_count_line,hft_app_roles.scope_lock,hft_phase1.host_assignment TO hft_r1_phase1_inventory_owner;
-GRANT INSERT ON hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,hft.serial_registry,hft.opening_count_session,hft.opening_count_line TO hft_r1_phase1_inventory_owner;
-GRANT INSERT(legal_entity_id,site_id,warehouse_id,item_code,product_version_code,location_key,batch_key,serial_key,condition,account_kind,custodian_employee_id),UPDATE(qty_micro,version) ON hft.stock_account TO hft_r1_phase1_inventory_owner;
--- Required by the existing post-seal entry guard's FOR UPDATE; the immutable
--- stock_command trigger still rejects all UPDATEs.
-GRANT UPDATE(id) ON hft.stock_command TO hft_r1_phase1_inventory_owner;
-GRANT USAGE ON SEQUENCE hft.stock_entry_id_seq TO hft_r1_phase1_inventory_owner;
-GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_phase1_inventory_owner;
-GRANT CREATE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_owner;
-ALTER TABLE hft_phase1_inventory.operation OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.deny_operation_change_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_seal_v1(uuid) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.freeze_opening_source_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_account_version_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_leaf_v1(text,text,text) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER SCHEMA hft_phase1_inventory OWNER TO hft_r1_phase1_inventory_owner;
-SET LOCAL ROLE hft_r1_phase1_inventory_owner;
-REVOKE ALL ON ALL TABLES IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-GRANT USAGE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_np_login;
-GRANT EXECUTE ON FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) TO hft_r1_phase1_inventory_np_login;
-RESET ROLE;
-COMMIT;
- OR (a->>'expiresAt')::bigint<=extract(epoch FROM clock_timestamp()) OR (a->>'expiresAt')::bigint>extract(epoch FROM clock_timestamp())+630
- OR a->>'employeeVersion'!~'^[1-9][0-9]{0,15}$dispatch$;
-
--- Internal writer owns no canonical tables. Only the definer can mutate the
--- named columns; the runtime has no relation or sequence privileges.
-GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login,hft_phase1 TO hft_r1_phase1_inventory_owner;
-GRANT SELECT ON hft.employee,hft.legal_entity,hft.site,hft.warehouse,hft.item,hft.item_version_catalog,hft.location,hft.stock_hold,
- hft.stock_account,hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,
- hft.serial_registry,hft.opening_count_session,hft.opening_count_line,hft_app_roles.scope_lock,hft_phase1.host_assignment TO hft_r1_phase1_inventory_owner;
-GRANT INSERT ON hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,hft.serial_registry,hft.opening_count_session,hft.opening_count_line TO hft_r1_phase1_inventory_owner;
-GRANT INSERT(legal_entity_id,site_id,warehouse_id,item_code,product_version_code,location_key,batch_key,serial_key,condition,account_kind,custodian_employee_id),UPDATE(qty_micro,version) ON hft.stock_account TO hft_r1_phase1_inventory_owner;
--- Required by the existing post-seal entry guard's FOR UPDATE; the immutable
--- stock_command trigger still rejects all UPDATEs.
-GRANT UPDATE(id) ON hft.stock_command TO hft_r1_phase1_inventory_owner;
-GRANT USAGE ON SEQUENCE hft.stock_entry_id_seq TO hft_r1_phase1_inventory_owner;
-GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_phase1_inventory_owner;
-GRANT CREATE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_owner;
-ALTER TABLE hft_phase1_inventory.operation OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.deny_operation_change_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_seal_v1(uuid) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.freeze_opening_source_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_account_version_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_leaf_v1(text,text,text) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER SCHEMA hft_phase1_inventory OWNER TO hft_r1_phase1_inventory_owner;
-SET LOCAL ROLE hft_r1_phase1_inventory_owner;
-REVOKE ALL ON ALL TABLES IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-GRANT USAGE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_np_login;
-GRANT EXECUTE ON FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) TO hft_r1_phase1_inventory_np_login;
-RESET ROLE;
-COMMIT;
- OR a->>'loginVersion'!~'^[1-9][0-9]{0,15}$dispatch$;
-
--- Internal writer owns no canonical tables. Only the definer can mutate the
--- named columns; the runtime has no relation or sequence privileges.
-GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login,hft_phase1 TO hft_r1_phase1_inventory_owner;
-GRANT SELECT ON hft.employee,hft.legal_entity,hft.site,hft.warehouse,hft.item,hft.item_version_catalog,hft.location,hft.stock_hold,
- hft.stock_account,hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,
- hft.serial_registry,hft.opening_count_session,hft.opening_count_line,hft_app_roles.scope_lock,hft_phase1.host_assignment TO hft_r1_phase1_inventory_owner;
-GRANT INSERT ON hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,hft.serial_registry,hft.opening_count_session,hft.opening_count_line TO hft_r1_phase1_inventory_owner;
-GRANT INSERT(legal_entity_id,site_id,warehouse_id,item_code,product_version_code,location_key,batch_key,serial_key,condition,account_kind,custodian_employee_id),UPDATE(qty_micro,version) ON hft.stock_account TO hft_r1_phase1_inventory_owner;
--- Required by the existing post-seal entry guard's FOR UPDATE; the immutable
--- stock_command trigger still rejects all UPDATEs.
-GRANT UPDATE(id) ON hft.stock_command TO hft_r1_phase1_inventory_owner;
-GRANT USAGE ON SEQUENCE hft.stock_entry_id_seq TO hft_r1_phase1_inventory_owner;
-GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_phase1_inventory_owner;
-GRANT CREATE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_owner;
-ALTER TABLE hft_phase1_inventory.operation OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.deny_operation_change_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_seal_v1(uuid) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.freeze_opening_source_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_account_version_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_leaf_v1(text,text,text) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER SCHEMA hft_phase1_inventory OWNER TO hft_r1_phase1_inventory_owner;
-SET LOCAL ROLE hft_r1_phase1_inventory_owner;
-REVOKE ALL ON ALL TABLES IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-GRANT USAGE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_np_login;
-GRANT EXECUTE ON FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) TO hft_r1_phase1_inventory_np_login;
-RESET ROLE;
-COMMIT;
-
+ IF a->>'expiresAt'!~'^[0-9]{1,12}$' OR (a->>'expiresAt')::bigint<=extract(epoch FROM clock_timestamp()) OR (a->>'expiresAt')::bigint>extract(epoch FROM clock_timestamp())+630
+ OR a->>'employeeVersion'!~'^[1-9][0-9]{0,15}$' OR a->>'loginVersion'!~'^[1-9][0-9]{0,15}$'
  THEN RAISE EXCEPTION 'HF133_SESSION_DENIED' USING ERRCODE='42501'; END IF;
  read_only:=action IN('CONTEXT','CATALOG','BALANCES','HISTORY','RECONCILE');
  IF NOT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
@@ -650,38 +557,7 @@ COMMIT;
   IF previous.command_uuid IS NOT NULL THEN PERFORM hft_phase1_inventory.assert_seal_v1(previous.command_uuid); END IF;
   RETURN previous.result;
  END IF;
- IF action NOT IN('OPENING','TRANSFER','COUNT','RECONCILE_COUNT') OR code IS NULL OR code!~'^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$dispatch$;
-
--- Internal writer owns no canonical tables. Only the definer can mutate the
--- named columns; the runtime has no relation or sequence privileges.
-GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login,hft_phase1 TO hft_r1_phase1_inventory_owner;
-GRANT SELECT ON hft.employee,hft.legal_entity,hft.site,hft.warehouse,hft.item,hft.item_version_catalog,hft.location,hft.stock_hold,
- hft.stock_account,hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,
- hft.serial_registry,hft.opening_count_session,hft.opening_count_line,hft_app_roles.scope_lock,hft_phase1.host_assignment TO hft_r1_phase1_inventory_owner;
-GRANT INSERT ON hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,hft.serial_registry,hft.opening_count_session,hft.opening_count_line TO hft_r1_phase1_inventory_owner;
-GRANT INSERT(legal_entity_id,site_id,warehouse_id,item_code,product_version_code,location_key,batch_key,serial_key,condition,account_kind,custodian_employee_id),UPDATE(qty_micro,version) ON hft.stock_account TO hft_r1_phase1_inventory_owner;
--- Required by the existing post-seal entry guard's FOR UPDATE; the immutable
--- stock_command trigger still rejects all UPDATEs.
-GRANT UPDATE(id) ON hft.stock_command TO hft_r1_phase1_inventory_owner;
-GRANT USAGE ON SEQUENCE hft.stock_entry_id_seq TO hft_r1_phase1_inventory_owner;
-GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_phase1_inventory_owner;
-GRANT CREATE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_owner;
-ALTER TABLE hft_phase1_inventory.operation OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.deny_operation_change_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_seal_v1(uuid) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.freeze_opening_source_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_account_version_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_leaf_v1(text,text,text) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER SCHEMA hft_phase1_inventory OWNER TO hft_r1_phase1_inventory_owner;
-SET LOCAL ROLE hft_r1_phase1_inventory_owner;
-REVOKE ALL ON ALL TABLES IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-GRANT USAGE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_np_login;
-GRANT EXECUTE ON FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) TO hft_r1_phase1_inventory_np_login;
-RESET ROLE;
-COMMIT;
-
+ IF action NOT IN('OPENING','TRANSFER','COUNT','RECONCILE_COUNT') OR code IS NULL OR code!~'^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$'
  OR p->>'requestId' IS NULL THEN RAISE EXCEPTION 'HF133_INPUT_DENIED'; END IF;
  req:=(p->>'requestId')::uuid;payload_digest:=encode(sha256(convert_to(p::text,'UTF8')),'hex');
  SELECT * INTO previous FROM hft_phase1_inventory.operation WHERE request_id=req;
@@ -693,38 +569,7 @@ COMMIT;
  PERFORM pg_advisory_xact_lock(hashtextextended('HFT:GATE:'||he||':'||hs||':'||hw,0));
  IF action='OPENING' THEN
   loc:=p->>'locationId';selected_version:=p->>'productVersion';lot:=p->>'batch';serial:=p->>'serial';uom:=p->>'uom';
-  IF p->>'quantityMicro' IS NULL OR p->>'quantityMicro'!~'^[1-9][0-9]{0,18}$dispatch$;
-
--- Internal writer owns no canonical tables. Only the definer can mutate the
--- named columns; the runtime has no relation or sequence privileges.
-GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login,hft_phase1 TO hft_r1_phase1_inventory_owner;
-GRANT SELECT ON hft.employee,hft.legal_entity,hft.site,hft.warehouse,hft.item,hft.item_version_catalog,hft.location,hft.stock_hold,
- hft.stock_account,hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,
- hft.serial_registry,hft.opening_count_session,hft.opening_count_line,hft_app_roles.scope_lock,hft_phase1.host_assignment TO hft_r1_phase1_inventory_owner;
-GRANT INSERT ON hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,hft.serial_registry,hft.opening_count_session,hft.opening_count_line TO hft_r1_phase1_inventory_owner;
-GRANT INSERT(legal_entity_id,site_id,warehouse_id,item_code,product_version_code,location_key,batch_key,serial_key,condition,account_kind,custodian_employee_id),UPDATE(qty_micro,version) ON hft.stock_account TO hft_r1_phase1_inventory_owner;
--- Required by the existing post-seal entry guard's FOR UPDATE; the immutable
--- stock_command trigger still rejects all UPDATEs.
-GRANT UPDATE(id) ON hft.stock_command TO hft_r1_phase1_inventory_owner;
-GRANT USAGE ON SEQUENCE hft.stock_entry_id_seq TO hft_r1_phase1_inventory_owner;
-GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_phase1_inventory_owner;
-GRANT CREATE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_owner;
-ALTER TABLE hft_phase1_inventory.operation OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.deny_operation_change_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_seal_v1(uuid) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.freeze_opening_source_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_account_version_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_leaf_v1(text,text,text) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER SCHEMA hft_phase1_inventory OWNER TO hft_r1_phase1_inventory_owner;
-SET LOCAL ROLE hft_r1_phase1_inventory_owner;
-REVOKE ALL ON ALL TABLES IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-GRANT USAGE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_np_login;
-GRANT EXECUTE ON FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) TO hft_r1_phase1_inventory_np_login;
-RESET ROLE;
-COMMIT;
- THEN RAISE EXCEPTION 'HF133_QUANTITY_DENIED'; END IF;
+  IF p->>'quantityMicro' IS NULL OR p->>'quantityMicro'!~'^[1-9][0-9]{0,18}$' THEN RAISE EXCEPTION 'HF133_QUANTITY_DENIED'; END IF;
   qty:=(p->>'quantityMicro')::bigint;
   IF EXISTS(SELECT 1 FROM hft.stock_command WHERE legal_entity_id=he AND site_id=hs AND warehouse_id=hw AND kind<>'OPENING') THEN RAISE EXCEPTION 'HF133_OPENING_CLOSED'; END IF;
  ELSE
@@ -743,38 +588,7 @@ COMMIT;
   ELSE
    IF chosen.version::text IS DISTINCT FROM p->>'expectedVersion' THEN RAISE EXCEPTION 'HF133_ACCOUNT_STALE' USING ERRCODE='23505'; END IF;
    uom:=p->>'uom';
-   IF p->>'quantityMicro' IS NULL OR p->>'quantityMicro'!~'^(0|[1-9][0-9]{0,18})$dispatch$;
-
--- Internal writer owns no canonical tables. Only the definer can mutate the
--- named columns; the runtime has no relation or sequence privileges.
-GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login,hft_phase1 TO hft_r1_phase1_inventory_owner;
-GRANT SELECT ON hft.employee,hft.legal_entity,hft.site,hft.warehouse,hft.item,hft.item_version_catalog,hft.location,hft.stock_hold,
- hft.stock_account,hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,
- hft.serial_registry,hft.opening_count_session,hft.opening_count_line,hft_app_roles.scope_lock,hft_phase1.host_assignment TO hft_r1_phase1_inventory_owner;
-GRANT INSERT ON hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,hft.serial_registry,hft.opening_count_session,hft.opening_count_line TO hft_r1_phase1_inventory_owner;
-GRANT INSERT(legal_entity_id,site_id,warehouse_id,item_code,product_version_code,location_key,batch_key,serial_key,condition,account_kind,custodian_employee_id),UPDATE(qty_micro,version) ON hft.stock_account TO hft_r1_phase1_inventory_owner;
--- Required by the existing post-seal entry guard's FOR UPDATE; the immutable
--- stock_command trigger still rejects all UPDATEs.
-GRANT UPDATE(id) ON hft.stock_command TO hft_r1_phase1_inventory_owner;
-GRANT USAGE ON SEQUENCE hft.stock_entry_id_seq TO hft_r1_phase1_inventory_owner;
-GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_phase1_inventory_owner;
-GRANT CREATE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_owner;
-ALTER TABLE hft_phase1_inventory.operation OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.deny_operation_change_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_seal_v1(uuid) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.freeze_opening_source_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_account_version_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_leaf_v1(text,text,text) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER SCHEMA hft_phase1_inventory OWNER TO hft_r1_phase1_inventory_owner;
-SET LOCAL ROLE hft_r1_phase1_inventory_owner;
-REVOKE ALL ON ALL TABLES IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-GRANT USAGE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_np_login;
-GRANT EXECUTE ON FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) TO hft_r1_phase1_inventory_np_login;
-RESET ROLE;
-COMMIT;
- THEN RAISE EXCEPTION 'HF133_QUANTITY_DENIED'; END IF;
+   IF p->>'quantityMicro' IS NULL OR p->>'quantityMicro'!~'^(0|[1-9][0-9]{0,18})$' THEN RAISE EXCEPTION 'HF133_QUANTITY_DENIED'; END IF;
    qty:=(p->>'quantityMicro')::bigint;
   END IF;
   loc:=chosen.location_key;selected_version:=chosen.product_version_code;lot:=chosen.batch_key;serial:=chosen.serial_key;
@@ -782,69 +596,7 @@ COMMIT;
  PERFORM pg_advisory_xact_lock(hashtextextended('HFT:STOCK:'||he||':'||hw||':'||code||':'||COALESCE(lot,'')||':'||COALESCE(serial,''),0));
  SELECT * INTO im FROM hft.item WHERE legal_entity_id=he AND item_code=code AND active;
  IF NOT FOUND OR im.uom IS DISTINCT FROM uom OR NOT EXISTS(SELECT 1 FROM hft.item_version_catalog v WHERE v.legal_entity_id=he AND v.item_code=code AND v.version_code=selected_version AND v.state='ACTIVE')
- OR lot IS NULL OR serial IS NULL OR (lot<>'' AND lot!~'^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$dispatch$;
-
--- Internal writer owns no canonical tables. Only the definer can mutate the
--- named columns; the runtime has no relation or sequence privileges.
-GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login,hft_phase1 TO hft_r1_phase1_inventory_owner;
-GRANT SELECT ON hft.employee,hft.legal_entity,hft.site,hft.warehouse,hft.item,hft.item_version_catalog,hft.location,hft.stock_hold,
- hft.stock_account,hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,
- hft.serial_registry,hft.opening_count_session,hft.opening_count_line,hft_app_roles.scope_lock,hft_phase1.host_assignment TO hft_r1_phase1_inventory_owner;
-GRANT INSERT ON hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,hft.serial_registry,hft.opening_count_session,hft.opening_count_line TO hft_r1_phase1_inventory_owner;
-GRANT INSERT(legal_entity_id,site_id,warehouse_id,item_code,product_version_code,location_key,batch_key,serial_key,condition,account_kind,custodian_employee_id),UPDATE(qty_micro,version) ON hft.stock_account TO hft_r1_phase1_inventory_owner;
--- Required by the existing post-seal entry guard's FOR UPDATE; the immutable
--- stock_command trigger still rejects all UPDATEs.
-GRANT UPDATE(id) ON hft.stock_command TO hft_r1_phase1_inventory_owner;
-GRANT USAGE ON SEQUENCE hft.stock_entry_id_seq TO hft_r1_phase1_inventory_owner;
-GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_phase1_inventory_owner;
-GRANT CREATE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_owner;
-ALTER TABLE hft_phase1_inventory.operation OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.deny_operation_change_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_seal_v1(uuid) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.freeze_opening_source_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_account_version_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_leaf_v1(text,text,text) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER SCHEMA hft_phase1_inventory OWNER TO hft_r1_phase1_inventory_owner;
-SET LOCAL ROLE hft_r1_phase1_inventory_owner;
-REVOKE ALL ON ALL TABLES IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-GRANT USAGE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_np_login;
-GRANT EXECUTE ON FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) TO hft_r1_phase1_inventory_np_login;
-RESET ROLE;
-COMMIT;
-) OR (serial<>'' AND serial!~'^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$dispatch$;
-
--- Internal writer owns no canonical tables. Only the definer can mutate the
--- named columns; the runtime has no relation or sequence privileges.
-GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login,hft_phase1 TO hft_r1_phase1_inventory_owner;
-GRANT SELECT ON hft.employee,hft.legal_entity,hft.site,hft.warehouse,hft.item,hft.item_version_catalog,hft.location,hft.stock_hold,
- hft.stock_account,hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,
- hft.serial_registry,hft.opening_count_session,hft.opening_count_line,hft_app_roles.scope_lock,hft_phase1.host_assignment TO hft_r1_phase1_inventory_owner;
-GRANT INSERT ON hft.stock_command,hft.stock_entry,hft.stock_command_seal,hft.stock_command_outcome,hft.audit_outbox,hft.audit_delivery,hft.serial_registry,hft.opening_count_session,hft.opening_count_line TO hft_r1_phase1_inventory_owner;
-GRANT INSERT(legal_entity_id,site_id,warehouse_id,item_code,product_version_code,location_key,batch_key,serial_key,condition,account_kind,custodian_employee_id),UPDATE(qty_micro,version) ON hft.stock_account TO hft_r1_phase1_inventory_owner;
--- Required by the existing post-seal entry guard's FOR UPDATE; the immutable
--- stock_command trigger still rejects all UPDATEs.
-GRANT UPDATE(id) ON hft.stock_command TO hft_r1_phase1_inventory_owner;
-GRANT USAGE ON SEQUENCE hft.stock_entry_id_seq TO hft_r1_phase1_inventory_owner;
-GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_phase1_inventory_owner;
-GRANT CREATE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_owner;
-ALTER TABLE hft_phase1_inventory.operation OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.deny_operation_change_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_seal_v1(uuid) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.freeze_opening_source_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_account_version_v1() OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.assert_leaf_v1(text,text,text) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) OWNER TO hft_r1_phase1_inventory_owner;
-ALTER SCHEMA hft_phase1_inventory OWNER TO hft_r1_phase1_inventory_owner;
-SET LOCAL ROLE hft_r1_phase1_inventory_owner;
-REVOKE ALL ON ALL TABLES IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA hft_phase1_inventory FROM PUBLIC;
-GRANT USAGE ON SCHEMA hft_phase1_inventory TO hft_r1_phase1_inventory_np_login;
-GRANT EXECUTE ON FUNCTION hft_phase1_inventory.dispatch_v1(jsonb,jsonb) TO hft_r1_phase1_inventory_np_login;
-RESET ROLE;
-COMMIT;
-)
+ OR lot IS NULL OR serial IS NULL OR (lot<>'' AND lot!~'^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$') OR (serial<>'' AND serial!~'^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$')
  OR NOT ((im.control_type='NONE' AND lot='' AND serial='') OR (im.control_type='BATCH' AND lot<>'' AND serial='') OR (im.control_type='SERIAL' AND lot='' AND serial<>''))
  OR (serial<>'' AND qty<>1000000 AND NOT(action IN('COUNT','RECONCILE_COUNT') AND qty=0))
  THEN RAISE EXCEPTION 'HF133_ITEM_UOM_VERSION_TRACKING_DENIED'; END IF;
