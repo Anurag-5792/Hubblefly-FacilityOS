@@ -326,8 +326,8 @@ try{
  await assert.rejects(()=>call(owner,{...issueReq(afterRevocation,'1','HF133-COUNTER'),recipientHomeEntity:'HF133-DD'}),/HF135_RECIPIENT_DENIED/);
  const sharedReturn=await call(owner,returnReq(sharedRow,'1'));assert.equal(sharedReturn.employeeHomeEntity,'HF133-DD');assert.equal(sharedReturn.originalIssueId,sharedIssue.commandId);
  const serialSharedReturn=await call(owner,{...returnReq(sharedSerialRow,'1'),...sharedSerialScope});assert.equal(serialSharedReturn.employeeHomeEntity,'HF133-DD');assert.equal(serialSharedReturn.originalIssueId,serialSharedIssue.commandId);
- assert.deepEqual(await call(owner,{action:'RECONCILE',...scope,requestId:sharedIssue.requestId}),sharedIssue);
- assert.deepEqual(await call(owner,{action:'RECONCILE',...sharedSerialScope,requestId:serialSharedIssue.requestId}),serialSharedIssue);
+ assert.equal(sharedIssue.durable,true);const {durable:sharedDurable,...sharedSealed}=sharedIssue;assert.equal(sharedDurable,true);assert.deepEqual(await call(owner,{action:'RECONCILE',...scope,requestId:sharedIssue.requestId}),sharedSealed);
+ const {durable:serialDurable,...serialSealed}=serialSharedIssue;assert.equal(serialDurable,true);assert.deepEqual(await call(owner,{action:'RECONCILE',...sharedSerialScope,requestId:serialSharedIssue.requestId}),serialSealed);
  console.log('HF142_SHARED_CUSTODY_TRANSPORT=PASS; actual shared batch and serial recipients, scope revoke blocks issue but preserves original return and immutable home identity');
  console.log('HF141_MASTER_LIFECYCLE_TRANSPORT=PASS; warehouse creation and canonical role event readback, same-company and shared planning reader grant/revoke, unused location move/deactivate/reactivate, historic stock version retirement and dependency denials');
  await admin(owner,{action:'REVOKE_SHARED',kind:'EMPLOYEE',code:'HF133-MANAGER',homeEntity:'HF133-DD',expectedVersion:'1',requestId:randomUUID(),...scope});
