@@ -53,8 +53,8 @@ export function parseInventoryCommand(raw:unknown):InventoryCommand{
  }
  const pos={...q,sourceAccountId:id(p.sourceAccountId),expectedVersion:version(p.expectedVersion)};
  if(action==='ISSUE'){
-  exactKeys(p,[...keys,'quantity','uom','sourceAccountId','expectedVersion','employeeId','purpose','workOrderId']);
-  return {...pos,employeeId:identifier(p.employeeId),purpose:text(p.purpose,240).trim(),workOrderId:text(p.workOrderId,128,true).trim()};
+  exactKeys(p,[...keys,'quantity','uom','sourceAccountId','expectedVersion','employeeId','purpose','workOrderId',...('recipientHomeEntity' in p?['recipientHomeEntity']:[])]);
+  return {...pos,employeeId:identifier(p.employeeId),...('recipientHomeEntity' in p?{recipientHomeEntity:identifier(p.recipientHomeEntity)}:{}),purpose:text(p.purpose,240).trim(),workOrderId:text(p.workOrderId,128,true).trim()};
  }
  if(action==='COUNT'){exactKeys(p,[...keys,'quantity','uom','sourceAccountId','expectedVersion']);return pos;}
  if(action==='WAREHOUSE_TRANSFER'){
