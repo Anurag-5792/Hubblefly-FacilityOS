@@ -296,7 +296,7 @@ BEGIN
   IF o.action<>'OPENING' OR c.phase1_source_account_id IS NOT NULL OR c.phase1_destination_account_id IS NULL OR NOT EXISTS(
    SELECT 1 FROM hft.opening_count_session os JOIN hft.opening_count_line ol ON ol.session_id=os.id JOIN hft.stock_account sa ON sa.id=c.phase1_destination_account_id
    WHERE os.id::text=c.source_document_id AND os.legal_entity_id=c.legal_entity_id AND os.warehouse_id=c.warehouse_id AND os.status='POSTED' AND os.counted_by=c.actor_subject
-   AND os.reviewed_by IS NULL AND os.approved_by IS NULL AND ol.line_no=1 AND ol.item_code=c.item_code AND ol.counted_micro=c.quantity_micro AND ol.variance_micro=c.quantity_micro
+   AND os.stock_epoch='PHASE1-'||o.request_id::text AND os.reviewed_by IS NULL AND os.approved_by IS NULL AND ol.line_no=1 AND ol.item_code=c.item_code AND ol.counted_micro=c.quantity_micro AND ol.variance_micro=c.quantity_micro
    AND ol.inventory_state='LOOSE' AND ol.location_key=c.location_id AND ol.location_key=sa.location_key AND ol.batch_key=c.batch_no AND ol.serial_key=c.serial_no
    AND o.payload->>'locationId'=ol.location_key AND o.payload->>'productVersion'=c.product_version_code)
   THEN RAISE EXCEPTION 'HF133_OPENING_SOURCE_DENIED'; END IF;
@@ -338,7 +338,7 @@ ALTER TABLE hft.opening_count_line ENABLE ALWAYS TRIGGER hf133_opening_line_immu
 CREATE FUNCTION hft_phase1_inventory.assert_account_version_v1() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $accountcheck$
 DECLARE key_id uuid; av bigint; n bigint; maxv bigint;
 BEGIN
- key_id:=CASE WHEN TG_TABLE_NAME='stock_entry' THEN NEW.account_id ELSE NEW.id END;
+ IF TG_TABLE_NAME='stock_entry' THEN key_id:=NEW.account_id; ELSE key_id:=NEW.id; END IF;
  IF key_id IS NULL THEN RETURN NULL; END IF;
  SELECT version INTO av FROM hft.stock_account WHERE id=key_id;
  SELECT count(*),COALESCE(max(account_after_version),0) INTO n,maxv FROM hft.stock_entry WHERE account_id=key_id;
@@ -509,7 +509,7 @@ BEGIN
  WHERE w.active AND le.active AND st.active AND c.role IN('OWNER_ADMIN','STORES_OPERATOR','STORES_IN_CHARGE','STORES_CHECKER','QC_INSPECTOR','PROCUREMENT','INVENTORY_AUDITOR','VIEWER')
  GROUP BY c.entity,c.site_id,c.warehouse
  )
- SELECT COALESCE(jsonb_agg(jsonb_build_object('legalEntityId',entity,'siteId',site_id,'warehouseId',warehouse,'roles',roles) ORDER BY entity,site_id,warehouse),'[]'::jsonb)
+ SELECT COALESCE(jsonb_agg(jsonb_build_object('legalEntityId',entity,'siteId',site_id,'warehouseId',allowed.warehouse,'roles',allowed.roles) ORDER BY allowed.entity,allowed.site_id,allowed.warehouse),'[]'::jsonb)
  INTO scope_rows FROM allowed;
  IF action='CONTEXT' THEN RETURN jsonb_build_object('state','CONTEXT_VERIFIED','scopes',scope_rows); END IF;
  SELECT ARRAY(SELECT jsonb_array_elements_text(sc->'roles')) INTO roles FROM jsonb_array_elements(scope_rows) sc
@@ -575,7 +575,7 @@ BEGIN
  ELSE
   IF action='RECONCILE_COUNT' THEN
    count_id:=(p->>'countRequestId')::uuid;
-   SELECT * INTO observation FROM hft_phase1_inventory.operation WHERE request_id=count_id AND action='COUNT' AND (host_entity,host_site,host_warehouse)=(he,hs,hw);
+   SELECT * INTO observation FROM hft_phase1_inventory.operation ob WHERE ob.request_id=count_id AND ob.action='COUNT' AND (ob.host_entity,ob.host_site,ob.host_warehouse)=(he,hs,hw);
    IF NOT FOUND OR observation.result->>'code'<>code OR EXISTS(SELECT 1 FROM hft_phase1_inventory.operation WHERE count_request_id=count_id) THEN RAISE EXCEPTION 'HF133_COUNT_REFERENCE_DENIED'; END IF;
    source_id:=(observation.result->>'accountId')::uuid;
   ELSE source_id:=(p->>'sourceAccountId')::uuid; END IF;

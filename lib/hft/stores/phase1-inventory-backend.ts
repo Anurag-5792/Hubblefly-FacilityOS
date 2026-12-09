@@ -17,19 +17,19 @@ const selects=['hft.employee','hft.legal_entity','hft.site','hft.warehouse','hft
 const inserts=['hft.stock_command','hft.stock_entry','hft.stock_command_seal','hft.stock_command_outcome','hft.audit_outbox','hft.audit_delivery','hft.serial_registry','hft.opening_count_session','hft.opening_count_line'];
 const accountInsert=['legal_entity_id','site_id','warehouse_id','item_code','product_version_code','location_key','batch_key','serial_key','condition','account_kind','custodian_employee_id'];
 const quote=(s:string)=>"'"+s+"'",list=(s:string[])=>s.map(quote).join(',');
-const expected:Record<string,{body:string;args:string;definer:boolean;scoped:boolean}>={
- [ns+'.dispatch_v1']:{body:pins.dispatch,args:'jsonb, jsonb',definer:true,scoped:true},
- [ns+'.assert_seal_v1']:{body:pins.seal,args:'uuid',definer:false,scoped:true},
- [ns+'.assert_account_version_v1']:{body:pins.account,args:'',definer:false,scoped:true},
- [ns+'.assert_leaf_v1']:{body:pins.leaf,args:'text, text, text',definer:false,scoped:true},
- [ns+'.freeze_opening_source_v1']:{body:pins.freeze,args:'',definer:false,scoped:true},
- [ns+'.deny_operation_change_v1']:{body:"\nBEGIN RAISE EXCEPTION 'HF133_OPERATION_IMMUTABLE'; END ",args:'',definer:false,scoped:true},
- 'hft.enforce_stock_command_parent_v3':{body:pins.parent,args:'',definer:false,scoped:false},
- 'hft.verify_stock_entry_account_v2':{body:pins.entry,args:'',definer:false,scoped:false},
- 'hft.require_stock_command_seal_v1':{body:pins.requireSeal,args:'',definer:false,scoped:false},
- 'hft.ops_a_assert_immutable_versioned_entry_v1':{body:pins.versionEntry,args:'',definer:false,scoped:true},
- 'hft.ops_a_deny_versioned_account_identity_change_v1':{body:pins.versionAccount,args:'',definer:false,scoped:true},
- ...Object.fromEntries(Object.entries(pins.native).map(([n,body])=>['hft.'+n,{body,args:'',definer:false,scoped:false}]))
+const expected:Record<string,{sha256:string;args:string;definer:boolean;scoped:boolean}>={
+ [ns+'.dispatch_v1']:{sha256:pins.dispatch,args:'jsonb, jsonb',definer:true,scoped:true},
+ [ns+'.assert_seal_v1']:{sha256:pins.seal,args:'uuid',definer:false,scoped:true},
+ [ns+'.assert_account_version_v1']:{sha256:pins.account,args:'',definer:false,scoped:true},
+ [ns+'.assert_leaf_v1']:{sha256:pins.leaf,args:'text, text, text',definer:false,scoped:true},
+ [ns+'.freeze_opening_source_v1']:{sha256:pins.freeze,args:'',definer:false,scoped:true},
+ [ns+'.deny_operation_change_v1']:{sha256:'602caae644ce9ea2c6df15e66f9fef011dd0d4e8aaf02bdb51bed5455146d75b',args:'',definer:false,scoped:true},
+ 'hft.enforce_stock_command_parent_v3':{sha256:pins.parent,args:'',definer:false,scoped:false},
+ 'hft.verify_stock_entry_account_v2':{sha256:pins.entry,args:'',definer:false,scoped:false},
+ 'hft.require_stock_command_seal_v1':{sha256:pins.requireSeal,args:'',definer:false,scoped:false},
+ 'hft.ops_a_assert_immutable_versioned_entry_v1':{sha256:pins.versionEntry,args:'',definer:false,scoped:true},
+ 'hft.ops_a_deny_versioned_account_identity_change_v1':{sha256:pins.versionAccount,args:'',definer:false,scoped:true},
+ ...Object.fromEntries(Object.entries(pins.native).map(([n,sha256])=>['hft.'+n,{sha256,args:'',definer:false,scoped:false}]))
 };
 const inheritedContext="n.nspname='hft_employee_login' AND f.proname='employee_login_context_v1' AND oidvectortypes(f.proargtypes)='text, text, text, text, bigint, bigint'";
 export function inventoryCatalogSql(e:Env,provider:boolean){
@@ -81,7 +81,7 @@ export async function admitInventoryCatalog(c:RoleSqlClient,e:Env,target:{db:str
    continue;
   }
   const p=expected[String(v.name)];
-  if(!p||v.body!==p.body||v.args!==p.args||v.definer!==p.definer||v.volatility!=='v'||(p.scoped&&JSON.stringify(v.config)!=='["search_path=pg_catalog, pg_temp"]')||(String(v.name).startsWith(ns+'.')&&v.owner!==owner))throw Error('HF133_FUNCTION_PIN_DENIED:'+String(v.name));
+  if(!p||typeof v.body!=='string'||createHash('sha256').update(v.body).digest('hex')!==p.sha256||v.args!==p.args||v.definer!==p.definer||v.volatility!=='v'||(p.scoped&&JSON.stringify(v.config)!=='["search_path=pg_catalog, pg_temp"]')||(String(v.name).startsWith(ns+'.')&&v.owner!==owner))throw Error('HF133_FUNCTION_PIN_DENIED:'+String(v.name));
  }
  const t=await c.query("SELECT n.nspname||'.'||cl.relname AS relation,t.tgname name,t.tgenabled enabled,t.tgtype::int type,p.proname fn,t.tgqual IS NULL AND t.tgnargs=0 exact,t.tgdeferrable deferrable,t.tginitdeferred deferred FROM pg_trigger t JOIN pg_class cl ON cl.oid=t.tgrelid JOIN pg_namespace n ON n.oid=cl.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE NOT t.tgisinternal AND n.nspname||'.'||cl.relname=ANY($1)",[[...new Set(triggers.map(x=>x[0]))]]);
  for(const [relation,name,fn,type,always] of triggers){

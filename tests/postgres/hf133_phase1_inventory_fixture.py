@@ -40,12 +40,12 @@ test=r'''
         worker=subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/hf133_phase1_inventory_worker.mjs")],input=json.dumps({"db":DB,"oid":oid,"socket":socket_dir}),text=True,capture_output=True,cwd=ROOT,timeout=160)
         print(worker.stdout,flush=True)
         if worker.returncode:raise RuntimeError(worker.stderr[-10000:])
-        assert q("SELECT count(*) FROM hft.stock_command;").stdout.strip()=="7"
-        assert q("SELECT count(*) FROM hft.stock_entry;").stdout.strip()=="14"
+        assert q("SELECT count(*) FROM hft.stock_command;").stdout.strip()=="8"
+        assert q("SELECT count(*) FROM hft.stock_entry;").stdout.strip()=="16"
         assert q("SELECT count(*) FROM hft.stock_command WHERE approval_id IS NOT NULL OR approval_revision IS NOT NULL OR payload_contract_version<>'HFT_PHASE1_STOCK_V1';").stdout.strip()=="0"
-        assert q("SELECT count(*) FROM hft.stock_command_seal;").stdout.strip()=="7"
-        assert q("SELECT count(*) FROM hft.audit_outbox;").stdout.strip()=="7"
-        assert q("SELECT count(*) FROM hft.stock_command_outcome;").stdout.strip()=="7"
+        assert q("SELECT count(*) FROM hft.stock_command_seal;").stdout.strip()=="8"
+        assert q("SELECT count(*) FROM hft.audit_outbox;").stdout.strip()=="8"
+        assert q("SELECT count(*) FROM hft.stock_command_outcome;").stdout.strip()=="8"
         assert q("SELECT count(*) FROM (SELECT command_id FROM hft.stock_entry GROUP BY command_id HAVING count(*)<>2 OR sum(qty_delta_micro)<>0) x;").stdout.strip()=="0"
         assert q("SELECT count(*) FROM hft.stock_account a LEFT JOIN LATERAL (SELECT coalesce(sum(qty_delta_micro),0) q,coalesce(max(account_after_version),0) v,count(*) n FROM hft.stock_entry WHERE account_id=a.id) x ON true WHERE a.qty_micro<>x.q OR a.version<>x.v OR a.version<>x.n;").stdout.strip()=="0"
         assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF133-BATCH' AND product_version_code='V1' AND location_key='BIN1' AND qty_micro=5000000;").stdout.strip()=="1"
@@ -62,7 +62,7 @@ test=r'''
             assert denied.returncode and marker in denied.stderr,denied.stderr
         denied=q("SELECT * FROM hft.stock_account;",user="hft_r1_phase1_inventory_np_login",check=False)
         assert denied.returncode and "permission denied" in denied.stderr
-        print("HF133_CANONICAL_LEDGER_READBACK=PASS; 7 commands, 14 legs, 7 immutable seals, exact versioned balances, no approval facts, serial and audit integrity",flush=True)
+        print("HF133_CANONICAL_LEDGER_READBACK=PASS; 8 commands, 16 legs, 8 immutable seals, exact versioned balances, no approval facts, serial and audit integrity",flush=True)
         return
 '''
 exec(compile(src.replace(anchor,anchor+test),str(original),"exec"),{"__file__":str(original),"__name__":"__main__"})
