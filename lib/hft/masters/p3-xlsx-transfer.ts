@@ -372,3 +372,7 @@ export async function previewP3ImportXlsx(data:Uint8Array,
  check(matrix.length>=2,'HEADER_AND_ONE_REAL_ROW_REQUIRED');
  return previewP3ImportCsv(csvEncode(matrix),kind,scope);
 }
+
+/** Bounded operational workbook reading; identical ZIP and OOXML validation. */
+export async function readDirectImportMatrix(data:Uint8Array):Promise<string[][]>{const entries=await unzip(data);const matrix=parseSheet(firstImportSheet(entries),readStrings(entries.get('xl/sharedStrings.xml')));check(matrix.length>=2,'HEADER_AND_ONE_REAL_ROW_REQUIRED');return Array.from({length:matrix.length},(_,i)=>matrix[i]??[]);}
+export function directImportTemplate(headers:readonly string[],rows:readonly (readonly string[])[]=[]):Uint8Array{check(rows.length<=50&&rows.every(r=>r.length===headers.length),'IMPORT_TEMPLATE_ROW_SHAPE_INVALID');return workbook([{name:'IMPORT',rows:[headers,...rows]}]);}
