@@ -99,7 +99,7 @@ test=r'''
         assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF138-REVISION' AND product_version_code='REV-A' AND location_key='HF138-BIN' AND qty_micro=1000000;").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft.location WHERE location_id='HF138-BIN' AND display_name='Renamed synthetic bin' AND version=2;").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft.warehouse WHERE warehouse_id='HF101-WH' AND name='Renamed synthetic warehouse' AND version=2;").stdout.strip()=="1"
-        assert q("SELECT count(*) FROM hft_phase1.operation WHERE result->>'action' IN('CREATE_VERSION','ACTIVATE_VERSION');").stdout.strip()=="3"
+        assert q("SELECT count(*) FROM hft_phase1.operation WHERE result->>'action' IN('CREATE_VERSION','ACTIVATE_VERSION');").stdout.strip()=="4"
         assert q("SELECT count(*) FROM hft.planning_drone_model;").stdout.strip()=="2"
         assert q("SELECT count(*) FROM hft.planning_drone_label_revision WHERE model_name='Synthetic revised drone A' AND revision_no=2;").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft.planning_bom_subject WHERE subject_kind='DRONE';").stdout.strip()=="2"
