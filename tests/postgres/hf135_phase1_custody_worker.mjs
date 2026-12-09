@@ -19,7 +19,7 @@ const admin=(actor,p)=>executePhase1OnPool(adminPool,actor,parsePhase1Command(p)
 const call=(actor,p)=>executeInventoryOnPool(pool,actor,parseInventoryCommand(p),c=>admitInventoryCatalog(c,env,target));
 const op=(action,code,extra={})=>({action,kind:'INVENTORY',code,requestId:randomUUID(),...scope,...extra});
 const balances=async actor=>(await call(actor,{action:'BALANCES',...scope,query:'',locationId:'',after:''})).rows;
-const account=async (actor,code,location,version='V1')=>{const rows=await balances(actor),r=rows.find(x=>x.code===code&&x.locationId===location&&x.productVersion===version);assert.ok(r,JSON.stringify(rows));return r;};
+const account=async (actor,code,location,version='V1')=>{const rows=await balances(actor),r=rows.find(x=>x.code===code&&x.locationId===location&&x.productVersion===version&&x.bucket==='AVAILABLE'&&x.condition==='GOOD');assert.ok(r,JSON.stringify(rows));return r;};
 const opening=(code,productVersion,locationId,quantity,batch='',serial='',uom='Nos')=>op('OPENING',code,{productVersion,locationId,quantity,batch,serial,uom});
 const based=(action,a,quantity,extra={})=>op(action,a.code,{sourceAccountId:a.accountId,expectedVersion:a.accountVersion,uom:a.uom,quantity,...extra});
 try{
