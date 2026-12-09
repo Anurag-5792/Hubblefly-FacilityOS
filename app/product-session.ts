@@ -1,5 +1,5 @@
 /** Presentation context only. All protected operations recheck server authority. */
-export type ProductContext={employeeId:string;fullName?:string;email?:string;legalEntityId:string;siteId:string;expiresAt:number;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[];masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;qrMediaEnabled?:boolean;grnWorkflowAvailable?:boolean;stockReadEnabled?:boolean;employeeCountEnabled?:boolean;manufacturingVersionsEnabled?:boolean;phase1DirectEnabled?:boolean;state?:string};
+export type ProductContext={employeeId:string;fullName?:string;email?:string;legalEntityId:string;siteId:string;expiresAt:number;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[];masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;qrMediaEnabled?:boolean;grnWorkflowAvailable?:boolean;stockReadEnabled?:boolean;employeeCountEnabled?:boolean;manufacturingVersionsEnabled?:boolean;phase1DirectEnabled?:boolean;phase1InventoryEnabled?:boolean;state?:string};
 export async function loadProductContext(signal?:AbortSignal):Promise<ProductContext|null>{
  const r=await fetch('/api/hft/employee-account',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'}),signal});
  if(r.status===401||r.status===403)return null;
@@ -20,6 +20,7 @@ export function canOpenModule(a:ProductContext,path:string){
  case '/stores/identity':return a.qrMediaEnabled===true&&a.scopes.some(s=>s.permissions.length>0);
  case '/stores/receiving':case '/stores/grn':return a.grnWorkflowAvailable===true&&a.scopes.some(s=>s.permissions.length>0);
  case '/stores/inventory':return a.stockReadEnabled===true&&permits(a,'stock.read');
+ case '/stores/direct':return a.phase1InventoryEnabled===true;
  case '/masters/direct':return a.phase1DirectEnabled===true;
  case '/stores/count':return a.employeeCountEnabled===true&&permits(a,'stock.read');
  default:return false;
