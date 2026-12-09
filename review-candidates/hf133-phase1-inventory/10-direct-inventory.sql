@@ -423,7 +423,7 @@ BEGIN
  SELECT * INTO cmd FROM hft.stock_command WHERE id=NEW.command_id;
  IF cmd.payload_contract_version='HFT_PHASE1_STOCK_V1' THEN
   IF NEW.product_version_code IS DISTINCT FROM cmd.product_version_code
-   OR NEW.account_id IS DISTINCT FROM CASE WHEN NEW.qty_delta_micro<0 THEN cmd.phase1_source_account_id ELSE cmd.phase1_destination_account_id END
+   OR NEW.account_id IS DISTINCT FROM (CASE WHEN NEW.qty_delta_micro<0 THEN cmd.phase1_source_account_id ELSE cmd.phase1_destination_account_id END)
    OR abs(NEW.qty_delta_micro::numeric)<>cmd.quantity_micro
    OR COALESCE(NEW.employee_id,'')<>'' OR COALESCE(NEW.batch_no,'')<>cmd.batch_no OR COALESCE(NEW.serial_no,'')<>cmd.serial_no
   THEN RAISE EXCEPTION 'HF133_DIRECT_ENTRY_IDENTITY_DENIED'; END IF;
