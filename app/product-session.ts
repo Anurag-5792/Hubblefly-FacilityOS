@@ -1,11 +1,14 @@
 /** Presentation context only. All protected operations recheck server authority. */
-export type ProductContext={employeeId:string;fullName?:string;email?:string;legalEntityId:string;siteId:string;expiresAt:number;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[];masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;qrMediaEnabled?:boolean;grnWorkflowAvailable?:boolean;stockReadEnabled?:boolean;employeeCountEnabled?:boolean;manufacturingVersionsEnabled?:boolean;phase1DirectEnabled?:boolean;phase1InventoryEnabled?:boolean;state?:string};
+export type ProductContext={employeeId:string;fullName?:string;email?:string;legalEntityId:string;siteId:string;expiresAt:number;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[];masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;qrMediaEnabled?:boolean;grnWorkflowAvailable?:boolean;stockReadEnabled?:boolean;employeeCountEnabled?:boolean;manufacturingVersionsEnabled?:boolean;phase1DirectEnabled?:boolean;phase1InventoryEnabled?:boolean;planningReadEnabled?:boolean;state?:string};
 export async function loadProductContext(signal?:AbortSignal):Promise<ProductContext|null>{
  const r=await fetch('/api/hft/employee-account',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'}),signal});
  if(r.status===401||r.status===403)return null;
  if(!r.ok)throw Error('Workspace unavailable');
  const a=await r.json() as ProductContext;
  if(!a||typeof a.employeeId!=='string'||typeof a.legalEntityId!=='string'||typeof a.siteId!=='string'||!Number.isFinite(a.expiresAt)||a.expiresAt<=Date.now()/1000||!Array.isArray(a.registrationWarehouses)||!Array.isArray(a.scopes)||a.scopes.some(s=>typeof s.warehouseId!=='string'||!Array.isArray(s.permissions)))throw Error('Workspace unavailable');
+ if(a.phase1DirectEnabled&&!a.registrationWarehouses.length&&!a.scopes.some(s=>s.permissions.includes('planning.read'))){
+  try{const p=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'}),signal});if(p.ok){const c=await p.json();a.planningReadEnabled=c.state==='CONTEXT_VERIFIED'&&Array.isArray(c.sharedScopes)&&c.sharedScopes.some((x:{role?:string})=>x.role==='PLANNING_VIEWER');}}catch{/* no inferred authority */}
+ }
  return a;
 }
 export const permits=(a:ProductContext,p:string)=>a.scopes.some(s=>s.permissions.includes(p));
@@ -21,7 +24,7 @@ export function canOpenModule(a:ProductContext,path:string){
  case '/stores/receiving':case '/stores/grn':return a.grnWorkflowAvailable===true&&a.scopes.some(s=>s.permissions.length>0);
  case '/stores/inventory':return a.stockReadEnabled===true&&permits(a,'stock.read');
  case '/stores/direct':return a.phase1InventoryEnabled===true;
- case '/mis':return admin&&a.phase1DirectEnabled===true;
+ case '/mis':return a.phase1DirectEnabled===true&&(admin||permits(a,'planning.read')||a.planningReadEnabled===true);
  case '/masters/direct':return a.phase1DirectEnabled===true;
  case '/stores/count':return a.employeeCountEnabled===true&&permits(a,'stock.read');
  default:return false;
