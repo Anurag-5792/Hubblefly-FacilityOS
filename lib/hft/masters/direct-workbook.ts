@@ -3,6 +3,8 @@ import {parseInventoryCommand} from '../stores/phase1-inventory-contract.ts';
 export type WorkbookKind='ITEM'|'ITEM_VERSION'|'SUPPLIER'|'LOCATION'|'OPENING';
 export type ImportScope={hostEntity:string;hostSite:string;hostWarehouse:string};
 export type WorkbookRow={row:number;command:Record<string,string>};
+export const MAX_DIRECT_WORKBOOK_ROWS=500;
+export type WorkbookDiagnostic={row:number;values:string[];error:string};
 export const importColumns:Record<WorkbookKind,readonly string[]>={
  ITEM:['code','description','uom','tracking'],
  ITEM_VERSION:['code','expectedVersion','productVersion','identityKind','versionState'],
@@ -10,10 +12,10 @@ export const importColumns:Record<WorkbookKind,readonly string[]>={
  LOCATION:['code','displayName','parentLocation'],
  OPENING:['code','productVersion','uom','locationId','batch','serial','quantity']
 };
-export function previewDirectWorkbook(matrix:readonly (readonly string[])[],kind:WorkbookKind,scope:ImportScope,newId:()=>string):WorkbookRow[]{
+export function inspectDirectWorkbook(matrix:readonly (readonly string[])[],kind:WorkbookKind,scope:ImportScope,newId:()=>string):{rows:WorkbookRow[];errors:WorkbookDiagnostic[]}{
  const columns=importColumns[kind];
- if(!columns||matrix.length<2||matrix.length>51||JSON.stringify(matrix[0])!==JSON.stringify(columns))throw Error('HF138_WORKBOOK_HEADER_OR_SIZE_DENIED');
- const seen=new Set<string>(),serials=new Set<string>(),requests=new Set<string>(),out:WorkbookRow[]=[];
+ if(!columns||matrix.length<2||matrix.length>MAX_DIRECT_WORKBOOK_ROWS+1||JSON.stringify(matrix[0])!==JSON.stringify(columns))throw Error('HF138_WORKBOOK_HEADER_OR_SIZE_DENIED');
+ const seen=new Set<string>(),serials=new Set<string>(),requests=new Set<string>(),out:WorkbookRow[]=[],errors:WorkbookDiagnostic[]=[];
  for(let i=1;i<matrix.length;i++){
   const values=matrix[i];
   if(values.every(v=>v===''))continue;
@@ -33,11 +35,12 @@ export function previewDirectWorkbook(matrix:readonly (readonly string[])[],kind
    if(seen.has(key))throw Error('Duplicate identity in workbook');seen.add(key);
    if(kind==='OPENING'&&fields.serial){const identity=JSON.stringify([fields.code,fields.serial]);if(serials.has(identity))throw Error('Duplicate serial in workbook');serials.add(identity);}
    out.push({row:i+1,command});
-  }catch(e){throw Error('Excel row '+(i+1)+': '+(e instanceof Error?e.message:'Invalid data'));}
+  }catch(e){errors.push({row:i+1,values:[...values],error:e instanceof Error?e.message:'Invalid data'});}
  }
- if(!out.length)throw Error('Workbook has no actual data rows');
- return out;
+ if(!out.length&&!errors.length)throw Error('Workbook has no actual data rows');
+ return {rows:out,errors};
 }
+export function previewDirectWorkbook(matrix:readonly (readonly string[])[],kind:WorkbookKind,scope:ImportScope,newId:()=>string):WorkbookRow[]{const result=inspectDirectWorkbook(matrix,kind,scope,newId);if(result.errors.length)throw Error('Excel row '+result.errors[0].row+': '+result.errors[0].error);return result.rows;}
 export type StockCatalogItem={code:string;productVersion:string;uom:string;tracking:string};
 export function validateOpeningWorkbookRow(row:WorkbookRow,catalog:{items:StockCatalogItem[];locations:{locationId:string}[]}){
  const c=row.command,normalized=parseInventoryCommand(c);

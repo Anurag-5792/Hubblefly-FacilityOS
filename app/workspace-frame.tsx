@@ -37,6 +37,7 @@ export function WorkspaceFrame({title,section,description,active,links,actions,c
     {signoutError&&<p role="alert" className={s.feedback}>Sign-out could not be confirmed. Try again.</p>}
     <header className={s.heading}><div><h1>{title}</h1><p>{description}</p></div>{actions&&<div className={a.actions}>{actions}</div>}</header>
     {children}
+    <footer className={s.loginFooter}><Link href="/about">About</Link> · <Link href="/privacy">Privacy policy</Link> · <Link href="/terms">Terms of use</Link></footer>
    </div>
   </main>
  </div>;

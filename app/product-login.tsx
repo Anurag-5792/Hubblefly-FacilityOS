@@ -10,6 +10,6 @@ export function ProductLogin({checking=false,error=false,onRetry}:{checking?:boo
     {checking?<p role="status" className={s.feedback}>Checking your session…</p>:<><a className={s.googleButton} href="/api/hft/live-masters/auth/start?return=employee"><span aria-hidden="true" className={s.googleMark}>G</span>Continue with Google<Icon name="chevron"/></a>{error&&<div role="alert" className={s.feedback}>Unable to verify your session. Sign in again or contact your administrator.{onRetry&&<button type="button" onClick={onRetry}>Try again</button>}</div>}</>}
     <div className={s.loginNote}>Access is limited to your assigned role and facility. Contact your administrator if your account is not registered.</div>
    </section>
-  </div><footer className={s.loginFooter}>HFT-OS</footer>
+  </div><footer className={s.loginFooter}>HFT-OS · <a href="/about">About HFT-OS</a> · <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of use</a></footer>
  </main>;
 }
