@@ -21,6 +21,7 @@ export function canOpenModule(a:ProductContext,path:string){
  case '/stores/receiving':case '/stores/grn':return a.grnWorkflowAvailable===true&&a.scopes.some(s=>s.permissions.length>0);
  case '/stores/inventory':return a.stockReadEnabled===true&&permits(a,'stock.read');
  case '/stores/direct':return a.phase1InventoryEnabled===true;
+ case '/mis':return admin&&a.phase1DirectEnabled===true;
  case '/masters/direct':return a.phase1DirectEnabled===true;
  case '/stores/count':return a.employeeCountEnabled===true&&permits(a,'stock.read');
  default:return false;
