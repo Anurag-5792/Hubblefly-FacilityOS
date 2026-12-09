@@ -245,7 +245,7 @@ BEGIN
    IF NEW.bucket<>'EXTERNAL' THEN RAISE EXCEPTION 'HF133_EXTERNAL_ENTRY_DENIED'; END IF;
   ELSE
    SELECT * INTO a FROM hft.stock_account WHERE id=NEW.account_id;
-   IF a.id IS NULL OR a.account_kind<>expected_bucket OR a.condition<>CASE WHEN expected_bucket IN('DAMAGED','QUARANTINE') THEN expected_bucket ELSE 'GOOD' END OR a.custodian_employee_id<>CASE WHEN expected_bucket='CUSTODY' THEN holder ELSE '' END
+   IF a.id IS NULL OR a.account_kind<>expected_bucket OR a.condition<>(CASE WHEN expected_bucket IN('DAMAGED','QUARANTINE') THEN expected_bucket ELSE 'GOOD' END) OR a.custodian_employee_id<>(CASE WHEN expected_bucket='CUSTODY' THEN holder ELSE '' END)
     OR (a.legal_entity_id,a.site_id,a.warehouse_id,a.item_code,a.product_version_code,a.batch_key,a.serial_key)
      IS DISTINCT FROM (cmd.legal_entity_id,cmd.site_id,cmd.warehouse_id,cmd.item_code,cmd.product_version_code,cmd.batch_no,cmd.serial_no)
    THEN RAISE EXCEPTION 'HF133_DIRECT_ACCOUNT_IDENTITY_DENIED'; END IF;
@@ -304,7 +304,7 @@ BEGIN
   IF leg.account_id IS NULL THEN
    IF leg.bucket<>'EXTERNAL' OR leg.account_before_version IS NOT NULL OR leg.account_after_version IS NOT NULL THEN RAISE EXCEPTION 'HF133_SEAL_EXTERNAL_DENIED'; END IF;
   ELSE
-   IF leg.account_kind<>expected_bucket OR leg.condition<>CASE WHEN expected_bucket IN('DAMAGED','QUARANTINE') THEN expected_bucket ELSE 'GOOD' END OR leg.custodian_employee_id<>CASE WHEN expected_bucket='CUSTODY' THEN holder ELSE '' END
+   IF leg.account_kind<>expected_bucket OR leg.condition<>(CASE WHEN expected_bucket IN('DAMAGED','QUARANTINE') THEN expected_bucket ELSE 'GOOD' END) OR leg.custodian_employee_id<>(CASE WHEN expected_bucket='CUSTODY' THEN holder ELSE '' END)
     OR (leg.legal_entity_id,leg.site_id,leg.warehouse_id,leg.item_code,leg.account_product_version,leg.batch_key,leg.serial_key)
      IS DISTINCT FROM (c.legal_entity_id,c.site_id,c.warehouse_id,c.item_code,c.product_version_code,c.batch_no,c.serial_no)
     OR leg.account_before_version IS NULL OR leg.account_after_version IS DISTINCT FROM leg.account_before_version+1

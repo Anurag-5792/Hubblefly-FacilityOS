@@ -119,7 +119,7 @@ try{
  const serialIssue=await call(counter,issueReq(serial2,'1'));const serialCustody=await findCustody(serialIssue.commandId);
  const serialReturn=await call(counter,returnReq(serialCustody,'1','DAMAGED'));assert.equal(serialReturn.condition,'DAMAGED');
  const fresh=await call(counter,{action:'RECONCILE',...scope,requestId:good.requestId});assert.equal(fresh.originalIssueId,issueA.commandId);
- await assert.rejects(()=>call(counter,{...returnReq(await findCustody(issueB.commandId),'1'),hostWarehouse:'WRONG-WH'}),/HF133_SCOPE_DENIED/);
+ await assert.rejects(async()=>call(counter,{...returnReq(await findCustody(issueB.commandId),'1'),hostWarehouse:'WRONG-WH'}),/HF133_SCOPE_DENIED/);
  console.log('HF135_DIRECT_CUSTODY_TRANSPORT=PASS; cross-company operator issue, original-issue partial return, good/damaged/quarantine separation, serial custody/condition, stale/overreturn/wrong recipient denial and immutable readback');
  await admin(owner,{action:'REVOKE_SHARED',kind:'EMPLOYEE',code:'HF133-MANAGER',homeEntity:'HF133-DD',expectedVersion:'1',requestId:randomUUID(),...scope});
  assert.deepEqual((await call(manager,{action:'CONTEXT'})).scopes,[]);
