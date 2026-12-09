@@ -240,7 +240,7 @@ CREATE TRIGGER phase1_inventory_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON
 ALTER TABLE hft_phase1_inventory.operation ENABLE ALWAYS TRIGGER phase1_inventory_immutable;
 CREATE FUNCTION hft_phase1_inventory.assert_seal_v1(p_id uuid) RETURNS void LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $directseal$
 DECLARE c hft.stock_command%ROWTYPE; s hft.stock_command_seal%ROWTYPE;
- o hft_phase1_inventory.operation%ROWTYPE; audit hft.audit_outbox%ROWTYPE; result jsonb;
+ o hft_phase1_inventory.operation%ROWTYPE; audit hft.audit_outbox%ROWTYPE; sealed_result jsonb;
  before_qty numeric; after_qty numeric; leg record; movement_digest text; expected_account uuid; expected_location text;
 BEGIN
  SELECT * INTO STRICT c FROM hft.stock_command WHERE id=p_id;
@@ -248,18 +248,18 @@ BEGIN
  SELECT * INTO STRICT o FROM hft_phase1_inventory.operation WHERE request_id=c.phase1_request_id AND command_uuid=p_id;
  SELECT * INTO STRICT s FROM hft.stock_command_seal WHERE command_id=p_id;
  SELECT * INTO STRICT audit FROM hft.audit_outbox WHERE command_id=p_id;
- SELECT x.result INTO STRICT result FROM hft.stock_command_outcome x WHERE command_id=p_id AND committed_by=c.actor_subject;
+ SELECT x.result INTO STRICT sealed_result FROM hft.stock_command_outcome x WHERE command_id=p_id AND committed_by=c.actor_subject;
  IF o.actor_subject<>c.actor_subject OR (o.host_entity,o.host_site,o.host_warehouse)<>(c.legal_entity_id,c.site_id,c.warehouse_id)
  OR o.payload_sha256<>c.payload_sha256 OR o.payload_sha256<>encode(sha256(convert_to(o.payload::text,'UTF8')),'hex')
  OR o.payload->>'requestId' IS DISTINCT FROM c.command_id OR o.payload->>'code' IS DISTINCT FROM c.item_code
- OR result IS DISTINCT FROM o.result OR result->>'commandId' IS DISTINCT FROM c.command_id
- OR result->>'requestId' IS DISTINCT FROM c.phase1_request_id::text OR result->>'authorizationMode' IS DISTINCT FROM 'PHASE1_DIRECT'
- OR result->>'productVersion' IS DISTINCT FROM c.product_version_code OR result->>'quantityMicro' IS DISTINCT FROM c.quantity_micro::text
+ OR sealed_result IS DISTINCT FROM o.result OR sealed_result->>'commandId' IS DISTINCT FROM c.command_id
+ OR sealed_result->>'requestId' IS DISTINCT FROM c.phase1_request_id::text OR sealed_result->>'authorizationMode' IS DISTINCT FROM 'PHASE1_DIRECT'
+ OR sealed_result->>'productVersion' IS DISTINCT FROM c.product_version_code OR sealed_result->>'quantityMicro' IS DISTINCT FROM c.quantity_micro::text
  OR s.quantity_micro<>c.quantity_micro OR s.product_version_code<>c.product_version_code OR s.sealed_by<>c.actor_subject OR s.employee_id<>'' OR s.original_issue_command_id<>''
- OR audit.canonical_event IS DISTINCT FROM jsonb_build_object('schema','HFT_PHASE1_STOCK_EVENT_V1','actor',c.actor_subject,'homeEntity',o.home_entity,'employeeId',o.employee_id,'personId',o.person_id,'sessionId',o.session_id,'payloadSha256',o.payload_sha256,'result',result)
+ OR audit.canonical_event IS DISTINCT FROM jsonb_build_object('schema','HFT_PHASE1_STOCK_EVENT_V1','actor',c.actor_subject,'homeEntity',o.home_entity,'employeeId',o.employee_id,'personId',o.person_id,'sessionId',o.session_id,'payloadSha256',o.payload_sha256,'result',sealed_result)
  OR audit.canonical_text::jsonb IS DISTINCT FROM audit.canonical_event
  OR audit.canonical_sha256<>encode(sha256(convert_to(audit.canonical_text,'UTF8')),'hex')
- OR s.audit_sha256<>audit.canonical_sha256 OR s.outcome_sha256<>encode(sha256(convert_to(result::text,'UTF8')),'hex')
+ OR s.audit_sha256<>audit.canonical_sha256 OR s.outcome_sha256<>encode(sha256(convert_to(sealed_result::text,'UTF8')),'hex')
  THEN RAISE EXCEPTION 'HF133_SEAL_PROVENANCE_DENIED'; END IF;
  IF (SELECT count(*) FROM hft.stock_entry WHERE command_id=p_id)<>2 OR
  (SELECT count(*) FROM hft.stock_entry WHERE command_id=p_id AND qty_delta_micro=-c.quantity_micro AND account_id IS NOT DISTINCT FROM c.phase1_source_account_id)<>1 OR
@@ -278,19 +278,19 @@ BEGIN
    THEN RAISE EXCEPTION 'HF133_SEAL_ACCOUNT_DENIED'; END IF;
    SELECT COALESCE(sum(qty_delta_micro),0) INTO before_qty FROM hft.stock_entry WHERE account_id=leg.account_id AND account_after_version<=leg.account_before_version;
    after_qty:=before_qty+leg.qty_delta_micro;
-   IF before_qty<0 OR after_qty<0 OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(result->'movements') mv WHERE
+   IF before_qty<0 OR after_qty<0 OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(sealed_result->'movements') mv WHERE
      mv->>'accountId'=leg.account_id::text AND mv->>'entryId'=leg.id::text AND mv->>'location'=leg.location_key AND mv->>'bucket'=leg.bucket
      AND mv->>'deltaMicro'=leg.qty_delta_micro::text AND mv->>'beforeVersion'=leg.account_before_version::text
      AND mv->>'afterVersion'=leg.account_after_version::text AND mv->>'beforeMicro'=before_qty::text AND mv->>'afterMicro'=after_qty::text)
    THEN RAISE EXCEPTION 'HF133_SEAL_HISTORIC_BALANCE_DENIED'; END IF;
   END IF;
  END LOOP;
- IF jsonb_typeof(result->'movements') IS DISTINCT FROM 'array' OR jsonb_array_length(result->'movements')<>2
+ IF jsonb_typeof(sealed_result->'movements') IS DISTINCT FROM 'array' OR jsonb_array_length(sealed_result->'movements')<>2
  OR EXISTS(SELECT 1 FROM hft.stock_entry en WHERE en.command_id=p_id AND en.account_id IS NULL AND NOT EXISTS(
- SELECT 1 FROM jsonb_array_elements(result->'movements') mv WHERE mv->>'entryId'=en.id::text AND mv->>'bucket'='EXTERNAL' AND mv->>'deltaMicro'=en.qty_delta_micro::text AND mv->>'accountId' IS NULL))
+ SELECT 1 FROM jsonb_array_elements(sealed_result->'movements') mv WHERE mv->>'entryId'=en.id::text AND mv->>'bucket'='EXTERNAL' AND mv->>'deltaMicro'=en.qty_delta_micro::text AND mv->>'accountId' IS NULL))
  THEN RAISE EXCEPTION 'HF133_SEAL_RESULT_DENIED'; END IF;
  expected_account:=COALESCE(c.phase1_source_account_id,c.phase1_destination_account_id);
- IF s.available_account_id<>expected_account OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(result->'movements') mv WHERE mv->>'accountId'=expected_account::text AND mv->>'afterMicro'=s.available_after_micro::text AND mv->>'afterVersion'=s.available_after_version::text)
+ IF s.available_account_id<>expected_account OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(sealed_result->'movements') mv WHERE mv->>'accountId'=expected_account::text AND mv->>'afterMicro'=s.available_after_micro::text AND mv->>'afterVersion'=s.available_after_version::text)
  THEN RAISE EXCEPTION 'HF133_SEAL_AVAILABLE_DENIED'; END IF;
  IF c.kind='OPENING' THEN
   IF o.action<>'OPENING' OR c.phase1_source_account_id IS NOT NULL OR c.phase1_destination_account_id IS NULL OR NOT EXISTS(
@@ -313,7 +313,7 @@ BEGIN
    AND obs.result->>'code'=c.item_code AND obs.result->>'productVersion'=c.product_version_code
    AND obs.result->>'accountId'=expected_account::text AND abs((obs.result->>'varianceMicro')::numeric)=c.quantity_micro
    AND ((obs.result->>'varianceMicro')::numeric>0)=(c.phase1_source_account_id IS NULL)
-   AND EXISTS(SELECT 1 FROM jsonb_array_elements(result->'movements') mv WHERE mv->>'accountId'=expected_account::text
+   AND EXISTS(SELECT 1 FROM jsonb_array_elements(sealed_result->'movements') mv WHERE mv->>'accountId'=expected_account::text
     AND mv->>'beforeVersion'=obs.result->>'accountVersion' AND mv->>'beforeMicro'=obs.result->>'referenceMicro'))
   THEN RAISE EXCEPTION 'HF133_COUNT_SOURCE_DENIED'; END IF;
  END IF;
