@@ -29,6 +29,9 @@ const expected:Record<string,{sha256:string;args:string;definer:boolean;scoped:b
  [ns+'.assert_custody_source_v1']:{sha256:pins.custodySource,args:'uuid',definer:false,scoped:true},
  [ns+'.freeze_custody_v1']:{sha256:pins.freezeCustody,args:'',definer:false,scoped:true},
  [ns+'.require_custody_reconstruction_v1']:{sha256:pins.custodyGate,args:'',definer:false,scoped:true},
+ [ns+'.assert_serial_state_v1']:{sha256:pins.serialCheck,args:'text, text, text',definer:false,scoped:true},
+ [ns+'.serial_state_gate_v1']:{sha256:pins.serialGate,args:'',definer:false,scoped:true},
+ [ns+'.freeze_serial_identity_v1']:{sha256:pins.serialFreeze,args:'',definer:false,scoped:true},
  'hft.assert_grn_receipt_cumulative_v2':{sha256:pins.grnCumulative,args:'uuid',definer:false,scoped:false},
  [ns+'.deny_operation_change_v1']:{sha256:'602caae644ce9ea2c6df15e66f9fef011dd0d4e8aaf02bdb51bed5455146d75b',args:'',definer:false,scoped:true},
  'hft.enforce_stock_command_parent_v3':{sha256:pins.parent,args:'',definer:false,scoped:false},
@@ -97,6 +100,9 @@ const triggers:ReadonlyArray<readonly[string,string,string,number,boolean]>= [
  ['hft.material_return_line','hf135_return_line_immutable','freeze_custody_v1',27,true],
  ['hft.employee_custody','hf135_custody_identity','freeze_custody_v1',27,true],
  ['hft.employee_custody','hf135_custody_reconstruction','require_custody_reconstruction_v1',21,false],
+ ['hft.serial_registry','hf137_serial_registry_reconstruction','serial_state_gate_v1',21,false],
+ ['hft.stock_account','hf137_serial_account_reconstruction','serial_state_gate_v1',21,false],
+ ['hft.serial_registry','hf137_serial_identity','freeze_serial_identity_v1',27,true],
  ['hft.material_return_line','material_return_line_origin_v3','enforce_original_issue_line_v3',23,false]
 ];
 export async function admitInventoryCatalog(c:RoleSqlClient,e:Env,target:{db:string;oid:string;provider:boolean}){

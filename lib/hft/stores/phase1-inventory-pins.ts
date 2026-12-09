@@ -1,7 +1,7 @@
 /** Exact installed native function SHA-256 pins. */
 export const PHASE1_INVENTORY_PINS={
-  "dispatch": "0ffd38a5c88de75dd70f95a6124f7283df3899096eaa34dd56863d95c91506fb",
-  "seal": "60f88e89fe5627e5776aa8a8a8a4189b8fb0018720db60e80996c01c237691a1",
+  "dispatch": "d42a27e38fda76847e0147efb9bc9d9d2213ee43a71c3499d96927b750f49cfe",
+  "seal": "06dc7f46d96e096756294a667b8eac4ef207806be083d211bcbd5281d8c2da87",
   "account": "3a21dce5e1bb9eebe272531e8a046443f268f397b289814b549dbb715fd0966a",
   "leaf": "e7cf38d128d298a29b6365be65a57d8e6fc0608975322a9bc819e46058beb117",
   "parent": "1785cb8b82a4b6b2c8fba851ab0e6a93380626d7e68d183f78d36d2d51bbd67a",
@@ -32,7 +32,10 @@ export const PHASE1_INVENTORY_PINS={
   "invoiceSource": "9ce5cdc0a4a987ecccf10b120dcf0998cef855d4c493fc21a448876bab8cd14f",
   "receiptSource": "8c65bd33c06b378d58330eb93acfc82fd6ff1ac66d0d8a7d554e518caa1432a0",
   "freezeReceiving": "c41302c388b241f5846fcc13f1427daad04bf34ff8b904e8e310a66fa7cd3c40",
-  "custodySource": "6071968afdb4a04312e382859729c1b9663505aa8c6ff46176ec7a674d6b6a17",
+  "custodySource": "37562f551328660e7425452553d8175034d8c46d016997eb1f2317a80399aa4f",
   "freezeCustody": "bfef7d29e9f2a06e8530150740ce903f34a7c4fafe29b765e32f80d0c19d5dab",
-  "custodyGate": "ca1ed5eb97459fdd25288ca42147d7b89a2fa1869fa20294d1422f7440cbbc23"
+  "custodyGate": "ca1ed5eb97459fdd25288ca42147d7b89a2fa1869fa20294d1422f7440cbbc23",
+  "serialCheck": "382b380be85aca2f7f9c1ea9db0383a65c7942cb70aaa7c1a1a99c60bc0e9133",
+  "serialGate": "323a00e30edbdcb7ea8b5dd5f149f723cea8d5438eb568a8f55035933e4b7628",
+  "serialFreeze": "57d1eb2fe6e37033e2761e6605a08a3d3496ca54217243154bbbff40ccf60b5a"
 };
