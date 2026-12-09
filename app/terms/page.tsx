@@ -1,0 +1,11 @@
+import Link from 'next/link';
+import {PublicInformation} from '../public-information';
+export const metadata={title:'HFT-OS Terms of Use'};
+export default function TermsPage(){return <PublicInformation title="HFT-OS Terms of Use">
+ <p>Effective 9 December 2026. HFT-OS is a business operations workspace administered by Hubblefly Technologies for authorized employees and participating employers.</p>
+ <h2>Authorized use</h2><p>Use the application only for assigned work and within the company, site, warehouse and functional access granted to you. A registered Google account does not itself grant authorization. Do not share accounts, credentials or sessions, impersonate another employee, attempt to bypass access restrictions or obtain information outside your authorized scope.</p>
+ <h2>Accuracy of business records</h2><p>Enter actual master, procurement, inventory, custody, count and planning information. Verify item identities, literal units, quantities, batch and serial details, storage positions and physical observations before submitting. Do not fabricate records, duplicate stock or repeat an operation whose original result is unconfirmed. Report discrepancies to your administrator and use the supported reconciliation process.</p>
+ <h2>Confidentiality and responsibility</h2><p>Business and employee information must be handled in accordance with your employer's applicable policies and law. Do not export, disclose or copy records outside your authorized business purpose. Report lost devices, unauthorized use and security incidents to the responsible administrator.</p>
+ <h2>Access changes and continuity</h2><p>Access may be changed or revoked when duties or employment change or to protect the service. Maintenance and service interruptions may occur. Preserve source documents and verify committed results before relying on an inventory or production decision. Planning reports are decision support; they do not replace actual physical verification or applicable safety and operational procedures.</p>
+ <h2>Privacy and assistance</h2><p>The <Link href="/privacy">privacy policy</Link> explains Google sign-in and personal information handling. Contact your organization's HFT-OS administrator through its HR or IT support channel for access, record correction or other questions.</p>
+ </PublicInformation>;}

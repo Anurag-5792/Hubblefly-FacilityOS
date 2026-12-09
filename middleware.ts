@@ -39,6 +39,8 @@ const liveRoutes=new Set(['/','/masters/live','/api/hft/live-masters',
  '/api/hft/live-masters/auth/callback','/api/hft/live-masters/signout']);
 export function middleware(request:NextRequest){
  const path=request.nextUrl.pathname;
+ // Exact public static information only. No session, API, or database admission.
+ if(['GET','HEAD'].includes(request.method)&&['/about','/privacy','/terms'].includes(path))return NextResponse.next();
  if(employeeLoginAttempt(process.env)){
   if(employeeLoginPathAdmitted(path,request.method,process.env))return NextResponse.next();
   return NextResponse.json({state:'UNAVAILABLE',code:'HF101_ROUTE_NOT_ADMITTED'},{status:503,headers:{'Cache-Control':'no-store'}});
