@@ -19,7 +19,7 @@ export function parseInventoryCommand(raw:unknown):InventoryCommand{
  if(action==='BALANCES'){exactKeys(p,[...common,'query','locationId','after']);return {action,...scope,query:text(p.query,80,true),locationId:p.locationId===''?'':identifier(p.locationId),after:cursor(p.after)};}
  if(action==='HISTORY'||action==='INVOICES'||action==='CUSTODY'){exactKeys(p,[...common,'query','after']);return {action,...scope,query:text(p.query,80,true),after:cursor(p.after)};}
  if(action==='RECONCILE'){exactKeys(p,[...common,'requestId']);return {action,...scope,requestId:id(p.requestId,true)};}
- if(typeof action!=='string'||!['OPENING','TRANSFER','COUNT','RECONCILE_COUNT','INVOICE_LINE','RECEIVE','ISSUE','RETURN'].includes(action))throw Error('HF133_ACTION_DENIED');
+ if(typeof action!=='string'||!['OPENING','TRANSFER','WAREHOUSE_TRANSFER','COUNT','RECONCILE_COUNT','INVOICE_LINE','RECEIVE','ISSUE','RETURN'].includes(action))throw Error('HF133_ACTION_DENIED');
  const b={...scope,action,kind:'INVENTORY',code:identifier(p.code),requestId:id(p.requestId,true)};
  const keys=[...common,'kind','code','requestId'];
  if(p.kind!=='INVENTORY')throw Error('HF133_KIND_DENIED');
@@ -57,6 +57,12 @@ export function parseInventoryCommand(raw:unknown):InventoryCommand{
   return {...pos,employeeId:identifier(p.employeeId),purpose:text(p.purpose,240).trim(),workOrderId:text(p.workOrderId,128,true).trim()};
  }
  if(action==='COUNT'){exactKeys(p,[...keys,'quantity','uom','sourceAccountId','expectedVersion']);return pos;}
+ if(action==='WAREHOUSE_TRANSFER'){
+  exactKeys(p,[...keys,'quantity','uom','sourceAccountId','expectedVersion','destinationLocation','destinationSiteId','destinationWarehouseId']);
+  const destinationWarehouseId=identifier(p.destinationWarehouseId);
+  if(destinationWarehouseId===scope.hostWarehouse)throw Error('HF136_DESTINATION_SCOPE_DENIED');
+  return {...pos,destinationLocation:identifier(p.destinationLocation),destinationSiteId:identifier(p.destinationSiteId),destinationWarehouseId};
+ }
  exactKeys(p,[...keys,'quantity','uom','sourceAccountId','expectedVersion','destinationLocation']);
  return {...pos,destinationLocation:identifier(p.destinationLocation)};
 }
