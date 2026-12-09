@@ -13,8 +13,8 @@ type Env=Readonly<Record<string,string|undefined>>;
 type Session=ReturnType<typeof readEmployeeSession>;
 const login='hft_r1_phase1_inventory_np_login',owner='hft_r1_phase1_inventory_owner';
 const ns='hft_phase1_inventory',dispatchSig=ns+'.dispatch_v1(jsonb,jsonb)';
-const selects=['hft.employee','hft.legal_entity','hft.site','hft.warehouse','hft.item','hft.item_version_catalog','hft.location','hft.stock_hold','hft.stock_account','hft.stock_command','hft.stock_entry','hft.stock_command_seal','hft.stock_command_outcome','hft.audit_outbox','hft.audit_delivery','hft.serial_registry','hft.opening_count_session','hft.opening_count_line','hft_app_roles.scope_lock','hft_phase1.host_assignment'];
-const inserts=['hft.stock_command','hft.stock_entry','hft.stock_command_seal','hft.stock_command_outcome','hft.audit_outbox','hft.audit_delivery','hft.serial_registry','hft.opening_count_session','hft.opening_count_line'];
+const selects=['hft.employee','hft.legal_entity','hft.site','hft.warehouse','hft.item','hft.item_version_catalog','hft.location','hft.stock_hold','hft.stock_account','hft.stock_command','hft.stock_entry','hft.stock_command_seal','hft.stock_command_outcome','hft.audit_outbox','hft.audit_delivery','hft.serial_registry','hft.opening_count_session','hft.opening_count_line','hft_app_roles.scope_lock','hft_phase1.host_assignment','hft.supplier','hft.supplier_invoice','hft.supplier_invoice_line','hft.grn','hft.grn_line','hft.grn_partial_receipt','hft.invoice_line_receipt_reconstruction_v2'];
+const inserts=['hft.stock_command','hft.stock_entry','hft.stock_command_seal','hft.stock_command_outcome','hft.audit_outbox','hft.audit_delivery','hft.serial_registry','hft.opening_count_session','hft.opening_count_line','hft.supplier_invoice','hft.supplier_invoice_line','hft.grn','hft.grn_line','hft.grn_partial_receipt'];
 const accountInsert=['legal_entity_id','site_id','warehouse_id','item_code','product_version_code','location_key','batch_key','serial_key','condition','account_kind','custodian_employee_id'];
 const quote=(s:string)=>"'"+s+"'",list=(s:string[])=>s.map(quote).join(',');
 const expected:Record<string,{sha256:string;args:string;definer:boolean;scoped:boolean}>={
@@ -23,6 +23,10 @@ const expected:Record<string,{sha256:string;args:string;definer:boolean;scoped:b
  [ns+'.assert_account_version_v1']:{sha256:pins.account,args:'',definer:false,scoped:true},
  [ns+'.assert_leaf_v1']:{sha256:pins.leaf,args:'text, text, text',definer:false,scoped:true},
  [ns+'.freeze_opening_source_v1']:{sha256:pins.freeze,args:'',definer:false,scoped:true},
+ [ns+'.assert_invoice_source_v1']:{sha256:pins.invoiceSource,args:'uuid',definer:false,scoped:true},
+ [ns+'.assert_receipt_source_v1']:{sha256:pins.receiptSource,args:'uuid, integer',definer:false,scoped:true},
+ [ns+'.freeze_receiving_v1']:{sha256:pins.freezeReceiving,args:'',definer:false,scoped:true},
+ 'hft.assert_grn_receipt_cumulative_v2':{sha256:pins.grnCumulative,args:'uuid',definer:false,scoped:false},
  [ns+'.deny_operation_change_v1']:{sha256:'602caae644ce9ea2c6df15e66f9fef011dd0d4e8aaf02bdb51bed5455146d75b',args:'',definer:false,scoped:true},
  'hft.enforce_stock_command_parent_v3':{sha256:pins.parent,args:'',definer:false,scoped:false},
  'hft.verify_stock_entry_account_v2':{sha256:pins.entry,args:'',definer:false,scoped:false},
@@ -39,9 +43,9 @@ export function inventoryCatalogSql(e:Env,provider:boolean){
  "NOT has_database_privilege(current_user,current_database(),'CREATE') AND NOT has_database_privilege('"+owner+"',current_database(),'CREATE') AND has_schema_privilege(current_user,'"+ns+"','USAGE') AND NOT has_schema_privilege(current_user,'"+ns+"','CREATE,USAGE WITH GRANT OPTION') AND NOT EXISTS(SELECT 1 FROM pg_namespace n WHERE left(n.nspname,3)<>'pg_' AND n.nspname<>'information_schema' AND (has_schema_privilege(current_user,n.oid,'CREATE') OR n.nspname NOT IN('public','"+ns+"') AND has_schema_privilege(current_user,n.oid,'USAGE') OR n.nspname<>'"+ns+"' AND has_schema_privilege('"+owner+"',n.oid,'CREATE'))) schema_safe,"+
  "(SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE left(n.nspname,3)<>'pg_' AND n.nspname<>'information_schema' AND ((c.relkind IN('r','p','v','m','f') AND (has_table_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') OR has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES'))) OR (c.relkind='S' AND has_sequence_privilege(current_user,c.oid,'SELECT,USAGE,UPDATE')))) runtime_relations,"+
  "(SELECT count(*)::int FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace WHERE left(n.nspname,3)<>'pg_' AND n.nspname<>'information_schema' AND f.oid<>to_regprocedure('"+dispatchSig+"') AND has_function_privilege(current_user,f.oid,'EXECUTE')) runtime_functions,"+
- "(SELECT count(*)::int FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace WHERE left(n.nspname,3)<>'pg_' AND n.nspname NOT IN('information_schema','"+ns+"') AND NOT("+inheritedContext+") AND has_function_privilege('"+owner+"',f.oid,'EXECUTE')) owner_functions,"+
+ "(SELECT count(*)::int FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace WHERE left(n.nspname,3)<>'pg_' AND n.nspname NOT IN('information_schema','"+ns+"') AND NOT("+inheritedContext+") AND NOT(n.nspname='hft' AND f.proname='assert_grn_receipt_cumulative_v2' AND oidvectortypes(f.proargtypes)='uuid') AND has_function_privilege('"+owner+"',f.oid,'EXECUTE')) owner_functions,"+
  "(SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE left(n.nspname,3)<>'pg_' AND n.nspname NOT IN('information_schema','"+ns+"') AND ((c.relkind IN('r','p','v','m','f') AND (has_table_privilege('"+owner+"',c.oid,'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION') OR has_table_privilege('"+owner+"',c.oid,'SELECT') AND n.nspname||'.'||c.relname NOT IN("+list(selects)+") OR has_table_privilege('"+owner+"',c.oid,'INSERT') AND n.nspname||'.'||c.relname NOT IN("+list(inserts)+"))) OR (c.relkind='S' AND (has_sequence_privilege('"+owner+"',c.oid,'SELECT,UPDATE,USAGE WITH GRANT OPTION') OR n.nspname||'.'||c.relname<>'hft.stock_entry_id_seq' AND has_sequence_privilege('"+owner+"',c.oid,'USAGE'))))) owner_tables,"+
- "(SELECT count(*)::int FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE a.attnum>0 AND NOT a.attisdropped AND c.relkind IN('r','p','v','m','f') AND left(n.nspname,3)<>'pg_' AND n.nspname NOT IN('information_schema','"+ns+"') AND (has_column_privilege('"+owner+"',c.oid,a.attnum,'REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION,UPDATE WITH GRANT OPTION') OR has_column_privilege('"+owner+"',c.oid,a.attnum,'SELECT') AND n.nspname||'.'||c.relname NOT IN("+list(selects)+") OR has_column_privilege('"+owner+"',c.oid,a.attnum,'INSERT') AND n.nspname||'.'||c.relname NOT IN("+list(inserts)+") AND NOT(n.nspname||'.'||c.relname='hft.stock_account' AND a.attname IN("+list(accountInsert)+")) OR has_column_privilege('"+owner+"',c.oid,a.attnum,'UPDATE') AND NOT(n.nspname||'.'||c.relname='hft.stock_account' AND a.attname IN('qty_micro','version') OR n.nspname||'.'||c.relname='hft.stock_command' AND a.attname='id'))) owner_columns";
+ "(SELECT count(*)::int FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE a.attnum>0 AND NOT a.attisdropped AND c.relkind IN('r','p','v','m','f') AND left(n.nspname,3)<>'pg_' AND n.nspname NOT IN('information_schema','"+ns+"') AND (has_column_privilege('"+owner+"',c.oid,a.attnum,'REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION,UPDATE WITH GRANT OPTION') OR has_column_privilege('"+owner+"',c.oid,a.attnum,'SELECT') AND n.nspname||'.'||c.relname NOT IN("+list(selects)+") OR has_column_privilege('"+owner+"',c.oid,a.attnum,'INSERT') AND n.nspname||'.'||c.relname NOT IN("+list(inserts)+") AND NOT(n.nspname||'.'||c.relname='hft.stock_account' AND a.attname IN("+list(accountInsert)+")) OR has_column_privilege('"+owner+"',c.oid,a.attnum,'UPDATE') AND NOT(n.nspname||'.'||c.relname='hft.stock_account' AND a.attname IN('qty_micro','version') OR n.nspname||'.'||c.relname='hft.stock_command' AND a.attname='id' OR n.nspname||'.'||c.relname='hft.supplier_invoice_line' AND a.attname='received_micro' OR n.nspname||'.'||c.relname='hft.grn' AND a.attname='status' OR n.nspname||'.'||c.relname='hft.grn_line' AND a.attname='accepted_micro' OR n.nspname||'.'||c.relname='hft.grn_partial_receipt' AND a.attname='id'))) owner_columns";
  return provider?providerCompatibleCatalog(sql,e,[{alias:'f',anchor:"has_function_privilege(current_user,f.oid,'EXECUTE')"},{alias:'f',anchor:"has_function_privilege('"+owner+"',f.oid,'EXECUTE')"}]):sql;
 }
 const triggers:ReadonlyArray<readonly[string,string,string,number,boolean]>= [
@@ -67,7 +71,23 @@ const triggers:ReadonlyArray<readonly[string,string,string,number,boolean]>= [
  ['hft.stock_command_seal','immutable_stock_command_seal_v1','deny_fact_mutation',27,false],
  ['hft.stock_account','immutable_stock_account_identity_v1','deny_stock_account_identity_change_v1',27,false],
  ['hft.stock_command_outcome','no_stock_command_outcome_change','deny_fact_mutation',27,false],
- ['hft.audit_outbox','no_audit_outbox_change','deny_fact_mutation',27,false]
+ ['hft.audit_outbox','no_audit_outbox_change','deny_fact_mutation',27,false],
+ ['hft.supplier_invoice','hf134_invoice_identity','freeze_receiving_v1',27,true],
+ ['hft.supplier_invoice_line','hf134_invoice_line_identity','freeze_receiving_v1',27,true],
+ ['hft.grn','hf134_grn_identity','freeze_receiving_v1',27,true],
+ ['hft.grn_line','hf134_grn_line_identity','freeze_receiving_v1',27,true],
+ ['hft.supplier_invoice_line','invoice_line_reconstruction_v2','verify_invoice_line_reconstruction_v2',17,false],
+ ['hft.supplier_invoice_line','invoice_line_insert_reconstruction_v2','verify_invoice_line_reconstruction_v2',5,false],
+ ['hft.stock_command','posted_receipt_reconstruction_v2','verify_posted_invoice_receipt_v2',5,false],
+ ['hft.grn_line','grn_line_requires_posted_receipts_v2','enforce_grn_cumulative_trigger_v2',29,false],
+ ['hft.grn','grn_header_requires_posted_receipts_v2','enforce_grn_cumulative_trigger_v2',21,false],
+ ['hft.grn_partial_receipt','physical_receipt_requires_posting_consistency_v2','enforce_grn_cumulative_trigger_v2',29,false],
+ ['hft.stock_command','stock_command_receipt_counter_v2','enforce_grn_cumulative_trigger_v2',5,false],
+ ['hft.grn_partial_receipt','posted_receipt_immutable_v1','deny_posted_receipt_mutation_v1',27,false],
+ ['hft.grn_line','posted_grn_line_immutable_v1','deny_posted_grn_line_rewrite_v1',27,false],
+ ['hft.grn','posted_grn_header_immutable_v1','deny_posted_grn_header_rewrite_v1',27,false],
+ ['hft.supplier_invoice_line','posted_invoice_line_immutable_v1','deny_posted_invoice_line_rewrite_v1',27,false],
+ ['hft.supplier_invoice','posted_invoice_header_immutable_v1','deny_posted_invoice_header_rewrite_v1',27,false]
 ];
 export async function admitInventoryCatalog(c:RoleSqlClient,e:Env,target:{db:string;oid:string;provider:boolean}){
  const r=await c.query(inventoryCatalogSql(e,target.provider)),x=r.rows[0];
@@ -86,7 +106,7 @@ export async function admitInventoryCatalog(c:RoleSqlClient,e:Env,target:{db:str
  const t=await c.query("SELECT n.nspname||'.'||cl.relname AS relation,t.tgname name,t.tgenabled enabled,t.tgtype::int type,p.proname fn,t.tgqual IS NULL AND t.tgnargs=0 exact,t.tgdeferrable deferrable,t.tginitdeferred deferred FROM pg_trigger t JOIN pg_class cl ON cl.oid=t.tgrelid JOIN pg_namespace n ON n.oid=cl.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE NOT t.tgisinternal AND n.nspname||'.'||cl.relname=ANY($1)",[[...new Set(triggers.map(x=>x[0]))]]);
  for(const [relation,name,fn,type,always] of triggers){
   const v=t.rows.find(x=>x.relation===relation&&x.name===name);
-  if(!v||v.fn!==fn||v.type!==type||v.exact!==true||v.enabled!==(always?'A':'O')||((type===5||type===17||type===21)&&(v.deferrable!==true||v.deferred!==true)))throw Error('HF133_TRIGGER_PIN_DENIED:'+name);
+  if(!v||v.fn!==fn||v.type!==type||v.exact!==true||v.enabled!==(always?'A':'O')||((type===5||type===17||type===21||type===29)&&(v.deferrable!==true||v.deferred!==true)))throw Error('HF133_TRIGGER_PIN_DENIED:'+name);
  }
 }
 function envelope(a:Session){return {legalEntityId:a.legalEntityId,employeeId:a.employeeId,subject:a.subject,personId:a.personId,siteId:a.siteId,employeeVersion:String(a.employeeVersion),loginVersion:String(a.loginVersion),sessionId:a.jti,expiresAt:String(a.exp)};}
