@@ -17,6 +17,7 @@ const labels:Record<string,{name:string;icon:string;description:string}>={
  '/stores/receiving':{name:'Procurement & receiving',icon:'truck',description:'Supplier invoices, GRN and quality checks.'},
  '/stores/grn':{name:'Goods receipts',icon:'truck',description:'Review receiving preparation.'},
  '/stores/inventory':{name:'Inventory & movements',icon:'warehouse',description:'View stock and custody records.'},
+ '/masters/direct':{name:'Employee & master administration',icon:'people',description:'Direct employee, item and supplier management; shared access.'},
  '/stores/count':{name:'Physical count',icon:'check',description:'Record physical count observations.'},
 };
 export function ProductLanding({modules}:{modules:readonly ModuleLink[]}){

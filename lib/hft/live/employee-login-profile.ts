@@ -48,8 +48,12 @@ export function employeeCountProfileAdmitted(e:Env):boolean{
  e.HFT_PROVIDER_POSTING_CATALOG_PROFILE==='HFT_R1_POSTING_CATALOG_V1'&&pin(e.HFT_PROVIDER_POSTING_SECRET_CATALOG_SHA256)&&
  e.HFT_EMPLOYEE_COUNT_PG_LOGIN==='hft_r1_stores_np_login'&&pin(e.HFT_EMPLOYEE_COUNT_ADMISSION_SHA256)&&pin(e.HFT_EMPLOYEE_COUNT_DEPENDENCY_SHA256);
 }
+export function phase1DirectProfileAdmitted(e:Env):boolean{
+ return employeeLoginProfileAdmitted(e)&&e.HFT_PHASE1_DIRECT_PROFILE==='HFT_R1_PHASE1_DIRECT_V1'&&e.HFT_PHASE1_DIRECT_PG_LOGIN==='hft_r1_phase1_np_login'&&pin(e.HFT_PHASE1_DIRECT_ADMISSION_SHA256);
+}
 export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boolean{
  if(!employeeLoginProfileAdmitted(e))return false;
+ if(phase1DirectProfileAdmitted(e)&&((path==='/masters/direct'&&['GET','HEAD'].includes(method))||(path==='/api/hft/phase1-direct'&&method==='POST')))return true;
  if(employeeCountProfileAdmitted(e)&&((path==='/stores/count'&&['GET','HEAD'].includes(method))||(path==='/api/hft/employee-count'&&method==='POST')))return true;
  if(stockReadProfileAdmitted(e)&&((path==='/stores/inventory'&&['GET','HEAD'].includes(method))||(path==='/api/hft/employee-stock-read'&&method==='POST')))return true;
  if(grnWorkflowProfileAdmitted(e)&&((['/stores/grn','/stores/receiving'].includes(path)&&['GET','HEAD'].includes(method))||(path==='/api/hft/grn-workflow'&&method==='POST')))return true;
