@@ -3,7 +3,7 @@ import {CRUD_MODULES,CRUD_ACTIONS,modulePermission,type RoleId,type Permission} 
 /** Display only: no role inference, permission expansion or authorization decisions. */
 const labels:Record<Permission,string>={
  'roles.read':'View role assignments','roles.manage':'Manage employee role assignments','roles.manage-admin':'Manage administrative roles',
- 'audit.read':'View audit history','stock.read':'View stock records','stores.receive':'Receive materials','stores.issue':'Issue materials',
+ 'planning.read':'View planning and Management MIS','audit.read':'View audit history','stock.read':'View stock records','stores.receive':'Receive materials','stores.issue':'Issue materials',
  'stores.return':'Return materials','stores.transfer':'Transfer materials','stores.check':'Check Stores transactions',
  'qc.inspect':'Inspect material quality','procurement.manage':'Manage procurement','grn.prepare':'Prepare goods receipt notes'
 };
@@ -22,5 +22,6 @@ export const roleDescription:Record<RoleId,string>={
  QC_INSPECTOR:'Inspect material quality; independent duties remain enforced.',
  PROCUREMENT:'Manage procurement and prepare goods receipt notes.',
  INVENTORY_AUDITOR:'View stock records and audit history.',
- VIEWER:'View stock records only.'
+ VIEWER:'View stock records only.',
+ PLANNING_VIEWER:'View scoped drone and BOM records, requirements and stock shortage reports. Cannot edit planning or post inventory.'
 };

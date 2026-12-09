@@ -6,7 +6,7 @@ import {assertVerifiedLiveTls} from './live-tls.ts';
 import {providerCompatibleCatalog,providerAdminOnly} from './provider-crypto-admission.ts';
 import {readEmployeeSession} from './employee-login-session.ts';
 import {EMPLOYEE_FUNCTION_PINS} from './employee-login-pins.ts';
-import {PHASE1_DIRECT_BODY,STOCK_VERSION_TRANSITION_BODY,STOCK_VERSION_AUDIT_BODY,PLANNING_DRAFT_BODY,PLANNING_REQUIREMENTS_BODY,PLANNING_WRITE_BODY,PLANNING_READ_BODY} from './phase1-direct-pin.ts';
+import {PHASE1_DIRECT_BODY,STOCK_VERSION_TRANSITION_BODY,STOCK_VERSION_AUDIT_BODY,PLANNING_DRAFT_BODY,PLANNING_REQUIREMENTS_BODY,PLANNING_WRITE_BODY,PLANNING_READ_BODY,ROLE_EVENT_CANONICAL_BODY,CREATE_WAREHOUSE_BODY,VERSION_RETIRABLE_BODY,LOCATION_PARENT_BODY,LOCATION_UNUSED_BODY} from './phase1-direct-pin.ts';
 import {parsePhase1Command,type DirectCommand} from './phase1-direct-contract.ts';
 import type {RoleSqlPool,RoleSqlClient} from '../roles/role-postgres.ts';
 type Env=Readonly<Record<string,string|undefined>>;
@@ -16,7 +16,7 @@ const contextArgs='text, text, text, text, bigint, bigint';
 const dispatchSig='hft_phase1.dispatch_v1(jsonb,jsonb)';
 const planningTables="'hft.planning_drone_model','hft.planning_bom_subject','hft.planning_bom_revision','hft.planning_bom_applicability','hft.planning_bom_line','hft.planning_draft_request','hft.planning_drone_label_revision','hft.planning_bom_activation'";
 const wholeInsertRelations="'hft.employee_revision',"+planningTables;
-const selectRelations="'hft.employee','hft.legal_entity','hft.site','hft.warehouse','hft.employee_custody','hft.item','hft.supplier','hft_app_roles.scope_lock','hft_app_roles.assignment','hft_employee_login.employee_login_registration','hft.item_version_catalog','hft.location','hft.stock_account','hft.stock_hold','hft_app_roles.identity_binding','hft.planning_current_drone_v1','hft.planning_effective_interval_v1',"+planningTables;
+const selectRelations="'hft.employee','hft.legal_entity','hft.site','hft.warehouse','hft.employee_custody','hft.item','hft.supplier','hft_app_roles.scope_lock','hft_app_roles.assignment','hft_app_roles.assignment_event','hft_employee_login.employee_login_registration','hft.item_version_catalog','hft.location','hft.stock_account','hft.stock_hold','hft_app_roles.identity_binding','hft.planning_current_drone_v1','hft.planning_effective_interval_v1','hft.serial_registry','hft.supplier_invoice_line',"+planningTables;
 const insertColumns:Record<string,string[]>={
  'hft.legal_entity':['id','name'],
  'hft.site':['legal_entity_id','id','name','active'],
@@ -27,9 +27,13 @@ const insertColumns:Record<string,string[]>={
  'hft.item':['legal_entity_id','item_code','description','uom','control_type'],
  'hft.supplier':['legal_entity_id','supplier_id','legal_name'],
  'hft.item_version_catalog':['legal_entity_id','item_code','version_code','state','created_by','identity_kind','phase1_creation_request_id','phase1_state_request_id'],
- 'hft.location':['legal_entity_id','warehouse_id','location_id','parent_location_id','display_name']
+ 'hft.location':['legal_entity_id','warehouse_id','location_id','parent_location_id','display_name'],
+ 'hft.warehouse':['legal_entity_id','warehouse_id','site_id','name'],
+ 'hft_app_roles.scope_lock':['legal_entity_id','site_id','warehouse_id'],
+ 'hft_app_roles.assignment':['legal_entity_id','site_id','warehouse_id','employee_id','revision','snapshot'],
+ 'hft_app_roles.assignment_event':['request_id','legal_entity_id','site_id','warehouse_id','employee_id','revision','event','event_sha256']
 };
-const updateColumns:Record<string,string[]>={'hft.employee':['full_name','department','designation','active','version','updated_at'],'hft.item':['description','version'],'hft.supplier':['legal_name','version'],'hft.item_version_catalog':['state','phase1_state_request_id'],'hft.location':['display_name','version'],'hft.warehouse':['name','version']};
+const updateColumns:Record<string,string[]>={'hft.employee':['full_name','department','designation','active','version','updated_at'],'hft.item':['description','version'],'hft.supplier':['legal_name','version'],'hft.item_version_catalog':['state','phase1_state_request_id'],'hft.location':['display_name','version','parent_location_id','active'],'hft.warehouse':['name','version']};
 const tuples=(m:Record<string,string[]>)=>Object.entries(m).flatMap(([table,cols])=>cols.map(c=>"('"+table+"','"+c+"')")).join(',');
 export function phase1CatalogSql(e:Env,provider:boolean){
  const roleFence=provider?providerAdminOnly('r'):"NOT EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid OR m.roleid=r.oid OR m.grantor=r.oid)";
@@ -52,7 +56,9 @@ export async function admitPhase1Catalog(c:RoleSqlClient,e:Env,target:{db:string
  for(const [name,body] of versions){const fn=f.rows.find(v=>v.name===name);if(!fn||fn.body!==body||fn.owner!==owner||fn.args!==''||fn.definer!==false||fn.volatility!=='v')throw Error('HF138_VERSION_FUNCTION_DENIED');}
  const planning=[['hft_phase1.plan_write_v1',PLANNING_WRITE_BODY,'jsonb, text, text, text, text, text, text, uuid'],['hft_phase1.plan_read_v1',PLANNING_READ_BODY,'jsonb, text, text, text, text, text, text'],['hft.planning_draft_write_v1',PLANNING_DRAFT_BODY,'text, text, text, text, text, text, uuid, text, text, jsonb'],['hft.planning_requirements_read_v1',PLANNING_REQUIREMENTS_BODY,'text, text, text, text, text, text, uuid']] as const;
  for(const [name,body,args] of planning){const fn=f.rows.find(v=>v.name===name);if(!fn||fn.body!==body||fn.args!==args||fn.definer!==false||fn.volatility!=='v'||name.startsWith('hft_phase1.')&&fn.owner!==owner)throw Error('HF139_PLANNING_FUNCTION_DENIED');}
- if(f.rows.length!==9||!d||!ctx||!audit||f.rows.some(v=>v.public_access!==false||v.grantable!==false||v.executable!==(v.name==='hft_phase1.dispatch_v1')||JSON.stringify(v.config)!=='["search_path=pg_catalog, pg_temp"]')||d.owner!==owner||d.body!==PHASE1_DIRECT_BODY||d.args!=='jsonb, jsonb'||d.definer!==true||d.volatility!=='v'||ctx.owner!=='hft_r1_employee_login_owner'||ctx.definer!==true||typeof ctx.body!=='string'||createHash('sha256').update(ctx.body).digest('hex')!==EMPLOYEE_FUNCTION_PINS.employee_login_context_v1.sha256||audit.owner!==owner||audit.definer!==false||audit.body!=="\nBEGIN RAISE EXCEPTION 'HF132_AUDIT_IMMUTABLE'; END ")throw Error('HF132_FUNCTION_PIN_DENIED');
+ const lifecycle=[['role_event_canonical_v1',ROLE_EVENT_CANONICAL_BODY,'jsonb'],['create_warehouse_v1',CREATE_WAREHOUSE_BODY,'jsonb, jsonb, uuid'],['assert_version_retirable_v1',VERSION_RETIRABLE_BODY,'text, text, text'],['assert_location_parent_v1',LOCATION_PARENT_BODY,'text, text, text, text'],['assert_location_unused_v1',LOCATION_UNUSED_BODY,'text, text, text']] as const;
+ for(const [name,body,args] of lifecycle){const fn=f.rows.find(v=>v.name==='hft_phase1.'+name);if(!fn||fn.body!==body||fn.args!==args||fn.definer!==false||fn.volatility!=='v'||fn.owner!==owner)throw Error('HF141_MASTER_FUNCTION_DENIED');}
+ if(f.rows.length!==14||!d||!ctx||!audit||f.rows.some(v=>v.public_access!==false||v.grantable!==false||v.executable!==(v.name==='hft_phase1.dispatch_v1')||JSON.stringify(v.config)!=='["search_path=pg_catalog, pg_temp"]')||d.owner!==owner||d.body!==PHASE1_DIRECT_BODY||d.args!=='jsonb, jsonb'||d.definer!==true||d.volatility!=='v'||ctx.owner!=='hft_r1_employee_login_owner'||ctx.definer!==true||typeof ctx.body!=='string'||createHash('sha256').update(ctx.body).digest('hex')!==EMPLOYEE_FUNCTION_PINS.employee_login_context_v1.sha256||audit.owner!==owner||audit.definer!==false||audit.body!=="\nBEGIN RAISE EXCEPTION 'HF132_AUDIT_IMMUTABLE'; END ")throw Error('HF132_FUNCTION_PIN_DENIED');
  const t=await c.query("SELECT c.relname,t.tgname,t.tgenabled enabled,t.tgtype::int type,p.proname function_name,pg_get_userbyid(c.relowner) owner,t.tgqual IS NULL AND t.tgnargs=0 exact FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname='hft_phase1' AND NOT t.tgisinternal ORDER BY c.relname");
  if(t.rows.length!==2||t.rows.some(v=>v.owner!==owner||v.enabled!=='A'||v.exact!==true)||!t.rows.some(v=>v.relname==='operation'&&v.tgname==='phase1_operation_immutable'&&v.type===58&&v.function_name==='deny_audit_change_v1')||!t.rows.some(v=>v.relname==='host_assignment'&&v.tgname==='phase1_host_scope_fence'&&v.type===62&&v.function_name==='fence_role_mutation'))throw Error('HF132_AUDIT_FENCE_DENIED');
  const v=await c.query("SELECT t.tgname name,t.tgenabled enabled,t.tgtype::int type,t.tgdeferrable deferrable,t.tginitdeferred deferred,n.nspname schema,p.proname fn,t.tgqual IS NULL AND t.tgnargs=0 exact FROM pg_trigger t JOIN pg_class cl ON cl.oid=t.tgrelid JOIN pg_namespace ns ON ns.oid=cl.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE ns.nspname='hft' AND cl.relname='item_version_catalog' AND NOT t.tgisinternal");
