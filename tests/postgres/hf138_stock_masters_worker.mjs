@@ -52,7 +52,7 @@ try{
  const activation={action:'ACTIVATE_VERSION',kind:'ITEM',code:'HF138-REVISION',productVersion:'REV-A',expectedVersion:'1',requestId:randomUUID(),...scope};
  const activated=await admin(owner,activation);assert.equal(activated.before.state,'DRAFT');assert.equal(activated.after.state,'ACTIVE');assert.deepEqual(await admin(owner,activation),activated);
  await assert.rejects(()=>admin(owner,{...activation,requestId:randomUUID()}),/HF138_ITEM_VERSION_DENIED/);
- const list=await admin(counter,{action:'LIST',kind:'ITEM',query:'HF138-',after:'',...scope});assert.equal(list.rows.length,2);assert.equal(list.rows.find(x=>x.code==='HF138-STOCK').versions[0].identity_kind,'STOCK');
+ const masterList=await admin(counter,{action:'LIST',kind:'ITEM',query:'HF138-',after:'',...scope});assert.equal(masterList.rows.length,2);assert.equal(masterList.rows.find(x=>x.code==='HF138-STOCK').versions[0].identity_kind,'STOCK');
  for(const row of await workbook('LOCATION',[['HF138-RACK','Synthetic new rack',''],['HF138-BIN','Synthetic new bin','HF138-RACK']])){
   assert.equal((await admin(owner,row.command)).durable,true);
  }
