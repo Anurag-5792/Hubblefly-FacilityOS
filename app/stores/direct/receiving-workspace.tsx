@@ -1,0 +1,57 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {formatQuantity} from '../../../lib/hft/domain/quantity';
+import s from '../../administration.module.css';
+type Scope={legalEntityId:string;siteId:string;warehouseId:string;roles:string[]};
+type Item={code:string;description:string|null;productVersion:string;uom:string;tracking:string};
+type Location={locationId:string;parentId:string|null};
+type Supplier={code:string;name:string};
+type InvoiceLine={invoiceLineId:string;invoiceId:string;supplierId:string;supplierName:string;invoiceNumber:string;invoiceDate:string;status:string;lineNumber:number;code:string;productVersion:string;uom:string;tracking:string;orderedMicro:string;receivedMicro:string;remainingMicro:string};
+type Props={scope:Scope;items:Item[];locations:Location[];suppliers:Supplier[];refresh:number;disabled:boolean;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;onSearchItems:(query:string)=>void};
+const key=(x:Item)=>JSON.stringify([x.code,x.productVersion]);
+const amount=(v:string)=>{try{return formatQuantity(BigInt(v));}catch{return '—';}};
+const emptyInvoice={itemKey:'',supplierId:'',invoiceNumber:'',invoiceDate:'',lineNumber:'1',quantity:''};
+const emptyDelivery={physicalReceiptId:'',locationId:'',deliveredQuantity:'',quantity:'',batch:'',serial:'',qcNote:''};
+export default function ReceivingWorkspace({scope,items,locations,suppliers,refresh,disabled,write,onSearchItems}:Props){
+ const [rows,setRows]=useState<InvoiceLine[]>([]),[filter,setFilter]=useState(''),[query,setQuery]=useState(''),[after,setAfter]=useState(''),[more,setMore]=useState(false),[message,setMessage]=useState('Loading invoice lines…');
+ const [mode,setMode]=useState<'LIST'|'ADD'|'RECEIVE'>('LIST'),[invoice,setInvoice]=useState(emptyInvoice),[delivery,setDelivery]=useState(emptyDelivery),[line,setLine]=useState<InvoiceLine|null>(null),[itemQuery,setItemQuery]=useState('');
+ const {legalEntityId,siteId,warehouseId}=scope;
+ const canProcure=scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE','PROCUREMENT'].includes(r)),canReceive=scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE','STORES_OPERATOR'].includes(r));
+ useEffect(()=>{const c=new AbortController();setRows([]);setMore(false);setMessage('Loading invoice lines…');
+  fetch('/api/hft/phase1-inventory',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'INVOICES',hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId,query,after}),signal:c.signal}).then(async r=>{const v=await r.json();if(!r.ok||v.state!=='INVOICES_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Invoice lines unavailable.');if(!c.signal.aborted){setRows(v.rows.slice(0,100));setMore(v.rows.length>100);setMessage(v.rows.length?'Invoice lines loaded.':'No matching invoices.');}}).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>c.abort();
+ },[legalEntityId,siteId,warehouseId,query,after,refresh]);
+ const selectedItem=items.find(x=>key(x)===invoice.itemKey);
+ async function saveInvoice(){if(!selectedItem||!canProcure||disabled)return;const {itemKey,...details}=invoice;void itemKey;
+  if(await write('INVOICE_LINE',selectedItem.code,{...details,productVersion:selectedItem.productVersion,uom:selectedItem.uom})){setInvoice(x=>({...x,itemKey:'',lineNumber:String(Number(x.lineNumber)+1),quantity:''}));setAfter('');setMode('LIST');}
+ }
+ async function saveReceipt(){if(!line||!canReceive||disabled)return;if(await write('RECEIVE',line.code,{...delivery,invoiceLineId:line.invoiceLineId,productVersion:line.productVersion,uom:line.uom})){setMode('LIST');setLine(null);setDelivery(emptyDelivery);setAfter('');}}
+ return <div className={s.stack}>
+ <h3>Supplier invoices and physical receipts</h3><p>Register actual invoice lines, then record the delivered and QC-accepted quantities against each line. Rejected quantities do not enter available stock. No separate approval is required.</p>
+ <div className={s.actions}>{canProcure&&<button type="button" className={s.primary} disabled={disabled} onClick={()=>setMode('ADD')}>Register invoice line</button>}{mode!=='LIST'&&<button type="button" onClick={()=>{setMode('LIST');setLine(null);}} disabled={disabled}>Back to invoice list</button>}</div>
+ {mode==='LIST'&&<><form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();setQuery(filter.trim());setAfter('');}}><label>Invoice, supplier or item<input value={filter} maxLength={80} onChange={e=>setFilter(e.target.value)}/></label><button>Search</button></form>
+ <p role="status">{message}</p><div className={s.tableWrap}><table><thead><tr><th>Invoice / line</th><th>Supplier</th><th>Item / version</th><th>Ordered</th><th>Accepted</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{rows.map(x=><tr key={x.invoiceLineId}><td>{x.invoiceNumber} / {x.lineNumber}<br/>{x.invoiceDate}</td><td>{x.supplierName} ({x.supplierId})</td><td>{x.code} / {x.productVersion}</td><td>{amount(x.orderedMicro)} {x.uom}</td><td>{amount(x.receivedMicro)}</td><td>{amount(x.remainingMicro)}</td><td>{canReceive&&x.status==='VERIFIED'&&<button type="button" disabled={disabled||x.remainingMicro==='0'} onClick={()=>{setLine(x);setDelivery(emptyDelivery);setMode('RECEIVE');}}>Record GRN / QC</button>}</td></tr>)}</tbody></table></div>{more&&<button type="button" onClick={()=>setAfter(rows[rows.length-1].invoiceLineId)}>Next page</button>}{after&&<button type="button" onClick={()=>setAfter('')}>First page</button>}</>}
+ {mode==='ADD'&&canProcure&&<>
+ <h3>Register actual supplier invoice line</h3>
+ <form className={s.form} onSubmit={e=>{e.preventDefault();onSearchItems(itemQuery.trim());}}><label>Find item version<input value={itemQuery} maxLength={80} onChange={e=>setItemQuery(e.target.value)}/></label><button type="submit">Search items</button></form>
+ <form className={s.form} onSubmit={e=>{e.preventDefault();void saveInvoice();}}>
+ <label>Supplier<select required value={invoice.supplierId} onChange={e=>setInvoice({...invoice,supplierId:e.target.value})}><option value="">Select active supplier</option>{suppliers.map(x=><option key={x.code} value={x.code}>{x.code} — {x.name}</option>)}</select></label>
+ <label>Invoice number<input required maxLength={96} value={invoice.invoiceNumber} onChange={e=>setInvoice({...invoice,invoiceNumber:e.target.value})}/></label>
+ <label>Invoice date<input required type="date" value={invoice.invoiceDate} onChange={e=>setInvoice({...invoice,invoiceDate:e.target.value})}/></label>
+ <label>Actual line number<input required inputMode="numeric" pattern="[1-9][0-9]{0,3}" value={invoice.lineNumber} onChange={e=>setInvoice({...invoice,lineNumber:e.target.value})}/></label>
+ <label>Item / version<select required value={invoice.itemKey} onChange={e=>setInvoice({...invoice,itemKey:e.target.value})}><option value="">Select active version</option>{items.map(x=><option key={key(x)} value={key(x)}>{x.code} / {x.productVersion} — {x.description??''}</option>)}</select></label>
+ <label>Invoice quantity ({selectedItem?.uom??'UOM'})<input required inputMode="decimal" pattern="(0|[1-9][0-9]*)(\.[0-9]{1,6})?" value={invoice.quantity} onChange={e=>setInvoice({...invoice,quantity:e.target.value})}/></label>
+ <button type="submit" className={s.primary} disabled={disabled||!selectedItem}>Save invoice line</button></form></>}
+ {mode==='RECEIVE'&&line&&canReceive&&<>
+ <h3>Physical delivery and QC</h3><p>{line.supplierName} · Invoice {line.invoiceNumber}, line {line.lineNumber} · {line.code} / {line.productVersion} · Outstanding {amount(line.remainingMicro)} {line.uom}.</p>
+ <form className={s.form} onSubmit={e=>{e.preventDefault();void saveReceipt();}}>
+ <label>Actual delivery reference<input required maxLength={128} value={delivery.physicalReceiptId} onChange={e=>setDelivery({...delivery,physicalReceiptId:e.target.value})}/></label>
+ <label>Storage position<select required value={delivery.locationId} onChange={e=>setDelivery({...delivery,locationId:e.target.value})}><option value="">Select location</option>{locations.map(x=><option key={x.locationId}>{x.locationId}</option>)}</select></label>
+ {line.tracking==='BATCH'&&<label>Batch number<input required value={delivery.batch} onChange={e=>setDelivery({...delivery,batch:e.target.value})}/></label>}
+ {line.tracking==='SERIAL'&&<label>Serial number<input required value={delivery.serial} onChange={e=>setDelivery({...delivery,serial:e.target.value})}/></label>}
+ <label>Actually delivered ({line.uom})<input required inputMode="decimal" pattern="(0|[1-9][0-9]*)(\.[0-9]{1,6})?" value={delivery.deliveredQuantity} onChange={e=>setDelivery({...delivery,deliveredQuantity:e.target.value})}/></label>
+ <label>QC accepted ({line.uom}; enter 0 if rejected)<input required inputMode="decimal" pattern="(0|[1-9][0-9]*)(\.[0-9]{1,6})?" value={delivery.quantity} onChange={e=>setDelivery({...delivery,quantity:e.target.value})}/></label>
+ <label>Actual QC observation<textarea required maxLength={500} rows={3} value={delivery.qcNote} onChange={e=>setDelivery({...delivery,qcNote:e.target.value})}/></label>
+ <button type="submit" className={s.primary} disabled={disabled}>Record QC and post accepted stock</button>
+ </form></>}
+ </div>;
+}

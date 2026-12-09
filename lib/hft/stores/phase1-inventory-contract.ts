@@ -9,7 +9,7 @@ function id(v:unknown,request=false){if(typeof v!=='string'||!(request?requestUu
 function cursor(v:unknown){return v===''?'':id(v);}
 function lot(v:unknown){if(typeof v!=='string'||v!==''&&!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v))throw Error('HF133_TRACKING_DENIED');return v;}
 function version(v:unknown){if(typeof v!=='string'||!/^(0|[1-9][0-9]{0,18})$/.test(v)||BigInt(v)>9223372036854775807n)throw Error('HF133_ACCOUNT_VERSION_DENIED');return v;}
-export const inventoryReadActions=['CONTEXT','CATALOG','BALANCES','HISTORY','RECONCILE'] as const;
+export const inventoryReadActions=['CONTEXT','CATALOG','BALANCES','HISTORY','RECONCILE','INVOICES'] as const;
 export function parseInventoryCommand(raw:unknown):InventoryCommand{
  const p=object(raw),action=p.action;
  if(action==='CONTEXT'){exactKeys(p,['action']);return {action};}
@@ -17,17 +17,30 @@ export function parseInventoryCommand(raw:unknown):InventoryCommand{
  const common=['action','hostEntity','hostSite','hostWarehouse'];
  if(action==='CATALOG'){exactKeys(p,[...common,'query']);return {action,...scope,query:text(p.query,80,true)};}
  if(action==='BALANCES'){exactKeys(p,[...common,'query','locationId','after']);return {action,...scope,query:text(p.query,80,true),locationId:p.locationId===''?'':identifier(p.locationId),after:cursor(p.after)};}
- if(action==='HISTORY'){exactKeys(p,[...common,'query','after']);return {action,...scope,query:text(p.query,80,true),after:cursor(p.after)};}
+ if(action==='HISTORY'||action==='INVOICES'){exactKeys(p,[...common,'query','after']);return {action,...scope,query:text(p.query,80,true),after:cursor(p.after)};}
  if(action==='RECONCILE'){exactKeys(p,[...common,'requestId']);return {action,...scope,requestId:id(p.requestId,true)};}
- if(typeof action!=='string'||!['OPENING','TRANSFER','COUNT','RECONCILE_COUNT'].includes(action))throw Error('HF133_ACTION_DENIED');
+ if(typeof action!=='string'||!['OPENING','TRANSFER','COUNT','RECONCILE_COUNT','INVOICE_LINE','RECEIVE'].includes(action))throw Error('HF133_ACTION_DENIED');
  const b={...scope,action,kind:'INVENTORY',code:identifier(p.code),requestId:id(p.requestId,true)};
  const keys=[...common,'kind','code','requestId'];
  if(p.kind!=='INVENTORY')throw Error('HF133_KIND_DENIED');
  if(action==='RECONCILE_COUNT'){exactKeys(p,[...keys,'countRequestId']);return {...b,countRequestId:id(p.countRequestId,true)};}
  if(typeof p.quantity!=='string')throw Error('HF133_QUANTITY_DENIED');
  const micro=parseQuantity(p.quantity);
- if(micro<0n||micro>9223372036854775807n||action!=='COUNT'&&micro===0n)throw Error('HF133_QUANTITY_DENIED');
+ if(micro<0n||micro>9223372036854775807n||!['COUNT','RECEIVE'].includes(action)&&micro===0n)throw Error('HF133_QUANTITY_DENIED');
  const q={...b,quantityMicro:micro.toString(),uom:literalUom(p.uom,'HF133_UOM_DENIED')};
+ if(action==='INVOICE_LINE'||action==='RECEIVE'){
+  if(typeof p.productVersion!=='string'||!/^[A-Z0-9][A-Z0-9._-]{0,63}$/.test(p.productVersion))throw Error('HF133_PRODUCT_VERSION_DENIED');
+  if(action==='INVOICE_LINE'){
+   exactKeys(p,[...keys,'quantity','uom','productVersion','supplierId','invoiceNumber','invoiceDate','lineNumber']);
+   const invoiceNumber=text(p.invoiceNumber,96),invoiceDate=text(p.invoiceDate,10),lineNumber=text(p.lineNumber,4);
+   if(invoiceNumber!==invoiceNumber.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)||!Number.isFinite(Date.parse(invoiceDate+'T00:00:00Z'))||new Date(invoiceDate+'T00:00:00Z').toISOString().slice(0,10)!==invoiceDate||!/^[1-9][0-9]{0,3}$/.test(lineNumber))throw Error('HF134_INVOICE_INPUT_DENIED');
+   return {...q,productVersion:p.productVersion,supplierId:identifier(p.supplierId),invoiceNumber,invoiceDate,lineNumber};
+  }
+  exactKeys(p,[...keys,'quantity','deliveredQuantity','uom','productVersion','invoiceLineId','physicalReceiptId','locationId','batch','serial','qcNote']);
+  if(typeof p.deliveredQuantity!=='string')throw Error('HF134_RECEIPT_INPUT_DENIED');
+  const delivered=parseQuantity(p.deliveredQuantity);if(delivered<=0n||delivered<micro)throw Error('HF134_RECEIPT_CEILING');
+  return {...q,productVersion:p.productVersion,deliveredMicro:delivered.toString(),invoiceLineId:id(p.invoiceLineId),physicalReceiptId:identifier(p.physicalReceiptId),locationId:identifier(p.locationId),batch:lot(p.batch),serial:lot(p.serial),qcNote:text(p.qcNote,500).trim()};
+ }
  if(action==='OPENING'){
   exactKeys(p,[...keys,'quantity','uom','productVersion','locationId','batch','serial']);
   if(typeof p.productVersion!=='string'||!/^[A-Z0-9][A-Z0-9._-]{0,63}$/.test(p.productVersion))throw Error('HF133_PRODUCT_VERSION_DENIED');
