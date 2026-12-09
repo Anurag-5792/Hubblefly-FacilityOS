@@ -695,6 +695,8 @@ GRANT INSERT(legal_entity_id,warehouse_id,site_id,name) ON hft.warehouse TO hft_
 GRANT INSERT(legal_entity_id,site_id,warehouse_id) ON hft_app_roles.scope_lock TO hft_r1_phase1_owner;
 GRANT INSERT(legal_entity_id,site_id,warehouse_id,employee_id,revision,snapshot) ON hft_app_roles.assignment TO hft_r1_phase1_owner;
 GRANT INSERT(request_id,legal_entity_id,site_id,warehouse_id,employee_id,revision,event,event_sha256) ON hft_app_roles.assignment_event TO hft_r1_phase1_owner;
+-- Existing deferred role snapshot reconstruction requires these exact read columns.
+GRANT SELECT(legal_entity_id,site_id,warehouse_id,employee_id,revision,event) ON hft_app_roles.assignment_event TO hft_r1_phase1_owner;
 GRANT UPDATE(parent_location_id,active) ON hft.location TO hft_r1_phase1_owner;
 ALTER FUNCTION hft_phase1.role_event_canonical_v1(jsonb) OWNER TO hft_r1_phase1_owner;
 REVOKE ALL ON FUNCTION hft_phase1.role_event_canonical_v1(jsonb) FROM PUBLIC;

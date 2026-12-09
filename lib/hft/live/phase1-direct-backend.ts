@@ -16,7 +16,7 @@ const contextArgs='text, text, text, text, bigint, bigint';
 const dispatchSig='hft_phase1.dispatch_v1(jsonb,jsonb)';
 const planningTables="'hft.planning_drone_model','hft.planning_bom_subject','hft.planning_bom_revision','hft.planning_bom_applicability','hft.planning_bom_line','hft.planning_draft_request','hft.planning_drone_label_revision','hft.planning_bom_activation'";
 const wholeInsertRelations="'hft.employee_revision',"+planningTables;
-const selectRelations="'hft.employee','hft.legal_entity','hft.site','hft.warehouse','hft.employee_custody','hft.item','hft.supplier','hft_app_roles.scope_lock','hft_app_roles.assignment','hft_employee_login.employee_login_registration','hft.item_version_catalog','hft.location','hft.stock_account','hft.stock_hold','hft_app_roles.identity_binding','hft.planning_current_drone_v1','hft.planning_effective_interval_v1','hft.serial_registry','hft.supplier_invoice_line',"+planningTables;
+const selectRelations="'hft.employee','hft.legal_entity','hft.site','hft.warehouse','hft.employee_custody','hft.item','hft.supplier','hft_app_roles.scope_lock','hft_app_roles.assignment','hft_app_roles.assignment_event','hft_employee_login.employee_login_registration','hft.item_version_catalog','hft.location','hft.stock_account','hft.stock_hold','hft_app_roles.identity_binding','hft.planning_current_drone_v1','hft.planning_effective_interval_v1','hft.serial_registry','hft.supplier_invoice_line',"+planningTables;
 const insertColumns:Record<string,string[]>={
  'hft.legal_entity':['id','name'],
  'hft.site':['legal_entity_id','id','name','active'],
