@@ -3,6 +3,7 @@
  * net shortage nor buildable capacity. Existing full stock planner unchanged.
  */
 import {formatQuantity} from '../domain/quantity.ts';
+import {literalUom} from '../domain/uom.ts';
 import {sameScope,type Scope} from '../roles/role-assignment.ts';
 const MAX=9223372036854775807n,MICRO=1000000n;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -67,7 +68,7 @@ export function calculateRequirements(raw:unknown,scope:Scope,modelId:string,uni
   const lines=array(x.lines,2000).map(l=>{
    const a=obj(l);exact(a,['itemCode','productVersion','uom','quantityMicro','childRevisionId','verified']);
    if(a.verified!==true)fail('MIS_GRAPH_LINE_UNVERIFIED');
-   return {itemCode:matched(a.itemCode,id),productVersion:matched(a.productVersion,id),uom:matched(a.uom,id),
+   return {itemCode:matched(a.itemCode,id),productVersion:matched(a.productVersion,id),uom:literalUom(a.uom,'MIS_SOURCE_UOM_INVALID'),
     quantity:positive(a.quantityMicro),childRevisionId:a.childRevisionId===null?null:matched(a.childRevisionId,uuid)};
   });
   lineCount+=lines.length;

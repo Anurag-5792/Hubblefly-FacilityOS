@@ -57,7 +57,7 @@ export function phase1InventoryProfileAdmitted(e:Env):boolean{
 export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boolean{
  if(!employeeLoginProfileAdmitted(e))return false;
  if(phase1InventoryProfileAdmitted(e)&&((path==='/stores/direct'&&['GET','HEAD'].includes(method))||(path==='/api/hft/phase1-inventory'&&method==='POST')))return true;
- if(phase1DirectProfileAdmitted(e)&&((path==='/masters/direct'&&['GET','HEAD'].includes(method))||(path==='/api/hft/phase1-direct'&&method==='POST')))return true;
+ if(phase1DirectProfileAdmitted(e)&&(((path==='/masters/direct'||path==='/mis')&&['GET','HEAD'].includes(method))||(path==='/api/hft/phase1-direct'&&method==='POST')))return true;
  if(employeeCountProfileAdmitted(e)&&((path==='/stores/count'&&['GET','HEAD'].includes(method))||(path==='/api/hft/employee-count'&&method==='POST')))return true;
  if(stockReadProfileAdmitted(e)&&((path==='/stores/inventory'&&['GET','HEAD'].includes(method))||(path==='/api/hft/employee-stock-read'&&method==='POST')))return true;
  if(grnWorkflowProfileAdmitted(e)&&((['/stores/grn','/stores/receiving'].includes(path)&&['GET','HEAD'].includes(method))||(path==='/api/hft/grn-workflow'&&method==='POST')))return true;
