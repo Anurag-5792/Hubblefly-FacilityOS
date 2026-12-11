@@ -48,5 +48,5 @@ export function validateOpeningWorkbookRow(row:WorkbookRow,catalog:{items:StockC
  const item=catalog.items.find(x=>x.code===c.code&&x.productVersion===c.productVersion);
  if(!item||item.uom!==c.uom)throw Error('Excel row '+row.row+': active item identity or literal UOM not found');
  if(!catalog.locations.some(l=>l.locationId===c.locationId))throw Error('Excel row '+row.row+': active leaf storage position not found');
- if(!((item.tracking==='NONE'&&!c.batch&&!c.serial)||(item.tracking==='BATCH'&&!!c.batch&&!c.serial)||(item.tracking==='SERIAL'&&!c.batch&&!!c.serial&&normalized.quantityMicro==='1000000')))throw Error('Excel row '+row.row+': invalid tracking identity or serialized quantity');
+ if(!((item.tracking==='NONE'&&!c.batch&&!c.serial)||(item.tracking==='BATCH'&&!!c.batch&&!c.serial)||(item.tracking==='SERIAL'&&!c.batch&&!!c.serial&&normalized.quantityMicro==='1000000')||(item.tracking==='BATCH_SERIAL'&&!!c.batch&&!!c.serial&&normalized.quantityMicro==='1000000')))throw Error('Excel row '+row.row+': invalid tracking identity or serialized quantity');
 }

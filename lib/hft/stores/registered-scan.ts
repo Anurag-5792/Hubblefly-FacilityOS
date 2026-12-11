@@ -20,7 +20,7 @@ export function mergeRegisteredScan(draft:RegisteredDraft,reply:unknown,scope:Sc
  const r=obj(reply),kind=r.kind as QrKind;
  if(r.state!=='LABEL_RESOLVED'||r.stockChanged!==false||r.legalEntityId!==scope.legalEntityId||r.siteId!==scope.siteId||r.warehouseId!==scope.warehouseId||
   typeof r.code!=='string'||!/^HFTQ2-[0-9a-f-]{36}$/.test(r.code)||!QR_KINDS.includes(kind)||!allowed[mode].includes(kind))throw Error('HF102_SCAN_SCOPE_OR_KIND_DENIED');
- const f=obj(r.fields),expected=fields[kind];
+ const f=obj(r.fields),expected=kind==='SERIAL'&&f.controlType==='BATCH_SERIAL'?[...fields[kind],'batchNo']:fields[kind];
  if(Object.keys(f).length!==expected.length||expected.some(k=>!Object.hasOwn(f,k)))throw Error('HF102_RESOLUTION_FIELDS_DENIED');
  const patch:Record<string,string>={};
  for(const k of expected){if(k==='leaf'){if(f.leaf!==true)throw Error('HF102_LEAF_LOCATION_REQUIRED');continue;}if(!value(f[k]))throw Error('HF102_RESOLUTION_FIELDS_DENIED');patch[k]=f[k] as string;}
@@ -32,9 +32,9 @@ export function mergeRegisteredScan(draft:RegisteredDraft,reply:unknown,scope:Sc
    patch[slot]=id;
   }else patch.leafLocationId=id;
  }
- if(patch.controlType&&!['NONE','BATCH','SERIAL'].includes(patch.controlType))throw Error('HF102_TRACEABILITY_DENIED');
+ if(patch.controlType&&!['NONE','BATCH','SERIAL','BATCH_SERIAL'].includes(patch.controlType))throw Error('HF102_TRACEABILITY_DENIED');
  for(const k of Object.keys(patch))if(draft[k]&&draft[k]!==patch[k])throw Error('HF102_SCAN_CONFLICT_CLEAR_OR_NEW_LINE');
  const out={...draft,...patch};
- if(out.batchNo&&out.serialNo||out.sourceLeafId&&out.sourceLeafId===out.destinationLeafId)throw Error('HF102_SCAN_CONFLICT_CLEAR_OR_NEW_LINE');
+ if(out.batchNo&&out.serialNo&&out.controlType!=='BATCH_SERIAL'||out.sourceLeafId&&out.sourceLeafId===out.destinationLeafId)throw Error('HF102_SCAN_CONFLICT_CLEAR_OR_NEW_LINE');
  return Object.freeze(out);
 }

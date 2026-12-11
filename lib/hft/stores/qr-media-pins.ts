@@ -8,7 +8,7 @@ export const QR_MEDIA_FUNCTION_PINS:Readonly<Record<string,{args:string;sha256:s
   },
   "hft_qr_media.canonical_identity_v1": {
     "args": "text, text, text, text, jsonb",
-    "sha256": "a224f74cc9066458ec567ecb2a39b490138b32e4e608145faeea879c97dffd17",
+    "sha256": "b6328e22045945524f4a85ef599d3d16f2ec28e84a907ef65e18b94a16263bb4",
     "definer": false,
     "volatility": "s"
   },
