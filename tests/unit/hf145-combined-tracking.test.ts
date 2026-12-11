@@ -10,7 +10,7 @@ test('combined workbook requires both identifiers, one serialized unit and liter
  const data=['ITEM1','STOCK','Nos','BIN1','LOT1','SERIAL1','1'];
  const [row]=previewDirectWorkbook(await readDirectImportMatrix(directImportTemplate(importColumns.OPENING,[data])),'OPENING',scope,randomUUID);
  const catalog={items:[{code:'ITEM1',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'}],locations:[{locationId:'BIN1'}]};validateOpeningWorkbookRow(row,catalog);
- for(const fields of [{batch:''},{serial:''},{quantity:'2'},{uom:'NOS'}])assert.throws(()=>validateOpeningWorkbookRow({...row,command:{...row.command,...fields}},catalog));
+ for(const fields of ([{batch:''},{serial:''},{quantity:'2'},{uom:'NOS'}] as Record<string,string>[]))assert.throws(()=>validateOpeningWorkbookRow({...row,command:{...row.command,...fields}},catalog));
  assert.throws(()=>previewDirectWorkbook([importColumns.OPENING,data,[...data.slice(0,4),'LOT2',...data.slice(5)]],'OPENING',scope,randomUUID),/Duplicate serial/);
 });
 test('registered combined serial carries actual original batch and refuses conflicts',()=>{

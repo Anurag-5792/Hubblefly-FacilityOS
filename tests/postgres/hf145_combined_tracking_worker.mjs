@@ -373,10 +373,10 @@ try{
  const batchLabel=await label('BATCH',{itemCode:comboCode,productVersion:'V1',batchNo:comboBatch});
  const itemLabel=await label('ITEM',{itemCode:comboCode,productVersion:'V1'});
  const qrScope={legalEntityId:scope.hostEntity,siteId:scope.hostSite,warehouseId:'HF136-WH'};
- const sr=await qrCall({action:'RESOLVE',code:serialLabel.code}),br=await qrCall({action:'RESOLVE',code:batchLabel.code}),ir=await qrCall({action:'RESOLVE',code:itemLabel.code});
- const scan=mergeRegisteredScan(mergeRegisteredScan(mergeRegisteredScan({},ir,qrScope,'IN'),br,qrScope,'IN'),sr,qrScope,'IN');
+ const combinedSerialReply=await qrCall({action:'RESOLVE',code:serialLabel.code}),combinedBatchReply=await qrCall({action:'RESOLVE',code:batchLabel.code}),combinedItemReply=await qrCall({action:'RESOLVE',code:itemLabel.code});
+ const scan=mergeRegisteredScan(mergeRegisteredScan(mergeRegisteredScan({},combinedItemReply,qrScope,'IN'),combinedBatchReply,qrScope,'IN'),combinedSerialReply,qrScope,'IN');
  assert.equal(scan.batchNo,comboBatch);assert.equal(scan.serialNo,comboSerial);assert.equal(scan.controlType,'BATCH_SERIAL');
- assert.throws(()=>mergeRegisteredScan({batchNo:'WRONG-LOT'},sr,qrScope,'IN'),/SCAN_CONFLICT/);
+ assert.throws(()=>mergeRegisteredScan({batchNo:'WRONG-LOT'},combinedSerialReply,qrScope,'IN'),/SCAN_CONFLICT/);
  await assert.rejects(()=>qrCall({action:'RESOLVE',code:serialLabel.code},scope.hostWarehouse),/HF102_LABEL_UNKNOWN_OR_REVOKED/);
  await assert.rejects(()=>label('SERIAL',{itemCode:comboCode,productVersion:'V1',serialNo:comboSerial}),/duplicate key/);
  console.log('HF145_COMBINED_TRACKING_TRANSPORT=PASS; real XLSX, opening, receipt, issue, return, local and interwarehouse transfer, missing and restored count, immutable original batch and native serial/batch/item QR issuance and resolution');
