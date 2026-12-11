@@ -5,9 +5,9 @@ import {WorkspaceShell} from './workspace-shell';
 import {workspaceModules} from '../lib/hft/ui-reuse/workspace-profile';
 export const dynamic='force-dynamic';
 /** Navigation only. No business data or authority is inferred from a route hint. */
-export default function HomePage(){
+export default async function HomePage({searchParams}:{searchParams:Promise<{auth?:string}>}){
  const modules=workspaceModules(process.env);
- if(employeeLoginAttempt(process.env)&&employeeLoginProfileAdmitted(process.env))return <ProductLanding modules={modules}/>;
+ if(employeeLoginAttempt(process.env)&&employeeLoginProfileAdmitted(process.env)){const p=await searchParams;return <ProductLanding modules={modules} authUnavailable={p.auth==='unavailable'}/>;}
  return <WorkspaceShell title="HFT-OS workspace" section="Dashboard" description="Choose a configured module. Identity, permissions and data admission are checked independently." active="/" links={modules}>
   <div className="content-grid">{modules.map(m=><article className="panel" key={m.label}><h2>{m.label}</h2><p className="masters-help">{m.description}</p><p className="status">{m.status}</p>{m.href&&<Link className="mis-link" href={m.href}>Open {m.label}</Link>}</article>)}</div>
  </WorkspaceShell>;
