@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Direct inventory on the actual canonical schema, existing HF101 setup and
+HF132 native admin. Network-none PG18.7; synthetic data only."""
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[2]
+original=ROOT/"tests/postgres/hf101_employee_login_fixture.py"
+src=original.read_text()
+start=src.index("        # Compare actual native PostgreSQL prosrc")
+end=src.index("        def assignment(emp,rev,roles):",start)
+src=src[:start]+src[end:]
+anchor='        assignment("HF101-OWNER",1,["OWNER_ADMIN"])\n'
+assert src.count(anchor)==1
+test=r'''
+        import re
+        q("ALTER TABLE hft.item ADD COLUMN IF NOT EXISTS description text;")
+        version=(ROOT/"db/security/HFT-R1-ITEM-VERSION-PHOTOS-REVIEW.sql").read_text()
+        table=re.search(r"CREATE TABLE hft\.item_version_catalog \([\s\S]*?\n\);",version)
+        assert table
+        q(table.group()+"\nCREATE TRIGGER immutable_item_version_catalog BEFORE UPDATE OR DELETE ON hft.item_version_catalog FOR EACH ROW EXECUTE FUNCTION hft.deny_fact_mutation();")
+        q("""INSERT INTO hft.item(legal_entity_id,item_code,uom,control_type,description) VALUES
+            ('HF101-HFT','HF133-BATCH','Nos','BATCH','Synthetic batch component'),
+            ('HF101-HFT','HF133-SERIAL','Nos','SERIAL','Synthetic serialized component'),
+            ('HF101-HFT','HF134-RECV','Nos','BATCH','Synthetic receiving item');
+            INSERT INTO hft.item_version_catalog(legal_entity_id,item_code,version_code,state,created_by) VALUES
+            ('HF101-HFT','HF133-BATCH','V1','ACTIVE','fixture'),
+            ('HF101-HFT','HF133-BATCH','V2','ACTIVE','fixture'),
+            ('HF101-HFT','HF133-SERIAL','V1','ACTIVE','fixture'),
+            ('HF101-HFT','HF134-RECV','V1','ACTIVE','fixture');
+            INSERT INTO hft.location(legal_entity_id,warehouse_id,location_id,parent_location_id) VALUES
+            ('HF101-HFT','HF101-WH','RACK1',NULL),('HF101-HFT','HF101-WH','BIN1','RACK1'),('HF101-HFT','HF101-WH','BIN2','RACK1');""")
+        # A genuine second synthetic warehouse in the same legal entity.
+        q("""INSERT INTO hft.warehouse(legal_entity_id,warehouse_id,site_id,name)
+              VALUES('HF101-HFT','HF136-WH','HF101-SITE','Synthetic second warehouse');
+              INSERT INTO hft.location(legal_entity_id,warehouse_id,location_id,parent_location_id)
+              VALUES('HF101-HFT','HF136-WH','RACK1',NULL),('HF101-HFT','HF136-WH','BIN1','RACK1');
+              INSERT INTO hft_app_roles.scope_lock(legal_entity_id,site_id,warehouse_id)
+              VALUES('HF101-HFT','HF101-SITE','HF136-WH');""")
+        snapshot={"employeeId":"HF101-OWNER","scope":{"legalEntityId":"HF101-HFT","siteId":"HF101-SITE","warehouseId":"HF136-WH"},"revision":1,"revokedFrom":None,"periods":[{"from":"2020-01-01T00:00:00.000Z","to":None,"roles":["OWNER_ADMIN"]}]}
+        req=str(uuid.uuid4());event={"requestId":req,"after":snapshot,"actorSubject":"HF101-OWNER-SUB","actorSessionId":"FIXTURE","reason":"Synthetic destination owner"}
+        q("BEGIN; INSERT INTO hft_app_roles.assignment VALUES('HF101-HFT','HF101-SITE','HF136-WH','HF101-OWNER',1,'"+json.dumps(snapshot)+"'); INSERT INTO hft_app_roles.assignment_event(request_id,legal_entity_id,site_id,warehouse_id,employee_id,revision,event,event_sha256) VALUES('"+req+"','HF101-HFT','HF101-SITE','HF136-WH','HF101-OWNER',1,'"+json.dumps(event)+"',repeat('a',64)); COMMIT;")
+        oid=q("SELECT oid FROM pg_database WHERE datname=current_database();").stdout.strip()
+        for num,path in [(132,"hf132-phase1-direct/10-phase1-direct.sql"),(133,"hf133-phase1-inventory/10-direct-inventory.sql"),(134,"hf134-phase1-receiving/20-direct-receiving.sql"),(135,"hf135-phase1-custody/30-direct-custody.sql"),(136,"hf136-phase1-transfer/40-warehouse-transfer.sql"),(137,"hf137-phase1-serial/50-serial-reconciliation.sql"),(138,"hf138-phase1-stock-masters/60-stock-masters.sql"),(139,"hf139-phase1-planning/70-direct-planning.sql"),(141,"hf141-phase1-master-lifecycle/80-master-lifecycle.sql"),(142,"hf142-phase1-shared-custody/90-shared-custody.sql")]:
+            migration=(ROOT/"review-candidates"/path).read_text()
+            denied=q(migration,check=False)
+            assert denied.returncode and "HF"+str(num)+"_TARGET_DENIED" in denied.stderr,denied.stderr
+            guard=re.search(r"DO \$target\$\n[\s\S]*?END \$target\$;",migration)
+            assert guard is not None and migration.count(guard.group())==1
+            assert q("SELECT current_database();").stdout.strip()==DB
+            fixture_guard="DO $fixture$ BEGIN IF current_database()<> '"+DB+"' OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>'"+oid+"' OR current_setting('server_version_num')<>'180007' THEN RAISE EXCEPTION 'HF133_FIXTURE_TARGET_DENIED'; END IF; END $fixture$;"
+            q(migration.replace(guard.group(),fixture_guard))
+        q("ALTER ROLE hft_r1_phase1_np_login LOGIN; ALTER ROLE hft_r1_phase1_inventory_np_login LOGIN;")
+        worker=subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/hf144_performance_worker.mjs")],input=json.dumps({"db":DB,"oid":oid,"socket":socket_dir}),text=True,capture_output=True,cwd=ROOT,timeout=160)
+        print(worker.stdout,flush=True)
+        if worker.returncode:raise RuntimeError(worker.stderr[-10000:])
+        assert q("SELECT count(*) FROM hft.stock_command;").stdout.strip()=="37"
+        assert q("SELECT count(*) FROM hft.stock_entry;").stdout.strip()=="74"
+        assert q("SELECT count(*) FROM hft.stock_command WHERE approval_id IS NOT NULL OR approval_revision IS NOT NULL OR payload_contract_version<>'HFT_PHASE1_STOCK_V1';").stdout.strip()=="0"
+        assert q("SELECT count(*) FROM hft.stock_command_seal;").stdout.strip()=="37"
+        assert q("SELECT count(*) FROM hft.audit_outbox;").stdout.strip()=="37"
+        assert q("SELECT count(*) FROM hft.stock_command_outcome;").stdout.strip()=="37"
+        assert q("SELECT count(*) FROM (SELECT command_id FROM hft.stock_entry GROUP BY command_id HAVING count(*)<>2 OR sum(qty_delta_micro)<>0) x;").stdout.strip()=="0"
+        assert q("SELECT count(*) FROM hft.stock_account a LEFT JOIN LATERAL (SELECT coalesce(sum(qty_delta_micro),0) q,coalesce(max(account_after_version),0) v,count(*) n FROM hft.stock_entry WHERE account_id=a.id) x ON true WHERE a.qty_micro<>x.q OR a.version<>x.v OR a.version<>x.n;").stdout.strip()=="0"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF133-BATCH' AND product_version_code='V1' AND warehouse_id='HF101-WH' AND location_key='BIN1' AND qty_micro=3000000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF133-BATCH' AND product_version_code='V1' AND warehouse_id='HF101-WH' AND location_key='BIN2' AND qty_micro=3000000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF133-BATCH' AND product_version_code='V2' AND qty_micro=1000000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.serial_registry WHERE item_code='HF133-SERIAL' AND serial_no='SERIAL1' AND product_version_code='V1' AND state='AVAILABLE' AND warehouse_id='HF136-WH' AND version=9;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF133-SERIAL' AND serial_key='SERIAL1' AND warehouse_id='HF136-WH' AND location_key='BIN1' AND qty_micro=1000000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.supplier_invoice;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.supplier_invoice_line WHERE received_micro=7000000 AND authorized_micro=7000000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.supplier_invoice_line WHERE received_micro=1000000 AND authorized_micro=1000000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.grn WHERE phase1_direct AND authorized_by IS NULL AND checked_by IS NULL;").stdout.strip()=="4"
+        assert q("SELECT count(*) FROM hft.grn_line WHERE accepted_micro=0 AND ordered_micro=1000000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.grn_partial_receipt;").stdout.strip()=="4"
+        assert q("SELECT count(*) FROM hft.stock_command WHERE kind='RECEIVE' AND source_receipt_id IS NOT NULL;").stdout.strip()=="4"
+        assert q("SELECT count(*) FROM hft.invoice_line_receipt_reconstruction_v2 WHERE received_micro<>reconstructed_received_micro;").stdout.strip()=="0"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF134-RECV' AND account_kind='AVAILABLE' AND qty_micro=4000000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.serial_registry WHERE serial_no='SERIAL2' AND state='DAMAGED' AND custodian_employee_id IS NULL;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.stock_command WHERE kind='ISSUE';").stdout.strip()=="6"
+        assert q("SELECT count(*) FROM hft.stock_command WHERE kind='RETURN';").stdout.strip()=="8"
+        assert q("SELECT count(*) FROM hft.material_issue WHERE approved_by IS NULL AND phase1_request_id IS NOT NULL;").stdout.strip()=="6"
+        assert q("SELECT count(*) FROM hft.material_return WHERE phase1_request_id IS NOT NULL AND status='RETURNED';").stdout.strip()=="8"
+        assert q("SELECT count(*) FROM hft.employee_custody WHERE employee_id='HF135-RECIPIENT';").stdout.strip()=="4"
+        assert q("SELECT sum(issued_micro-returned_micro) FROM hft.employee_custody WHERE employee_id='HF135-RECIPIENT';").stdout.strip()=="1000000"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF134-RECV' AND account_kind IN('CUSTODY','DAMAGED','QUARANTINE') AND qty_micro=1000000;").stdout.strip()=="3"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF133-SERIAL' AND serial_key='SERIAL2' AND account_kind='DAMAGED' AND qty_micro=1000000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.stock_command WHERE kind='TRANSFER' AND phase1_destination_warehouse_id IS NOT NULL;").stdout.strip()=="3"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF133-BATCH' AND product_version_code='V1' AND warehouse_id='HF136-WH' AND location_key='BIN1' AND qty_micro=1000000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.stock_command c JOIN hft.stock_entry e ON e.command_id=c.id JOIN hft.stock_account a ON a.id=e.account_id WHERE c.phase1_destination_warehouse_id IS NOT NULL AND e.qty_delta_micro>0 AND (a.site_id,a.warehouse_id) IS DISTINCT FROM (c.phase1_destination_site_id,c.phase1_destination_warehouse_id);").stdout.strip()=="0"
+        assert q("SELECT count(*) FROM hft.stock_command c JOIN hft.stock_entry e ON e.command_id=c.id WHERE c.phase1_destination_warehouse_id IS NOT NULL AND e.account_id IS NULL;").stdout.strip()=="0"
+        assert q("SELECT count(*) FROM hft.stock_command WHERE kind='COUNT_ADJUSTMENT' AND serial_no='SERIAL1';").stdout.strip()=="4"
+        assert q("SELECT count(*) FROM hft_phase1_inventory.operation WHERE result->>'serialDisposition'='MISSING';").stdout.strip()=="2"
+        assert q("SELECT count(*) FROM hft_phase1_inventory.operation WHERE result->>'serialDisposition'='RESTORED';").stdout.strip()=="2"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF133-SERIAL' AND serial_key='SERIAL1' AND qty_micro>0;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.serial_registry WHERE serial_no='SERIAL1';").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.item_version_catalog WHERE item_code='HF138-STOCK' AND version_code='STOCK' AND identity_kind='STOCK' AND state='ACTIVE';").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.item_version_catalog WHERE item_code='HF138-REVISION' AND version_code='REV-A' AND identity_kind='STOCK_REVISION' AND state='ACTIVE' AND phase1_creation_request_id<>phase1_state_request_id;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.item_version_catalog WHERE identity_kind='LEGACY_ENGINEERING' AND phase1_creation_request_id IS NULL;").stdout.strip()=="4"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF138-STOCK' AND product_version_code='STOCK' AND location_key='HF138-BIN' AND qty_micro=2500000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF138-REVISION' AND product_version_code='REV-A' AND location_key='HF138-BIN' AND qty_micro=1000000;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.location WHERE location_id='HF138-BIN' AND display_name='Renamed synthetic bin' AND version=2;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.warehouse WHERE warehouse_id='HF101-WH' AND name='Renamed synthetic warehouse' AND version=2;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft_phase1.operation WHERE result->>'action' IN('CREATE_VERSION','ACTIVATE_VERSION');").stdout.strip()=="4"
+        assert q("SELECT count(*) FROM hft.planning_drone_model;").stdout.strip()=="2"
+        assert q("SELECT count(*) FROM hft.planning_drone_label_revision WHERE model_name='Synthetic revised drone A' AND revision_no=2;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.planning_bom_subject WHERE subject_kind='DRONE';").stdout.strip()=="2"
+        assert q("SELECT count(*) FROM hft.planning_bom_subject WHERE subject_kind='SFG';").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.planning_bom_revision;").stdout.strip()=="5"
+        assert q("SELECT count(*) FROM hft.planning_bom_activation;").stdout.strip()=="5"
+        assert q("SELECT count(*) FROM hft.planning_effective_interval_v1;").stdout.strip()=="4"
+        assert q("SELECT to_regclass('hft.planning_bom_decision') IS NULL;").stdout.strip()=="t"
+        assert q("SELECT count(*) FROM hft.warehouse WHERE warehouse_id='HF141-WH' AND site_id='HF101-SITE';").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft_app_roles.assignment WHERE warehouse_id='HF141-WH' AND employee_id='HF101-OWNER' AND snapshot->'periods'->0->'roles' @> '[\"OWNER_ADMIN\"]'::jsonb;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft_app_roles.assignment_event WHERE warehouse_id='HF141-WH' AND employee_id='HF101-OWNER';").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.item_version_catalog WHERE item_code='HF141-RETIRE' AND version_code='STOCK' AND state='RETIRED';").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.stock_command WHERE item_code='HF141-RETIRE';").stdout.strip()=="2"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF141-RETIRE' AND qty_micro<>0;").stdout.strip()=="0"
+        assert q("SELECT count(*) FROM hft.location WHERE warehouse_id='HF141-WH' AND location_id='HF141-UNUSED' AND active AND parent_location_id='HF141-RACK2' AND version=4;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.employee_custody WHERE recipient_home_entity_id='HF133-DD' AND employee_id='HF133-COUNTER' AND issued_micro=returned_micro;").stdout.strip()=="2"
+        assert q("SELECT count(*) FROM hft.material_issue WHERE recipient_home_entity_id='HF133-DD' AND employee_id='HF133-COUNTER';").stdout.strip()=="2"
+        assert q("SELECT count(*) FROM hft.employee WHERE legal_entity_id='HF101-HFT' AND employee_id='HF133-COUNTER';").stdout.strip()=="0"
+        assert q("SELECT count(*) FROM hft.stock_account WHERE recipient_home_entity_id='HF133-DD' AND account_kind='CUSTODY' AND qty_micro=0;").stdout.strip()=="2"
+        for statement,marker in [
+           ("UPDATE hft.stock_account SET qty_micro=qty_micro+1 WHERE item_code='HF133-BATCH';","ACCOUNT_LEDGER_RECONSTRUCTION_FAILED"),
+           ("UPDATE hft.stock_command SET approval_id='false';","IMMUTABLE_HFT_FACT"),
+           ("UPDATE hft_phase1_inventory.operation SET result='{}'::jsonb;","HF133_OPERATION_IMMUTABLE"),
+           ("UPDATE hft.opening_count_line SET counted_micro=counted_micro+1;","HF133_OPENING_SOURCE_IMMUTABLE"),
+           ("UPDATE hft.grn_line SET accepted_micro=accepted_micro+1 WHERE accepted_micro<ordered_micro;","GRN_ACCEPTED_QTY_NOT_BACKED_BY_POSTED_RECEIPTS"),
+           ("UPDATE hft.supplier_invoice_line SET item_code='HF133-BATCH' WHERE item_code='HF134-RECV';","HF134_SOURCE_IMMUTABLE"),
+           ("UPDATE hft.material_issue SET purpose='altered';","HF135_SOURCE_IMMUTABLE"),
+           ("UPDATE hft.employee_custody SET returned_micro=returned_micro+1,version=version+1 WHERE returned_micro<issued_micro;","HF135_CUSTODY_RECONSTRUCTION_DENIED"),
+           ("UPDATE hft.serial_registry SET state='MISSING',version=version+1 WHERE serial_no='SERIAL1';","HF137_MISSING_STATE_DENIED"),
+           ("UPDATE hft.serial_registry SET serial_no='ALTERED',version=version+1 WHERE serial_no='SERIAL1';","HF137_SERIAL_IDENTITY_IMMUTABLE"),
+           ("UPDATE hft.item_version_catalog SET version_code='ALTERED' WHERE item_code='HF138-STOCK';","HF138_VERSION_IMMUTABLE"),
+           ("DELETE FROM hft.item_version_catalog WHERE item_code='HF133-BATCH';","HF138_VERSION_IMMUTABLE"),
+           ("UPDATE hft.planning_bom_line SET quantity_micro=quantity_micro+1;","IMMUTABLE_HFT_FACT"),
+           ("DELETE FROM hft.planning_bom_activation;","IMMUTABLE_HFT_FACT")]:
+            denied=q(statement,check=False)
+            assert denied.returncode and marker in denied.stderr,denied.stderr
+        denied=q("SELECT * FROM hft.stock_account;",user="hft_r1_phase1_inventory_np_login",check=False)
+        assert denied.returncode and "permission denied" in denied.stderr
+        print("HF142_SHARED_CUSTODY_READBACK=PASS; real home employee FK, no duplicated host employee, closed batch and serial custody, 37 commands, 74 legs, 37 seals",flush=True)
+        return
+'''
+exec(compile(src.replace(anchor,anchor+test),str(original),"exec"),{"__file__":str(original),"__name__":"__main__"})

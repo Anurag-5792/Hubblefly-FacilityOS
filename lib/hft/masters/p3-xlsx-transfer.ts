@@ -29,6 +29,8 @@ function xml(value:string):string{
   .replace(/"/g,'&quot;').replace(/'/g,'&apos;');
 }
 function unxml(value:string):string{
+ // Validate the encoded input, never reinterpret a decoded literal ampersand.
+ check(!/&(?!(?:amp|lt|gt|quot|apos|#x[0-9a-fA-F]+|#\d+);)/g.test(value),'XML_ENTITY_UNKNOWN');
  return value.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g,(_,part:string)=>{
   const named:Record<string,string>={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};
   if(Object.hasOwn(named,part))return named[part];
@@ -37,8 +39,6 @@ function unxml(value:string):string{
   check(Number.isInteger(cp)&&cp>0&&cp<=0x10ffff&&
    !(cp>=0xd800&&cp<=0xdfff),'XML_ENTITY_INVALID');
   return String.fromCodePoint(cp);
- }).replace(/&(?!(?:amp|lt|gt|quot|apos|#x[0-9a-fA-F]+|#\d+);)/g,()=>{
-  throw Error('XLSX_XML_ENTITY_UNKNOWN');
  });
 }
 function attrs(tag:string):Record<string,string>{

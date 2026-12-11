@@ -1,15 +1,21 @@
 /** Presentation context only. All protected operations recheck server authority. */
 export type ProductContext={employeeId:string;fullName?:string;email?:string;legalEntityId:string;siteId:string;expiresAt:number;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[];masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;qrMediaEnabled?:boolean;grnWorkflowAvailable?:boolean;stockReadEnabled?:boolean;employeeCountEnabled?:boolean;manufacturingVersionsEnabled?:boolean;phase1DirectEnabled?:boolean;phase1InventoryEnabled?:boolean;planningReadEnabled?:boolean;state?:string};
-export async function loadProductContext(signal?:AbortSignal):Promise<ProductContext|null>{
- const r=await fetch('/api/hft/employee-account',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'}),signal});
+async function fetchProductContext():Promise<ProductContext|null>{
+ const r=await fetch('/api/hft/employee-account',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'})});
  if(r.status===401||r.status===403)return null;
  if(!r.ok)throw Error('Workspace unavailable');
  const a=await r.json() as ProductContext;
  if(!a||typeof a.employeeId!=='string'||typeof a.legalEntityId!=='string'||typeof a.siteId!=='string'||!Number.isFinite(a.expiresAt)||a.expiresAt<=Date.now()/1000||!Array.isArray(a.registrationWarehouses)||!Array.isArray(a.scopes)||a.scopes.some(s=>typeof s.warehouseId!=='string'||!Array.isArray(s.permissions)))throw Error('Workspace unavailable');
  if(a.phase1DirectEnabled&&!a.registrationWarehouses.length&&!a.scopes.some(s=>s.permissions.includes('planning.read'))){
-  try{const p=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'}),signal});if(p.ok){const c=await p.json();a.planningReadEnabled=c.state==='CONTEXT_VERIFIED'&&Array.isArray(c.sharedScopes)&&c.sharedScopes.some((x:{role?:string})=>x.role==='PLANNING_VIEWER');}}catch{/* no inferred authority */}
+  try{const p=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'})});if(p.ok){const c=await p.json();a.planningReadEnabled=c.state==='CONTEXT_VERIFIED'&&Array.isArray(c.sharedScopes)&&c.sharedScopes.some((x:{role?:string})=>x.role==='PLANNING_VIEWER');}}catch{/* no inferred authority */}
  }
  return a;
+}
+let contextFlight:Promise<ProductContext|null>|undefined;
+export async function loadProductContext(signal?:AbortSignal):Promise<ProductContext|null>{
+ if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+ if(!contextFlight){const p=fetchProductContext();contextFlight=p;void p.finally(()=>{if(contextFlight===p)contextFlight=undefined;}).catch(()=>{});}
+ const result=await contextFlight;if(signal?.aborted)throw new DOMException('Aborted','AbortError');return result;
 }
 export const permits=(a:ProductContext,p:string)=>a.scopes.some(s=>s.permissions.includes(p));
 export function canOpenModule(a:ProductContext,path:string){

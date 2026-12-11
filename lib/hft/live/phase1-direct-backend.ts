@@ -1,4 +1,4 @@
-import {createRequire} from 'node:module';
+import {warmPgPool,cleanReadConnection,catalogSnapshot} from './warm-pg.ts';
 import {createHash} from 'node:crypto';
 import {phase1DirectProfileAdmitted} from './employee-login-profile.ts';
 import {assertEmployeeGatewayProfile} from './employee-login-backend.ts';
@@ -48,9 +48,15 @@ export function phase1CatalogSql(e:Env,provider:boolean){
  return provider?providerCompatibleCatalog(sql,e,[{alias:'f',anchor:"has_function_privilege(current_user,f.oid,'EXECUTE')"},{alias:'f',anchor:"has_function_privilege('"+owner+"',f.oid,'EXECUTE')"}]):sql;
 }
 export async function admitPhase1Catalog(c:RoleSqlClient,e:Env,target:{db:string;oid:string;provider:boolean}){
- const r=await c.query(phase1CatalogSql(e,target.provider)),x=r.rows[0];
+ const tables=["planning_drone_model","planning_bom_subject","planning_bom_revision","planning_bom_applicability","planning_bom_line","planning_draft_request","planning_drone_label_revision","planning_bom_activation"];
+ const [r,f,t,v,pt]=await catalogSnapshot(c,[{sql:phase1CatalogSql(e,target.provider)},
+{sql:"SELECT n.nspname||'.'||p.proname AS name,p.prosrc body,oidvectortypes(p.proargtypes) args,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.provolatile volatility,p.proconfig config,has_function_privilege(current_user,p.oid,'EXECUTE') executable,has_function_privilege(current_user,p.oid,'EXECUTE WITH GRANT OPTION') grantable,EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0) public_access FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_phase1' OR (n.nspname='hft' AND p.proname IN('planning_draft_write_v1','planning_requirements_read_v1')) OR (n.nspname='hft_employee_login' AND p.proname='employee_login_context_v1' AND oidvectortypes(p.proargtypes)=$1) ORDER BY 1",values:[contextArgs]},
+{sql:"SELECT c.relname,t.tgname,t.tgenabled enabled,t.tgtype::int type,p.proname function_name,pg_get_userbyid(c.relowner) owner,t.tgqual IS NULL AND t.tgnargs=0 exact FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname='hft_phase1' AND NOT t.tgisinternal ORDER BY c.relname"},
+{sql:"SELECT t.tgname name,t.tgenabled enabled,t.tgtype::int type,t.tgdeferrable deferrable,t.tginitdeferred deferred,n.nspname schema,p.proname fn,t.tgqual IS NULL AND t.tgnargs=0 exact FROM pg_trigger t JOIN pg_class cl ON cl.oid=t.tgrelid JOIN pg_namespace ns ON ns.oid=cl.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE ns.nspname='hft' AND cl.relname='item_version_catalog' AND NOT t.tgisinternal"},
+{sql:"SELECT cl.relname relation,t.tgname name,t.tgenabled enabled,t.tgtype::int type,n.nspname schema,p.proname fn,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') pin FROM pg_trigger t JOIN pg_class cl ON cl.oid=t.tgrelid JOIN pg_namespace ns ON ns.oid=cl.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE ns.nspname='hft' AND cl.relname=ANY($1) AND NOT t.tgisinternal",values:[tables]}]);
+ const x=r.rows[0];
  if(r.rows.length!==1||x.db!==target.db||x.oid!==target.oid||x.actor!==login||x.login!==login||x.version!=='180007'||x.replica!==false||x.replication!=='origin'||x.roles!==2||x.schema_safe!==true||x.runtime_relations!==0||x.runtime_functions!==0||x.owner_functions!==0||x.owner_tables!==0||x.owner_columns!==0||target.provider&&(x.crypto_safe!==true||x.crypto_present!==true||x.secret_safe!==true))throw Error('HF132_CATALOG_DENIED');
- const f=await c.query("SELECT n.nspname||'.'||p.proname AS name,p.prosrc body,oidvectortypes(p.proargtypes) args,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.provolatile volatility,p.proconfig config,has_function_privilege(current_user,p.oid,'EXECUTE') executable,has_function_privilege(current_user,p.oid,'EXECUTE WITH GRANT OPTION') grantable,EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0) public_access FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='hft_phase1' OR (n.nspname='hft' AND p.proname IN('planning_draft_write_v1','planning_requirements_read_v1')) OR (n.nspname='hft_employee_login' AND p.proname='employee_login_context_v1' AND oidvectortypes(p.proargtypes)=$1) ORDER BY 1",[contextArgs]);
+ 
  const d=f.rows.find(v=>v.name==='hft_phase1.dispatch_v1'),ctx=f.rows.find(v=>v.name==='hft_employee_login.employee_login_context_v1'),audit=f.rows.find(v=>v.name==='hft_phase1.deny_audit_change_v1');
  const versions=[['hft_phase1.stock_version_transition_v1',STOCK_VERSION_TRANSITION_BODY],['hft_phase1.stock_version_audit_v1',STOCK_VERSION_AUDIT_BODY]] as const;
  for(const [name,body] of versions){const fn=f.rows.find(v=>v.name===name);if(!fn||fn.body!==body||fn.owner!==owner||fn.args!==''||fn.definer!==false||fn.volatility!=='v')throw Error('HF138_VERSION_FUNCTION_DENIED');}
@@ -59,13 +65,12 @@ export async function admitPhase1Catalog(c:RoleSqlClient,e:Env,target:{db:string
  const lifecycle=[['role_event_canonical_v1',ROLE_EVENT_CANONICAL_BODY,'jsonb'],['create_warehouse_v1',CREATE_WAREHOUSE_BODY,'jsonb, jsonb, uuid'],['assert_version_retirable_v1',VERSION_RETIRABLE_BODY,'text, text, text'],['assert_location_parent_v1',LOCATION_PARENT_BODY,'text, text, text, text'],['assert_location_unused_v1',LOCATION_UNUSED_BODY,'text, text, text']] as const;
  for(const [name,body,args] of lifecycle){const fn=f.rows.find(v=>v.name==='hft_phase1.'+name);if(!fn||fn.body!==body||fn.args!==args||fn.definer!==false||fn.volatility!=='v'||fn.owner!==owner)throw Error('HF141_MASTER_FUNCTION_DENIED');}
  if(f.rows.length!==14||!d||!ctx||!audit||f.rows.some(v=>v.public_access!==false||v.grantable!==false||v.executable!==(v.name==='hft_phase1.dispatch_v1')||JSON.stringify(v.config)!=='["search_path=pg_catalog, pg_temp"]')||d.owner!==owner||d.body!==PHASE1_DIRECT_BODY||d.args!=='jsonb, jsonb'||d.definer!==true||d.volatility!=='v'||ctx.owner!=='hft_r1_employee_login_owner'||ctx.definer!==true||typeof ctx.body!=='string'||createHash('sha256').update(ctx.body).digest('hex')!==EMPLOYEE_FUNCTION_PINS.employee_login_context_v1.sha256||audit.owner!==owner||audit.definer!==false||audit.body!=="\nBEGIN RAISE EXCEPTION 'HF132_AUDIT_IMMUTABLE'; END ")throw Error('HF132_FUNCTION_PIN_DENIED');
- const t=await c.query("SELECT c.relname,t.tgname,t.tgenabled enabled,t.tgtype::int type,p.proname function_name,pg_get_userbyid(c.relowner) owner,t.tgqual IS NULL AND t.tgnargs=0 exact FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname='hft_phase1' AND NOT t.tgisinternal ORDER BY c.relname");
+ 
  if(t.rows.length!==2||t.rows.some(v=>v.owner!==owner||v.enabled!=='A'||v.exact!==true)||!t.rows.some(v=>v.relname==='operation'&&v.tgname==='phase1_operation_immutable'&&v.type===58&&v.function_name==='deny_audit_change_v1')||!t.rows.some(v=>v.relname==='host_assignment'&&v.tgname==='phase1_host_scope_fence'&&v.type===62&&v.function_name==='fence_role_mutation'))throw Error('HF132_AUDIT_FENCE_DENIED');
- const v=await c.query("SELECT t.tgname name,t.tgenabled enabled,t.tgtype::int type,t.tgdeferrable deferrable,t.tginitdeferred deferred,n.nspname schema,p.proname fn,t.tgqual IS NULL AND t.tgnargs=0 exact FROM pg_trigger t JOIN pg_class cl ON cl.oid=t.tgrelid JOIN pg_namespace ns ON ns.oid=cl.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE ns.nspname='hft' AND cl.relname='item_version_catalog' AND NOT t.tgisinternal");
+ 
  const gates=[['hf138_stock_version_transition','stock_version_transition_v1',31,false],['hf138_stock_version_no_truncate','stock_version_transition_v1',34,false],['hf138_stock_version_audit','stock_version_audit_v1',21,true]] as const;
  if(v.rows.length!==gates.length||gates.some(([name,fn,type,deferred])=>!v.rows.some(x=>x.name===name&&x.fn===fn&&x.type===type&&x.enabled==='A'&&x.schema==='hft_phase1'&&x.exact===true&&x.deferrable===deferred&&x.deferred===deferred)))throw Error('HF138_VERSION_TRIGGER_DENIED');
- const tables=["planning_drone_model","planning_bom_subject","planning_bom_revision","planning_bom_applicability","planning_bom_line","planning_draft_request","planning_drone_label_revision","planning_bom_activation"];
- const pt=await c.query("SELECT cl.relname relation,t.tgname name,t.tgenabled enabled,t.tgtype::int type,n.nspname schema,p.proname fn,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') pin FROM pg_trigger t JOIN pg_class cl ON cl.oid=t.tgrelid JOIN pg_namespace ns ON ns.oid=cl.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE ns.nspname='hft' AND cl.relname=ANY($1) AND NOT t.tgisinternal",[tables]);
+ 
  if(pt.rows.length!==tables.length*2||tables.some(rel=>!['immutable_','no_truncate_'].every((prefix,i)=>pt.rows.some(v=>v.relation===rel&&v.name===prefix+rel&&v.type===(i?34:27)&&v.enabled==='A'&&v.schema==='hft'&&v.fn==='deny_fact_mutation'&&v.pin==='72020861294d9bc338ca4c426b604fd45c1b28c35251e8ede3bba8170394b0e9'))))throw Error('HF139_PLANNING_IMMUTABILITY_DENIED');
 }
 function envelope(a:Session){return {legalEntityId:a.legalEntityId,employeeId:a.employeeId,subject:a.subject,personId:a.personId,siteId:a.siteId,employeeVersion:String(a.employeeVersion),loginVersion:String(a.loginVersion),sessionId:a.jti,expiresAt:String(a.exp)};}
@@ -74,7 +79,7 @@ export async function executePhase1OnPool(pool:RoleSqlPool,a:Session,p:DirectCom
  const actor=envelope(a);
  let committing=false;
  async function one(q:DirectCommand){
-  const read=readActions.includes(q.action),c=await pool.connect();let begun=false,commitStarted=false;
+  const read=readActions.includes(q.action),c=await pool.connect();let begun=false,commitStarted=false,reuse=false;
   try{
    await admit(c);await c.query("SET lock_timeout='2500ms'");
    const lock=await c.query<{pid:number}>((read?'SELECT pg_advisory_lock_shared':'SELECT pg_advisory_lock')+'(1212568624,77),pg_backend_pid() AS pid');
@@ -88,9 +93,9 @@ export async function executePhase1OnPool(pool:RoleSqlPool,a:Session,p:DirectCom
    const value=r.rows[0].value;
    if(!read&&(value.state!=='COMMITTED'||value.requestId!==q.requestId||value.kind!==q.kind||value.code!==q.code||value.action!==q.action))throw Error('HF132_RESULT_DENIED');
    if(!read){committing=true;commitStarted=true;}
-   await c.query('COMMIT');begun=false;return value;
+   await c.query('COMMIT');begun=false;if(read)reuse=await cleanReadConnection(c,pid);return value;
   }catch(err){if(begun&&!commitStarted)try{await c.query('ROLLBACK');}catch{/* discarded */}throw err;}
-  finally{c.release(true);}
+  finally{c.release(!reuse);}
  }
  if(readActions.includes(p.action))return one(p);
  let result:Record<string,unknown>|undefined;
@@ -106,8 +111,6 @@ export async function phase1Direct(req:Request,e:Env,raw:unknown){
  assertEmployeeGatewayProfile(e);
  const a=readEmployeeSession(req,e),p=parsePhase1Command(raw),pwd=e.HFT_PHASE1_DIRECT_PG_PASSWORD??'';
  if(pwd.length<16||pwd.length>4096||[e.HFT_EMPLOYEE_LOGIN_PG_PASSWORD,e.HFT_ROLE_PG_PASSWORD,e.HFT_STORES_PG_PASSWORD].includes(pwd))throw Error('HF132_CREDENTIAL_DENIED');
- const pg=createRequire(import.meta.url)('pg') as {Pool:new(o:Record<string,unknown>)=>RoleSqlPool&{end():Promise<void>}};
- const pool=new pg.Pool({host:e.HFT_ROLE_PG_HOST,port:5432,database:e.HFT_ROLE_PG_DATABASE,user:login,password:pwd,ssl:{rejectUnauthorized:true,servername:e.HFT_ROLE_PG_HOST,ca:e.HFT_ROLE_PG_CA_PEM,minVersion:'TLSv1.2'},max:1,connectionTimeoutMillis:4000,statement_timeout:12000,allowExitOnIdle:true});
- try{return await executePhase1OnPool(pool,a,p,async c=>{assertVerifiedLiveTls(c,e.HFT_ROLE_PG_HOST!,5432);await admitPhase1Catalog(c,e,{db:e.HFT_ROLE_PG_DATABASE!,oid:'16397',provider:true});});}
- finally{await pool.end();}
+ const pool=warmPgPool('direct',{host:e.HFT_ROLE_PG_HOST,port:5432,database:e.HFT_ROLE_PG_DATABASE,user:login,password:pwd,ssl:{rejectUnauthorized:true,servername:e.HFT_ROLE_PG_HOST,ca:e.HFT_ROLE_PG_CA_PEM,minVersion:'TLSv1.2'},max:1,connectionTimeoutMillis:4000,statement_timeout:12000,allowExitOnIdle:true});
+ return executePhase1OnPool(pool,a,p,async c=>{assertVerifiedLiveTls(c,e.HFT_ROLE_PG_HOST!,5432);await admitPhase1Catalog(c,e,{db:e.HFT_ROLE_PG_DATABASE!,oid:'16397',provider:true});});
 }

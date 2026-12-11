@@ -1,15 +1,14 @@
 import {providerCompatibleCatalog} from './provider-crypto-admission.ts';
 import {createHash,X509Certificate} from 'node:crypto';
-import {createRequire} from 'node:module';
+import {warmPgPool,cleanReadConnection,catalogSnapshot} from './warm-pg.ts';
 import {assertVerifiedLiveTls} from './live-tls.ts';
 import {employeeLoginProfileAdmitted,masterReadProfileAdmitted} from './employee-login-profile.ts';
 import {assertMasterReadCatalog} from './master-read-admission.ts';
 import {validateMasterRead,validateMasterReadResult,type MasterReadRequest} from './master-read-contract.ts';
 import {employeeAccess,type EmployeeLoginContext} from './employee-login-core.ts';
-import type {RoleSqlClient,RoleSqlPool} from '../roles/role-postgres.ts';
+import type {RoleSqlClient} from '../roles/role-postgres.ts';
 import {EMPLOYEE_FUNCTION_PINS} from './employee-login-pins.ts';
 type Env=Readonly<Record<string,string|undefined>>;
-type Pool=RoleSqlPool&{end():Promise<void>};
 const gateway='hft_r1_employee_login_np_login',owner='hft_r1_employee_login_owner';
 const gatewayFunctions=['employee_email_register_v1','employee_email_target_v1','employee_google_claim_v1','employee_login_context_v1','employee_directory_v1','employee_provider_rebind_v1'];
 const noAmbient=['PGUSER','PGPASSWORD','PGHOSTADDR','PGSERVICE','PGSERVICEFILE','PGOPTIONS','PGSSLCERT','PGSSLKEY','PGSSLROOTCERT','PGPASSFILE','DATABASE_URL','POSTGRES_URL'];
@@ -37,10 +36,11 @@ const ownerAclSql="SELECT (SELECT count(*)::int FROM pg_auth_members WHERE membe
 const triggerSql="SELECT c.relname AS relation,t.tgname AS name,t.tgenabled AS enabled,t.tgtype::int AS type,p.proname AS fn,pg_get_userbyid(c.relowner) AS owner, t.tgqual IS NULL AND t.tgnargs=0 AS unfiltered FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname='hft_employee_login' AND NOT t.tgisinternal";
 async function admit(c:RoleSqlClient,e:Env,role:boolean){
  assertVerifiedLiveTls(c,e.HFT_ROLE_PG_HOST!,Number(e.HFT_ROLE_PG_PORT));
- const id=(await c.query(identitySql)).rows;
+ const [i,f,acl,o,tr]=await catalogSnapshot(c,[{sql:identitySql},{sql:functionsSql},{sql:compatibleEmployeeAclSql(!role,e)},{sql:ownerAclSql},{sql:triggerSql}]);
+ const id=i.rows;
  if(id.length!==1||id[0].db!==e.HFT_ROLE_PG_DATABASE||id[0].oid!=='16397'||id[0].actor!==(role?'hft_r1_roles_np_login':gateway)||id[0].actor!==id[0].login||
   id[0].version!=='180007'||id[0].replica!==false||id[0].replication!=='origin'||id[0].restricted!==true||id[0].memberships!==0||id[0].schema_owner!==owner||id[0].usage!==true||id[0].create_schema!==false)throw Error('HF101_DATABASE_IDENTITY_DENIED');
- const fs=(await c.query(functionsSql)).rows;
+ const fs=f.rows;
  if(fs.length!==Object.keys(EMPLOYEE_FUNCTION_PINS).length||new Set(fs.map(x=>x.name)).size!==fs.length)throw Error('HF101_FUNCTION_CATALOG_DENIED');
  for(const f of fs){
   const expected=EMPLOYEE_FUNCTION_PINS[String(f.name)];
@@ -48,22 +48,21 @@ async function admit(c:RoleSqlClient,e:Env,role:boolean){
    f.owner!==owner||f.secure_owner!==true||f.definer!==expected.definer||f.kind!=='f'||f.volatility!=='v'||JSON.stringify(f.config)!=='["search_path=pg_catalog, pg_temp"]'||
    f.public_execute!==false||f.executable!==(role?f.name==='employee_session_assert_v1':gatewayFunctions.includes(String(f.name))))throw Error('HF101_FUNCTION_CATALOG_DENIED');
  }
- const a=(await c.query(compatibleEmployeeAclSql(!role,e))).rows;
+ const a=acl.rows;
  const extra=a[0]?.other_functions;
  if(a.length!==1||a[0].crypto_safe!==true||a[0].tables!==0||a[0].columns!==0||!(extra===0||(!role&&masterReadProfileAdmitted(e)&&extra===1)))throw Error('HF101_GATEWAY_ACL_DENIED');
  if(extra===1)await assertMasterReadCatalog(c,true,e);
- const ownerAcl=(await c.query(ownerAclSql)).rows;
+ const ownerAcl=o.rows;
  if(ownerAcl.length!==1||ownerAcl[0].memberships!==0||ownerAcl[0].excess!==0||ownerAcl[0].reads!==7)throw Error('HF101_DEFINER_ACL_DENIED');
- const t=(await c.query(triggerSql)).rows;
+ const t=tr.rows;
  if(t.length!==1||t[0].relation!=='employee_login_event'||t[0].name!=='employee_login_audit_immutable'||t[0].enabled!=='A'||t[0].type!==58||t[0].fn!=='employee_login_audit_immutable_v1'||t[0].owner!==owner||t[0].unfiltered!==true)throw Error('HF101_AUDIT_TRIGGER_DENIED');
 }
 export async function assertEmployeeRoleConnection(c:RoleSqlClient,e:Env){if(!employeeLoginProfileAdmitted(e))throw Error('HF101_PROFILE_NOT_ADMITTED');await admit(c,e,true);}
 async function gatewayQuery<T>(e:Env,sql:string,args:unknown[],readOnly=false,requireMasterReader=false):Promise<T>{
  assertEmployeeGatewayProfile(e);
- const pg=createRequire(import.meta.url)('pg') as {Pool:new(options:Record<string,unknown>)=>Pool};
- const p=new pg.Pool({host:e.HFT_ROLE_PG_HOST,port:5432,database:e.HFT_ROLE_PG_DATABASE,user:gateway,password:e.HFT_EMPLOYEE_LOGIN_PG_PASSWORD,
+ const p=warmPgPool('employee',{host:e.HFT_ROLE_PG_HOST,port:5432,database:e.HFT_ROLE_PG_DATABASE,user:gateway,password:e.HFT_EMPLOYEE_LOGIN_PG_PASSWORD,
  ssl:{rejectUnauthorized:true,servername:e.HFT_ROLE_PG_HOST,ca:e.HFT_ROLE_PG_CA_PEM,minVersion:'TLSv1.2'},max:1,connectionTimeoutMillis:4000,statement_timeout:10000,allowExitOnIdle:true});
- let c:RoleSqlClient|undefined,begun=false,committing=false;
+ let c:RoleSqlClient|undefined,begun=false,committing=false,reuse=false;
  try{
   c=await p.connect();await admit(c,e,false);
   await c.query("SET lock_timeout='2500ms'");
@@ -76,10 +75,10 @@ async function gatewayQuery<T>(e:Env,sql:string,args:unknown[],readOnly=false,re
   await admit(c,e,false);
   if(requireMasterReader)await assertMasterReadCatalog(c,true,e);
   const out=await c.query<{value:T}>(sql,args);if(out.rows.length!==1||out.rows[0].value===null||out.rows[0].value===undefined)throw Error('HF101_GATEWAY_READBACK_DENIED');
-  committing=true;await c.query('COMMIT');begun=false;return out.rows[0].value;
+  committing=true;await c.query('COMMIT');begun=false;if(readOnly)reuse=await cleanReadConnection(c,pid);return out.rows[0].value;
  }catch(err){if(c&&begun&&!committing)try{await c.query('ROLLBACK');}catch{/* connection discarded */}
   if(committing)throw Error('HF101_COMMIT_UNCONFIRMED');throw err;
- }finally{c?.release(true);await p.end();}
+ }finally{c?.release(!reuse);}
 }
 export type EmployeeIdentity=Readonly<{legalEntityId:string;employeeId:string;subject:string;personId:string;siteId:string;employeeVersion:number;loginVersion:number}>;
 const args=(a:EmployeeIdentity)=>[a.legalEntityId,a.employeeId,a.subject,a.personId,a.loginVersion,a.employeeVersion];
