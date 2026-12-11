@@ -22,12 +22,12 @@ const labels:Record<string,{name:string;icon:string;description:string}>={
  '/masters/direct':{name:'Employee & master administration',icon:'people',description:'Direct employee, item and supplier management; shared access.'},
  '/stores/count':{name:'Physical count',icon:'check',description:'Record physical count observations.'},
 };
-export function ProductLanding({modules}:{modules:readonly ModuleLink[]}){
+export function ProductLanding({modules,authUnavailable=false}:{modules:readonly ModuleLink[];authUnavailable?:boolean}){
  const [context,setContext]=useState<ProductContext|null>(null),[checking,setChecking]=useState(true),[error,setError]=useState(false),[generation,setGeneration]=useState(0);
  const retry=useCallback(()=>{setChecking(true);setGeneration(n=>n+1);},[]);
  useEffect(()=>{const c=new AbortController();loadProductContext(c.signal).then(a=>{if(!c.signal.aborted){setContext(a);setError(false);}}).catch(()=>{if(!c.signal.aborted){setContext(null);setError(true);}}).finally(()=>{if(!c.signal.aborted)setChecking(false);});return()=>c.abort();},[generation]);
  useEffect(()=>{if(!context)return;const timer=setTimeout(()=>{setContext(null);setError(false);},Math.max(0,context.expiresAt*1000-Date.now()));return()=>clearTimeout(timer);},[context]);
- if(!context)return <ProductLogin checking={checking} error={error} onRetry={retry}/>;
+ if(!context)return <ProductLogin checking={checking} error={error||authUnavailable} onRetry={retry}/>;
  const visible=modules.filter(m=>m.href&&canOpenModule(context,m.href)).map(m=>{const details=labels[m.href!]??{name:m.label,description:m.description,icon:'box'};return {...m,label:details.name,description:details.description,icon:details.icon};});
  return <WorkspaceShell title="Dashboard" section="Overview" description="Your facility workspace" active="/" links={visible} session={context}>
   <section className={s.welcome}><div><p className={s.eyebrow}>YOUR WORKSPACE</p><h2>Welcome, {context.fullName||context.employeeId}</h2><p>{context.siteId} · {context.scopes.length?context.scopes.map(x=>x.warehouseId).join(', '):'Awaiting role assignment'}</p></div><span className={s.scopeBadge}><Icon name="check"/>Signed in</span></section>

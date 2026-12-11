@@ -29,3 +29,5 @@
 /* Symbol-only lockup: crop the original asset, never redraw its symbol. */
 .brand{flex-direction:column;gap:5px;justify-content:center;text-align:center}.brand .symbol{display:block;width:76px;height:42px;overflow:hidden;flex:none}.brand .mark{display:block;width:76px;height:auto;max-width:none;object-fit:initial}.brand strong{font-size:16px;letter-spacing:.04em}.collapsedBrand{display:block;flex:none;text-decoration:none;color:inherit}.collapsedBrand .symbol{width:42px;height:23px}.collapsedBrand .mark{width:42px;height:auto}.collapsedBrand strong{font-size:10px;letter-spacing:0}.loginHeader .brand .symbol{width:94px;height:51px}.loginHeader .brand .mark{width:94px;height:auto}
 @media(max-width:720px){.collapsedBrand .symbol{width:36px;height:20px}.collapsedBrand .mark{width:36px}.collapsedBrand strong{font-size:9px}.headerStart{gap:6px}.breadcrumb strong{font-size:11px}}
+
+.headerSignIn{min-height:36px;padding:6px 12px;gap:7px;white-space:nowrap;flex:none}.headerSignIn .googleMark{font-size:17px}@media(max-width:720px){.headerSignIn{font-size:12px;padding:6px 8px}}

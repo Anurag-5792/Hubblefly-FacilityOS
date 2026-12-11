@@ -9,7 +9,7 @@ import s from './product-shell.module.css';
 import old from './masters/live/workspace.module.css';
 import a from './administration.module.css';
 const preference='facilityos.sidebar.hidden';
-export function WorkspaceFrame({title,section,description,active,links,actions,children,session}:{title:string;section:string;description:string;active:string;links:readonly WorkspaceNavigation[];actions?:ReactNode;children:ReactNode;session?:WorkspaceIdentity|null}){
+export function WorkspaceFrame({title,section,description,active,links,actions,children,session,signInHref}:{title:string;section:string;description:string;active:string;links:readonly WorkspaceNavigation[];actions?:ReactNode;children:ReactNode;session?:WorkspaceIdentity|null;signInHref?:string}){
  const [hidden,setHidden]=useState(false),[identity,setIdentity]=useState<WorkspaceIdentity|null>(session??null),[busy,setBusy]=useState(false),[signoutError,setSignoutError]=useState(false);
  useEffect(()=>{try{const v=localStorage.getItem(preference);setHidden(v===null?window.matchMedia('(max-width: 720px)').matches:v==='1');}catch{setHidden(window.matchMedia('(max-width: 720px)').matches);}},[]);
  useEffect(()=>{if(session!==undefined){setIdentity(null);return;}const c=new AbortController();loadProductContext(c.signal).then(x=>{if(!c.signal.aborted)setIdentity(x);}).catch(()=>{if(!c.signal.aborted)setIdentity(null);});return()=>c.abort();},[session]);
@@ -31,7 +31,7 @@ export function WorkspaceFrame({title,section,description,active,links,actions,c
   <main id="workspace-main" className={old.main+' '+a.main+' '+s.main}>
    <header className={s.topbar}>
     <div className={s.headerStart}>{hidden&&<Link href="/" className={s.collapsedBrand} aria-label="HFT-OS dashboard"><ProductBrand/></Link>}<button type="button" className={s.menuButton} aria-controls="facilityos-sidebar" aria-expanded={!hidden} aria-label={hidden?'Show sidebar':'Hide sidebar'} title={hidden?'Show sidebar':'Hide sidebar'} onClick={toggle}><Icon name="sidebar"/></button><div className={s.breadcrumb}><Link href="/">HFT-OS</Link><Icon name="chevron"/><strong>{section}</strong></div></div>
-    <div className={s.account}>{current?<><Link href="/employee/account" className={s.profile} title={profileName}><span className={s.avatar}>{profileName.slice(0,1).toUpperCase()}</span><span>{profileName}<small>Profile</small></span></Link><button type="button" className={s.logout} disabled={busy} onClick={()=>void signOut()} aria-label="Sign out of HFT-OS"><Icon name="logout"/><span>{busy?'Signing out…':'Sign out'}</span></button></>:<Link className={s.signinLink} href="/">Home</Link>}</div>
+    <div className={s.account}>{current?<><Link href="/employee/account" className={s.profile} title={profileName}><span className={s.avatar}>{profileName.slice(0,1).toUpperCase()}</span><span>{profileName}<small>Profile</small></span></Link><button type="button" className={s.logout} disabled={busy} onClick={()=>void signOut()} aria-label="Sign out of HFT-OS"><Icon name="logout"/><span>{busy?'Signing out…':'Sign out'}</span></button></>:signInHref?<a className={s.googleButton+' '+s.headerSignIn} href={signInHref} aria-label="Sign in with Google"><span aria-hidden="true" className={s.googleMark}>G</span>Sign in</a>:<Link className={s.signinLink} href="/">Home</Link>}</div>
    </header>
    <div className={s.content+' '+a.content}>
     {signoutError&&<p role="alert" className={s.feedback}>Sign-out could not be confirmed. Try again.</p>}

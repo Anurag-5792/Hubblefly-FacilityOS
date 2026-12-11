@@ -15,6 +15,6 @@ export const accountNavigation=(roles:boolean,masters=false,employees=false,gove
  ...(masters?[{label:'Master data',href:'/masters/catalog',icon:'box'}]:[])
 ];
 /** Navigation is presentation only; API authorization remains unchanged. */
-export function WorkspaceShell(props:{title:string;section:string;description:string;active:string;links:readonly WorkspaceNavigation[];actions?:ReactNode;children:ReactNode;session?:WorkspaceIdentity|null}){
+export function WorkspaceShell(props:{title:string;section:string;description:string;active:string;links:readonly WorkspaceNavigation[];actions?:ReactNode;children:ReactNode;session?:WorkspaceIdentity|null;signInHref?:string}){
  return <WorkspaceFrame {...props}/>;
 }
