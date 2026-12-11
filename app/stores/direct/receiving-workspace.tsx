@@ -46,8 +46,8 @@ export default function ReceivingWorkspace({scope,items,locations,suppliers,refr
  <form className={s.form} onSubmit={e=>{e.preventDefault();void saveReceipt();}}>
  <label>Actual delivery reference<input required maxLength={128} value={delivery.physicalReceiptId} onChange={e=>setDelivery({...delivery,physicalReceiptId:e.target.value})}/></label>
  <label>Storage position<select required value={delivery.locationId} onChange={e=>setDelivery({...delivery,locationId:e.target.value})}><option value="">Select location</option>{locations.map(x=><option key={x.locationId}>{x.locationId}</option>)}</select></label>
- {line.tracking==='BATCH'&&<label>Batch number<input required value={delivery.batch} onChange={e=>setDelivery({...delivery,batch:e.target.value})}/></label>}
- {line.tracking==='SERIAL'&&<label>Serial number<input required value={delivery.serial} onChange={e=>setDelivery({...delivery,serial:e.target.value})}/></label>}
+ {(line.tracking==='BATCH'||line.tracking==='BATCH_SERIAL')&&<label>Batch number<input required value={delivery.batch} onChange={e=>setDelivery({...delivery,batch:e.target.value})}/></label>}
+ {(line.tracking==='SERIAL'||line.tracking==='BATCH_SERIAL')&&<label>Serial number<input required value={delivery.serial} onChange={e=>setDelivery({...delivery,serial:e.target.value})}/></label>}
  <label>Actually delivered ({line.uom})<input required inputMode="decimal" pattern="(0|[1-9][0-9]*)(\.[0-9]{1,6})?" value={delivery.deliveredQuantity} onChange={e=>setDelivery({...delivery,deliveredQuantity:e.target.value})}/></label>
  <label>QC accepted ({line.uom}; enter 0 if rejected)<input required inputMode="decimal" pattern="(0|[1-9][0-9]*)(\.[0-9]{1,6})?" value={delivery.quantity} onChange={e=>setDelivery({...delivery,quantity:e.target.value})}/></label>
  <label>Actual QC observation<textarea required maxLength={500} rows={3} value={delivery.qcNote} onChange={e=>setDelivery({...delivery,qcNote:e.target.value})}/></label>

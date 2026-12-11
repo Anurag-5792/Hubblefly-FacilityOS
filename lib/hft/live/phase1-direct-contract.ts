@@ -70,7 +70,7 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
   if(action==='CREATE_SHARED'||action==='SHARE_ROLE'){keys.push('ordinaryRole');if(!ordinaryRoles.includes(p.ordinaryRole as OrdinaryRole))throw Error('HF132_SHARED_ROLE_DENIED');r.ordinaryRole=p.ordinaryRole as string;}
  }else{
   if(!['CREATE','EDIT'].includes(action))throw Error('HF132_ACTION_DENIED');
-  if(kind==='ITEM'){add('description',500);if(action==='CREATE'){add('uom',40);keys.push('tracking');if(!['NONE','BATCH','SERIAL'].includes(String(p.tracking))||r.uom!==r.uom.trim())throw Error('HF132_INPUT_DENIED');r.tracking=p.tracking as string;}}
+  if(kind==='ITEM'){add('description',500);if(action==='CREATE'){add('uom',40);keys.push('tracking');if(!['NONE','BATCH','SERIAL','BATCH_SERIAL'].includes(String(p.tracking))||r.uom!==r.uom.trim())throw Error('HF132_INPUT_DENIED');r.tracking=p.tracking as string;}}
   else add('legalName',500);
  }
  exactKeys(p,keys);return r;

@@ -1,6 +1,6 @@
 /** Exact installed native function SHA-256 pins. */
 export const PHASE1_INVENTORY_PINS={
-  "dispatch": "b0c58ee513e13b84d3a6f5849d7a950cec6d462cd2cfe38e07f57a0880daf0c0",
+  "dispatch": "470cb1069c2fe5ea850014fb0870f4b083d6a2617fb73da209771bd496f99adf",
   "seal": "06dc7f46d96e096756294a667b8eac4ef207806be083d211bcbd5281d8c2da87",
   "account": "3a21dce5e1bb9eebe272531e8a046443f268f397b289814b549dbb715fd0966a",
   "leaf": "e7cf38d128d298a29b6365be65a57d8e6fc0608975322a9bc819e46058beb117",
@@ -35,7 +35,7 @@ export const PHASE1_INVENTORY_PINS={
   "custodySource": "3cfb699155caf6c92eeb327c18dece0e3a47d2e00ff21ca3aca91082d073f0cc",
   "freezeCustody": "9817c299038b9b67de5af957c09680a7fcdd5df9f6c7942be15a45a00a1aaed5",
   "custodyGate": "ca1ed5eb97459fdd25288ca42147d7b89a2fa1869fa20294d1422f7440cbbc23",
-  "serialCheck": "f4e58d464954466010d8d3c49d55023a38a8b9e9a9d38c74956abee324dab55d",
+  "serialCheck": "dd3108076b3d57c8dbe9dd85859a9c7c71fa0c36bd8d4a73911d7e5ffddafe57",
   "serialGate": "323a00e30edbdcb7ea8b5dd5f149f723cea8d5438eb568a8f55035933e4b7628",
-  "serialFreeze": "ea13002ad0f438436b96f4007e1da474b679d956d8c90a5eac7eca465e646e43"
+  "serialFreeze": "2932862ed19005a9cf1812bc59880443358949703bf4ae4af6b5953ed012cc15"
 };
