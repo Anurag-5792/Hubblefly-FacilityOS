@@ -21,8 +21,11 @@ export function isProductContext(value:WorkspaceIdentity|null):value is ProductC
  return typeof c.employeeId==='string'&&typeof c.legalEntityId==='string'&&typeof c.siteId==='string'&&Array.isArray(c.registrationWarehouses)&&Array.isArray(c.scopes)&&typeof c.expiresAt==='number'&&c.expiresAt>Date.now()/1000;
 }
 /** Presentation-only navigation; every data request still checks server authority. */
-export function productNavigation(c:ProductContext):WorkspaceNavigation[]{
- return Object.entries(moduleDetails).filter(([href])=>canOpenModule(c,href)).map(([href,m])=>({href,label:m.label,icon:m.icon}));
+export type NavigationEntry=WorkspaceNavigation&{available?:boolean};
+/** Stable ordered menu topology; only the enabled state follows fresh authorization.
+ * Disabled rows are presentation only and never contain a navigation link. */
+export function productNavigation(c:ProductContext|null):NavigationEntry[]{
+ return Object.entries(moduleDetails).map(([href,m])=>({href,label:m.label,icon:m.icon,available:c!==null&&canOpenModule(c,href)}));
 }
 const groups=[
  {title:'Overview',matches:(p:string)=>p==='/'},

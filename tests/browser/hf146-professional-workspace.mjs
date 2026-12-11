@@ -18,11 +18,22 @@ const mock='('+(()=>{
  const original=window.fetch.bind(window);window.__calls=[];window.__deny=false;
  window.fetch=async(input,options={})=>{
  const path=typeof input==='string'?input:new URL(input.url).pathname;
- if(!['/api/hft/employee-account','/api/hft/masters/catalog','/api/hft/employee-master','/api/hft/governed-masters'].includes(path))return original(input,options);
+ if(!['/api/hft/employee-account','/api/hft/masters/catalog','/api/hft/employee-master','/api/hft/governed-masters','/api/hft/phase1-direct','/api/hft/phase1-inventory'].includes(path))return original(input,options);
  const p=JSON.parse(options.body);window.__calls.push({path,...p});
  if(window.__deny)return Response.json({state:'UNAVAILABLE',code:'HF101_SESSION_REQUIRED'},{status:401});
- if(path.endsWith('employee-account')&&p.action==='CONTEXT')return Response.json({employeeId:'OWNER-A',fullName:'Synthetic Owner',email:'owner@example.invalid',legalEntityId:'FIX111',siteId:'SITE1',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:['WH1'],scopes:[{warehouseId:'WH1',permissions:['roles.read','stock.read']}],governedMastersEnabled:false,employeeMasterEnabled:false,masterReadEnabled:true,grnWorkflowAvailable:true,stockReadEnabled:true,employeeCountEnabled:true});
+ if(path.endsWith('employee-account')&&p.action==='CONTEXT')return Response.json({employeeId:'OWNER-A',fullName:'Synthetic Owner',email:'owner@example.invalid',legalEntityId:'FIX111',siteId:'SITE1',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:['WH1'],scopes:[{warehouseId:'WH1',permissions:['roles.read','stock.read']}],governedMastersEnabled:false,employeeMasterEnabled:false,masterReadEnabled:true,grnWorkflowAvailable:true,stockReadEnabled:true,employeeCountEnabled:true,phase1DirectEnabled:true,phase1InventoryEnabled:true,qrMediaEnabled:false});
  if(path.endsWith('employee-account')&&p.action==='DIRECTORY'){const rows=[{employeeId:'EMP-A',fullName:'Synthetic Colleague',department:'QA',designation:'Operator',active:true,email:null,registrationStatus:'UNREGISTERED'}];return Response.json({state:'DIRECTORY_VERIFIED',employees:rows.filter(x=>x.employeeId.toLowerCase().includes(p.query.toLowerCase())||x.fullName.toLowerCase().includes(p.query.toLowerCase())),limit:30});}
+ if(path.endsWith('/phase1-direct')&&p.action==='CONTEXT')return Response.json({state:'CONTEXT_VERIFIED',sharedScopes:[]});
+ if(path.endsWith('/phase1-direct')&&p.action==='LIST'){
+  const rows=p.kind==='EMPLOYEE'?[{code:'EMP-A',fullName:'Synthetic Colleague',department:'QA',designation:'Operator',active:true,homeEntity:'FIX111',version:'1'}]:p.kind==='ITEM'?[{code:'ITEM-A',description:'Synthetic tracked item',uom:'Nos',tracking:'BATCH_SERIAL',active:true,version:'1',versions:[]}]:[];
+  return Response.json({state:'LIST_VERIFIED',kind:p.kind,rows:rows.filter(x=>!p.query||x.code.includes(p.query))});
+ }
+ if(path.endsWith('/phase1-inventory')&&p.action==='CONTEXT')return Response.json({state:'CONTEXT_VERIFIED',scopes:[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1',roles:['OWNER_ADMIN']}]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='CATALOG')return Response.json({state:'CATALOG_VERIFIED',items:[{code:'ITEM-A',description:'Synthetic tracked item',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'}],locations:[{locationId:'BIN1',parentId:null},{locationId:'BIN2',parentId:null}],suppliers:[],recipients:[]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES')return Response.json({state:'BALANCES_VERIFIED',rows:Array.from({length:36},(_,i)=>({accountId:String(i+1),code:'FIXTURE-'+(i+1),description:'Synthetic stock fixture',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',locationId:'BIN1',batch:'FIX-BATCH',serial:'FIX-'+(i+1),bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',custodianHomeEntity:null,quantityMicro:'1000000',reservedMicro:'0',accountVersion:'1',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialRegistryVersion:'1'}))});
+ if(path.endsWith('/phase1-inventory')&&p.action==='HISTORY')return Response.json({state:'HISTORY_VERIFIED',rows:[]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES')return Response.json({state:'INVOICES_VERIFIED',rows:[]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='CUSTODY')return Response.json({state:'CUSTODY_VERIFIED',rows:[]});
  if(path.endsWith('/masters/catalog')){const rows=p.kind==='ITEM'?[{code:'ITEM-A',name:null,uom:'Nos',tracking:'BATCH',parent:null,active:true,revision:'1'}]:[];return Response.json({state:'READ_VERIFIED',kind:p.kind,legalEntityId:'FIX111',siteId:'SITE1',warehouseId:p.warehouseId,rows:rows.filter(x=>!p.recordId||x.code===p.recordId),nextAfter:null});}
  return Response.json({state:'UNAVAILABLE',code:'HF101_ROUTE_NOT_ADMITTED'},{status:503});
  };
@@ -34,7 +45,7 @@ try{
   HFT_EMPLOYEE_LOGIN_PROFILE:'HFT_R1_CANONICAL_EMPLOYEE_LOGIN_V1',HFT_EMPLOYEE_LOGIN_SOURCE_COMMIT:commit,VERCEL_GIT_COMMIT_SHA:commit,HFT_EMPLOYEE_LOGIN_ADMISSION_SHA256:'b'.repeat(64),
   HFT_AUTH_SOURCE:'verified',HFT_OPERATIONS_SOURCE:'database',HFT_LIVE_POSTING_ENABLED:'false',HFT_ROLE_ASSIGNMENT_RUNTIME_PROFILE:'HFT_R1_APP_ROLES_RETAINED_NP_077_V1',
   HFT_ROLE_RESOURCE_PROJECT:'wandering-cake-50222227',HFT_ROLE_RESOURCE_BRANCH:'br-shiny-night-b3qgsj8t',HFT_ROLE_PG_DATABASE:'hft_r1_retained_masters_np077',HFT_ROLE_PG_SERVER_VERSION_NUM:'180007',
-  HFT_SESSION_ISSUER:'hft-r1-employee-v1',HFT_SESSION_AUDIENCE:'hft-r1-canonical-employee-v1',HFT_PUBLIC_ORIGIN:'https://fixture.example.invalid',HFT_EMPLOYEE_MASTER_READ_PROFILE:'HFT_R1_EMPLOYEE_SCOPED_MASTER_READ_V1',HFT_HF105_GRN_PROFILE:'HFT_R1_GRN_QC_RETAINED_V1',HFT_HF105_GRN_PG_LOGIN:'hft_r1_grn_workflow_np_login',HFT_HF105_GRN_ADMISSION_SHA256:'d'.repeat(64),HFT_HF106_RECEIVING_PROFILE:'HFT_R1_RECEIVING_FRAGMENTS_V1',HFT_HF106_RECEIVING_ADMISSION_SHA256:'e'.repeat(64),HFT_HF107_RECEIPT_SOURCE_PROFILE:'HFT_R1_TYPED_RECEIPT_SOURCE_V1',HFT_HF107_RECEIPT_SOURCE_ADMISSION_SHA256:'f'.repeat(64),HFT_HF108_RECEIPT_EVOLUTION_PROFILE:'HFT_R1_RECEIPT_EVOLUTION_V1',HFT_HF108_RECEIPT_EVOLUTION_ADMISSION_SHA256:'d'.repeat(64),HFT_EMPLOYEE_STOCK_READ_PROFILE:'HFT_R1_EMPLOYEE_STOCK_READ_V1',HFT_PROVIDER_POSTING_CATALOG_PROFILE:'HFT_R1_POSTING_CATALOG_V1',HFT_PROVIDER_POSTING_SECRET_CATALOG_SHA256:'a'.repeat(64),HFT_EMPLOYEE_STOCK_READ_PG_LOGIN:'hft_r1_stores_read_np_login',HFT_EMPLOYEE_STOCK_READ_ADMISSION_SHA256:'b'.repeat(64),HFT_EMPLOYEE_STOCK_READ_DEPENDENCY_SHA256:'c'.repeat(64),HFT_EMPLOYEE_COUNT_PROFILE:'HFT_R1_EMPLOYEE_COUNT_V1',HFT_EMPLOYEE_COUNT_PG_LOGIN:'hft_r1_stores_np_login',HFT_EMPLOYEE_COUNT_ADMISSION_SHA256:'b'.repeat(64),HFT_EMPLOYEE_COUNT_DEPENDENCY_SHA256:'c'.repeat(64),NEXT_TELEMETRY_DISABLED:'1',HFT_ENABLE_PREVIEW_NEON_DISCOVERY:'false'}});
+  HFT_SESSION_ISSUER:'hft-r1-employee-v1',HFT_SESSION_AUDIENCE:'hft-r1-canonical-employee-v1',HFT_PUBLIC_ORIGIN:'https://fixture.example.invalid',HFT_EMPLOYEE_MASTER_READ_PROFILE:'HFT_R1_EMPLOYEE_SCOPED_MASTER_READ_V1',HFT_HF105_GRN_PROFILE:'HFT_R1_GRN_QC_RETAINED_V1',HFT_HF105_GRN_PG_LOGIN:'hft_r1_grn_workflow_np_login',HFT_HF105_GRN_ADMISSION_SHA256:'d'.repeat(64),HFT_HF106_RECEIVING_PROFILE:'HFT_R1_RECEIVING_FRAGMENTS_V1',HFT_HF106_RECEIVING_ADMISSION_SHA256:'e'.repeat(64),HFT_HF107_RECEIPT_SOURCE_PROFILE:'HFT_R1_TYPED_RECEIPT_SOURCE_V1',HFT_HF107_RECEIPT_SOURCE_ADMISSION_SHA256:'f'.repeat(64),HFT_HF108_RECEIPT_EVOLUTION_PROFILE:'HFT_R1_RECEIPT_EVOLUTION_V1',HFT_HF108_RECEIPT_EVOLUTION_ADMISSION_SHA256:'d'.repeat(64),HFT_EMPLOYEE_STOCK_READ_PROFILE:'HFT_R1_EMPLOYEE_STOCK_READ_V1',HFT_PROVIDER_POSTING_CATALOG_PROFILE:'HFT_R1_POSTING_CATALOG_V1',HFT_PROVIDER_POSTING_SECRET_CATALOG_SHA256:'a'.repeat(64),HFT_EMPLOYEE_STOCK_READ_PG_LOGIN:'hft_r1_stores_read_np_login',HFT_EMPLOYEE_STOCK_READ_ADMISSION_SHA256:'b'.repeat(64),HFT_EMPLOYEE_STOCK_READ_DEPENDENCY_SHA256:'c'.repeat(64),HFT_EMPLOYEE_COUNT_PROFILE:'HFT_R1_EMPLOYEE_COUNT_V1',HFT_EMPLOYEE_COUNT_PG_LOGIN:'hft_r1_stores_np_login',HFT_EMPLOYEE_COUNT_ADMISSION_SHA256:'b'.repeat(64),HFT_EMPLOYEE_COUNT_DEPENDENCY_SHA256:'c'.repeat(64),HFT_PHASE1_DIRECT_PROFILE:'HFT_R1_PHASE1_DIRECT_V1',HFT_PHASE1_DIRECT_PG_LOGIN:'hft_r1_phase1_np_login',HFT_PHASE1_DIRECT_ADMISSION_SHA256:'a'.repeat(64),HFT_PHASE1_INVENTORY_PROFILE:'HFT_R1_PHASE1_INVENTORY_V1',HFT_PHASE1_INVENTORY_PG_LOGIN:'hft_r1_phase1_inventory_np_login',HFT_PHASE1_INVENTORY_ADMISSION_SHA256:'a'.repeat(64),NEXT_TELEMETRY_DISABLED:'1',HFT_ENABLE_PREVIEW_NEON_DISCOVERY:'false'}});
  for(const stream of [server.stdout,server.stderr])stream.on('data',v=>tail=(tail+String(v)).slice(-3000));
  await wait(async()=>(await fetch(base+'/masters/governed')).status===200,'NEXT_START',75000);
  for(const path of ['/masters/employees','/masters/governed'])assert.equal((await fetch(base+path)).status,200,path);
@@ -52,6 +63,8 @@ try{
  assert.equal(await has('Welcome to HFT-OS'),true);assert.equal(await has('Synthetic Owner'),false);
  assert.equal(await run("Boolean(document.querySelector('#facilityos-sidebar'))"),true);
  assert.equal(await run("document.querySelectorAll('#facilityos-sidebar nav a').length"),1);
+ const navPaths="Array.from(document.querySelectorAll('#facilityos-sidebar nav [data-nav-path]')).map(x=>x.dataset.navPath)";
+ const menu=await run(navPaths);assert.equal(menu.length,14);assert.equal(new Set(menu).size,menu.length);
  const legacy=await fetch(base+'/login?auth=unavailable',{redirect:'manual'});
  assert.equal(legacy.status,307);assert.equal(new URL(legacy.headers.get('location'),base).pathname,'/');
  assert.equal(new URL(legacy.headers.get('location'),base).searchParams.get('auth'),'unavailable');
@@ -78,7 +91,41 @@ try{
  await send('Emulation.clearDeviceMetricsOverride');
  assert.equal(await run("document.querySelectorAll('section[aria-label=\"Your verified account context\"]>div').length"),3);
  assert.equal(await run("Array.from(document.querySelectorAll('#facilityos-sidebar nav a')).map(a=>a.getAttribute('href')).length===new Set(Array.from(document.querySelectorAll('#facilityos-sidebar nav a')).map(a=>a.getAttribute('href'))).size"),true);
- assert.equal(await has('Reference views'),true);
+ assert.equal(await run("document.querySelector('#facilityos-sidebar nav').innerText.toLowerCase().includes('reference views')"),true);
+ assert.deepEqual(await run(navPaths),menu);
+ assert.equal(await run("document.querySelector('[data-nav-path=\"/stores/identity\"]').tagName==='SPAN'"),true);
+ await send('Page.navigate',{url:base+'/masters/direct'});
+ await wait(()=>has('Master records'),'MASTER_WORKSPACE');
+ await wait(()=>has('Synthetic Colleague'),'MASTER_ROWS');
+ assert.deepEqual(await run(navPaths),menu);
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Items').click()");
+ await wait(()=>has('Synthetic tracked item'),'MASTER_ITEMS');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Add item').click()");
+ await wait(()=>run("document.activeElement?.id==='master-record-editor'"),'MASTER_EDITOR_FOCUS');
+ assert.deepEqual(await run(navPaths),menu);
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Cancel').click()");
+ await send('Page.navigate',{url:base+'/stores/direct'});
+ await wait(()=>has('FIXTURE-36'),'INVENTORY_ROWS');
+ assert.deepEqual(await run(navPaths),menu);
+ const railTop=await run("document.querySelector('#facilityos-sidebar').getBoundingClientRect().top");
+ const headerTop=await run("document.querySelector('#workspace-main header').getBoundingClientRect().top");
+ await run("document.querySelector('#workspace-main').scrollTop=500");
+ await wait(()=>run("document.querySelector('#workspace-main').scrollTop>100"),'INDEPENDENT_WORKSPACE_SCROLL');
+ assert.equal(await run("document.querySelector('#facilityos-sidebar').getBoundingClientRect().top"),railTop);
+ assert.equal(await run("document.querySelector('#workspace-main header').getBoundingClientRect().top"),headerTop);
+ assert.equal(await run('window.scrollY'),0);
+ await run("document.querySelector('#workspace-main').scrollTop=0;Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Operation history').click()");
+ await wait(()=>has('No recorded operations in this view'),'HISTORY_EMPTY');
+ assert.deepEqual(await run(navPaths),menu);
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await wait(()=>run('window.innerWidth===390'),'MOBILE_INVENTORY');
+ assert.equal(await run('document.documentElement.scrollWidth<=390'),true);
+ assert.equal(await run("getComputedStyle(document.querySelector('#facilityos-sidebar')).position==='fixed'"),true);
+ await run("document.querySelector('button[aria-label=\"Close navigation\"]').click()");
+ await wait(()=>run("document.querySelector('#facilityos-sidebar').hidden"),'MOBILE_CLOSE');
+ await send('Emulation.clearDeviceMetricsOverride');
+ console.log('HF146_STATIONARY_NAVIGATION=PASS; invariant ordered menu before login and across master/inventory navigation, disabled unavailable routes, independent content scroll, fixed header and mobile drawer');
+ console.log('HF146_MOUNTED_OPERATIONS=PASS; real rendered directory and inventory components exercised with isolated synthetic responses, editor focus and truthful empty history');
  console.log('HF146_PROFESSIONAL_SHELL=PASS; grouped navigation, verified account overview, responsive layout and inherited authentication checks');
  console.log('HF143_HEADER_SIGNIN=PASS; signed-out dashboard header, direct Google entry, legacy login redirect, signed-in dashboard, sidebar persistence, mobile width and inherited signed-out API denial');
 }catch(e){console.error('HF143_HEADER_SIGNIN=FAIL',e);if(ws)try{console.error('SYNTHETIC_UI_STATE',await run('document.body.innerText.slice(0,1800)'));}catch{}process.exitCode=1;}
