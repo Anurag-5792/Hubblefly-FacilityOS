@@ -4,13 +4,13 @@ import {directImportTemplate,readDirectImportMatrix,MAX_XLSX_INPUT} from '../../
 import {importColumns,inspectDirectWorkbook,validateOpeningWorkbookRow,type WorkbookDiagnostic,type WorkbookKind,type WorkbookRow,type ImportScope,type StockCatalogItem} from '../../../lib/hft/masters/direct-workbook';
 import s from '../../administration.module.css';
 import {downloadWorkbook} from './workbook-download';
-type Props={kind:'ITEM'|'SUPPLIER'|'LOCATION'|'OPENING';scope:ImportScope;disabled:boolean;save:(command:Record<string,string>)=>Promise<boolean>;onRunning?:(running:boolean)=>void};
-export default function MasterWorkbook({kind,scope,disabled,save,onRunning}:Props){
- const [mode,setMode]=useState<WorkbookKind>(kind),[rows,setRows]=useState<WorkbookRow[]>([]),[errors,setErrors]=useState<WorkbookDiagnostic[]>([]),[message,setMessage]=useState(''),[states,setStates]=useState<Record<number,string>>({}),[running,setRunning]=useState(false);
+type Props={kind:'ITEM'|'SUPPLIER'|'LOCATION'|'OPENING';scope:ImportScope;disabled:boolean;save:(command:Record<string,string>)=>Promise<boolean>;onRunning?:(running:boolean)=>void;onCommitted?:()=>void};
+export default function MasterWorkbook({kind,scope,disabled,save,onRunning,onCommitted}:Props){
+ const [mode,setMode]=useState<WorkbookKind>(kind),[rows,setRows]=useState<WorkbookRow[]>([]),[errors,setErrors]=useState<WorkbookDiagnostic[]>([]),[message,setMessage]=useState(''),[states,setStates]=useState<Record<number,string>>({}),[running,setRunning]=useState(false),[page,setPage]=useState(0);
  const lock=useRef(false),loaded=useRef(0);
  function template(){const bytes=directImportTemplate(importColumns[mode]);const buffer=new Uint8Array(bytes.length);buffer.set(bytes);const url=URL.createObjectURL(new Blob([buffer.buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const a=document.createElement('a');a.href=url;a.download='hft-os-'+mode.toLowerCase().replaceAll('_','-')+'.xlsx';a.click();URL.revokeObjectURL(url);}
  async function load(file:File){
-  if(lock.current||disabled)return;const id=++loaded.current;setRows([]);setErrors([]);setStates({});setMessage('Validating workbook…');setRunning(true);onRunning?.(true);lock.current=true;
+  if(lock.current||disabled)return;const id=++loaded.current;setRows([]);setErrors([]);setStates({});setPage(0);setMessage('Validating workbook…');setRunning(true);onRunning?.(true);lock.current=true;
   try{
    if(!file.name.toLowerCase().endsWith('.xlsx')||file.size>MAX_XLSX_INPUT)throw Error('Use a bounded .xlsx workbook');
    const matrix=await readDirectImportMatrix(new Uint8Array(await file.arrayBuffer()));
@@ -43,18 +43,18 @@ export default function MasterWorkbook({kind,scope,disabled,save,onRunning}:Prop
     try{confirmed=await save(row.command);}catch{confirmed=false;}
     setStates(x=>({...x,[row.row]:confirmed?'Committed':'Stopped — check original result'}));
     if(!confirmed){setMessage('Stopped at Excel row '+row.row+'. '+count+' earlier rows committed. Do not repeat an unconfirmed row; use original-result reconciliation. Reload a workbook containing only remaining verified unposted rows.');return;}
-    count++;
+    count++;setMessage(count+' / '+rows.length+' rows committed and confirmed.');
    }
    setMessage(count+' rows committed and read back from the database.');
-  }finally{lock.current=false;setRunning(false);onRunning?.(false);}
+  }finally{lock.current=false;setRunning(false);onRunning?.(false);if(count>0)onCommitted?.();}
  }
  return <section className={s.stack}><h3>{kind==='OPENING'?'Opening stock workbook':'Excel master import'}</h3>
  <p>Use the exact template headers, actual source values and text-formatted identifiers. Maximum 500 data rows per workbook (subject to file size limits). Each row is committed separately through the normal authorized operation; no automatic retries.</p>
- {kind==='ITEM'&&<label>Import type<select disabled={running||disabled} value={mode} onChange={e=>{setMode(e.target.value as WorkbookKind);setRows([]);setErrors([]);setStates({});setMessage('');}}><option value="ITEM">New item masters</option><option value="ITEM_VERSION">Stock identities for existing items</option></select></label>}
+ {kind==='ITEM'&&<label>Import type<select disabled={running||disabled} value={mode} onChange={e=>{setMode(e.target.value as WorkbookKind);setPage(0);setRows([]);setErrors([]);setStates({});setMessage('');}}><option value="ITEM">New item masters</option><option value="ITEM_VERSION">Stock identities for existing items</option></select></label>}
  {mode==='ITEM_VERSION'&&<p>Supply the current item master version, exact identity code, STOCK or STOCK_REVISION type, and DRAFT or ACTIVE state. For ordinary items use STOCK for both identity code and type.</p>}
  <div className={s.actions}><button type="button" disabled={running} onClick={template}>Download blank Excel template</button><label>Actual source workbook<input type="file" accept=".xlsx" disabled={running||disabled} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void load(f);}}/></label></div>
  <p role="status">{message}</p>
  {errors.length>0&&<><h4>Workbook errors ({errors.length})</h4><button type="button" onClick={()=>downloadWorkbook('HFT-OS-import-validation-errors',['excel_row','error',...importColumns[mode]],errors.map(e=>[String(e.row),e.error,...importColumns[mode].map((_,i)=>e.values[i]??'')]))}>Download validation errors</button><div className={s.tableWrap}><table><thead><tr><th>Row</th><th>Error</th></tr></thead><tbody>{errors.map(e=><tr key={e.row}><td>{e.row}</td><td>{e.error}</td></tr>)}</tbody></table></div></>}
- {rows.length>0&&<><div className={s.tableWrap}><table><thead><tr><th>Excel row</th>{importColumns[mode].map(c=><th key={c}>{c}</th>)}<th>Result</th><th>Request reference</th></tr></thead><tbody>{rows.map(r=><tr key={r.row}><td>{r.row}</td>{importColumns[mode].map(c=><td key={c}>{r.command[c]}</td>)}<td>{states[r.row]??(errors.length?'Not submitted':'Ready')}</td><td><small>{r.command.requestId}</small></td></tr>)}</tbody></table></div><button type="button" className={s.primary} disabled={running||disabled||errors.length>0||Object.keys(states).length>0} onClick={()=>void commit()}>Import {rows.length} validated rows</button><button type="button" disabled={running||!Object.keys(states).length} onClick={()=>downloadWorkbook('HFT-OS-import-results',['excel_row','result','request_id','company','site','warehouse',...importColumns[mode]],rows.map(r=>[String(r.row),states[r.row]??'Not submitted',r.command.requestId,scope.hostEntity,scope.hostSite,scope.hostWarehouse,...importColumns[mode].map(k=>r.command[k]??'')]))}>Download import results</button></>}
+ {rows.length>0&&<><div className={s.tableWrap}><table><thead><tr><th>Excel row</th>{importColumns[mode].map(c=><th key={c}>{c}</th>)}<th>Result</th><th>Request reference</th></tr></thead><tbody>{rows.slice(page*50,page*50+50).map(r=><tr key={r.row}><td>{r.row}</td>{importColumns[mode].map(c=><td key={c}>{r.command[c]}</td>)}<td>{states[r.row]??(errors.length?'Not submitted':'Ready')}</td><td><small>{r.command.requestId}</small></td></tr>)}</tbody></table></div><div className={s.actions}><button type="button" disabled={page===0} onClick={()=>setPage(p=>p-1)}>Previous rows</button><span>{page*50+1}–{Math.min(rows.length,(page+1)*50)} of {rows.length}</span><button type="button" disabled={(page+1)*50>=rows.length} onClick={()=>setPage(p=>p+1)}>Next rows</button></div><button type="button" className={s.primary} disabled={running||disabled||errors.length>0||Object.keys(states).length>0} onClick={()=>void commit()}>Import {rows.length} validated rows</button><button type="button" disabled={running||!Object.keys(states).length} onClick={()=>downloadWorkbook('HFT-OS-import-results',['excel_row','result','request_id','company','site','warehouse',...importColumns[mode]],rows.map(r=>[String(r.row),states[r.row]??'Not submitted',r.command.requestId,scope.hostEntity,scope.hostSite,scope.hostWarehouse,...importColumns[mode].map(k=>r.command[k]??'')]))}>Download import results</button></>}
  </section>;
 }

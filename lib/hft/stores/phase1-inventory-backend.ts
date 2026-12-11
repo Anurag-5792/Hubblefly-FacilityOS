@@ -1,4 +1,4 @@
-import {createRequire} from 'node:module';
+import {warmPgPool,cleanReadConnection,catalogSnapshot} from '../live/warm-pg.ts';
 import {createHash} from 'node:crypto';
 import {phase1InventoryProfileAdmitted} from '../live/employee-login-profile.ts';
 import {assertEmployeeGatewayProfile} from '../live/employee-login-backend.ts';
@@ -106,9 +106,12 @@ const triggers:ReadonlyArray<readonly[string,string,string,number,boolean]>= [
  ['hft.material_return_line','material_return_line_origin_v3','enforce_original_issue_line_v3',23,false]
 ];
 export async function admitInventoryCatalog(c:RoleSqlClient,e:Env,target:{db:string;oid:string;provider:boolean}){
- const r=await c.query(inventoryCatalogSql(e,target.provider)),x=r.rows[0];
+ const [r,f,t]=await catalogSnapshot(c,[{sql:inventoryCatalogSql(e,target.provider)},
+{sql:"SELECT n.nspname||'.'||p.proname AS name,p.prosrc body,oidvectortypes(p.proargtypes) args,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.provolatile volatility,p.proconfig config,has_function_privilege(current_user,p.oid,'EXECUTE') executable,has_function_privilege(current_user,p.oid,'EXECUTE WITH GRANT OPTION') grantable,EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0) public_access FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=$1 OR n.nspname||'.'||p.proname=ANY($2) OR (n.nspname='hft_employee_login' AND p.proname='employee_login_context_v1' AND oidvectortypes(p.proargtypes)='text, text, text, text, bigint, bigint') ORDER BY 1",values:[ns,Object.keys(expected)]},
+{sql:"SELECT n.nspname||'.'||cl.relname AS relation,t.tgname name,t.tgenabled enabled,t.tgtype::int type,p.proname fn,t.tgqual IS NULL AND t.tgnargs=0 exact,t.tgdeferrable deferrable,t.tginitdeferred deferred FROM pg_trigger t JOIN pg_class cl ON cl.oid=t.tgrelid JOIN pg_namespace n ON n.oid=cl.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE NOT t.tgisinternal AND n.nspname||'.'||cl.relname=ANY($1)",values:[[...new Set(triggers.map(x=>x[0]))]]}]);
+ const x=r.rows[0];
  if(r.rows.length!==1||x.db!==target.db||x.oid!==target.oid||x.actor!==login||x.login!==login||x.version!=='180007'||x.replica!==false||x.replication!=='origin'||x.roles!==2||x.schema_safe!==true||x.runtime_relations!==0||x.runtime_functions!==0||x.owner_functions!==0||x.owner_tables!==0||x.owner_columns!==0||target.provider&&(x.crypto_safe!==true||x.crypto_present!==true||x.secret_safe!==true))throw Error('HF133_CATALOG_DENIED');
- const f=await c.query("SELECT n.nspname||'.'||p.proname AS name,p.prosrc body,oidvectortypes(p.proargtypes) args,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.provolatile volatility,p.proconfig config,has_function_privilege(current_user,p.oid,'EXECUTE') executable,has_function_privilege(current_user,p.oid,'EXECUTE WITH GRANT OPTION') grantable,EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0) public_access FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=$1 OR n.nspname||'.'||p.proname=ANY($2) OR (n.nspname='hft_employee_login' AND p.proname='employee_login_context_v1' AND oidvectortypes(p.proargtypes)='text, text, text, text, bigint, bigint') ORDER BY 1",[ns,Object.keys(expected)]);
+ 
  if(f.rows.length!==Object.keys(expected).length+1)throw Error('HF133_FUNCTION_COUNT_DENIED');
  for(const v of f.rows){
   if(v.public_access!==false||v.grantable!==false||v.executable!==(v.name===ns+'.dispatch_v1'))throw Error('HF133_FUNCTION_ACL_DENIED');
@@ -119,7 +122,7 @@ export async function admitInventoryCatalog(c:RoleSqlClient,e:Env,target:{db:str
   const p=expected[String(v.name)];
   if(!p||typeof v.body!=='string'||createHash('sha256').update(v.body).digest('hex')!==p.sha256||v.args!==p.args||v.definer!==p.definer||v.volatility!=='v'||(p.scoped&&JSON.stringify(v.config)!=='["search_path=pg_catalog, pg_temp"]')||(String(v.name).startsWith(ns+'.')&&v.owner!==owner))throw Error('HF133_FUNCTION_PIN_DENIED:'+String(v.name));
  }
- const t=await c.query("SELECT n.nspname||'.'||cl.relname AS relation,t.tgname name,t.tgenabled enabled,t.tgtype::int type,p.proname fn,t.tgqual IS NULL AND t.tgnargs=0 exact,t.tgdeferrable deferrable,t.tginitdeferred deferred FROM pg_trigger t JOIN pg_class cl ON cl.oid=t.tgrelid JOIN pg_namespace n ON n.oid=cl.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE NOT t.tgisinternal AND n.nspname||'.'||cl.relname=ANY($1)",[[...new Set(triggers.map(x=>x[0]))]]);
+ 
  for(const [relation,name,fn,type,always] of triggers){
   const v=t.rows.find(x=>x.relation===relation&&x.name===name);
   if(!v||v.fn!==fn||v.type!==type||v.exact!==true||v.enabled!==(always?'A':'O')||((type===5||type===17||type===21||type===29)&&(v.deferrable!==true||v.deferred!==true)))throw Error('HF133_TRIGGER_PIN_DENIED:'+name);
@@ -130,7 +133,7 @@ const read=(p:InventoryCommand)=>inventoryReadActions.includes(p.action as typeo
 export async function executeInventoryOnPool(pool:RoleSqlPool,a:Session,p:InventoryCommand,admit:(c:RoleSqlClient)=>Promise<void>){
  const actor=envelope(a);let committing=false;
  async function one(q:InventoryCommand){
-  const reading=read(q),c=await pool.connect();let begun=false,commitStarted=false;
+  const reading=read(q),c=await pool.connect();let begun=false,commitStarted=false,reuse=false;
   try{
    await admit(c);await c.query("SET lock_timeout='2500ms'");
    const lock=await c.query<{pid:number}>((reading?'SELECT pg_advisory_lock_shared':'SELECT pg_advisory_lock')+'(1212568624,77),pg_backend_pid() AS pid');
@@ -143,9 +146,9 @@ export async function executeInventoryOnPool(pool:RoleSqlPool,a:Session,p:Invent
    if(!reading&&(v.state!=='COMMITTED'||v.requestId!==q.requestId||v.action!==q.action||v.code!==q.code||v.kind!=='INVENTORY'))throw Error('HF133_RESULT_DENIED');
    if(a.exp<=Date.now()/1000)throw Error('HF133_SESSION_DENIED');
    if(!reading){committing=true;commitStarted=true;}
-   await c.query('COMMIT');begun=false;return v;
+   await c.query('COMMIT');begun=false;if(reading)reuse=await cleanReadConnection(c,pid);return v;
   }catch(err){if(begun&&!commitStarted)try{await c.query('ROLLBACK');}catch{/* discarded */}throw err;}
-  finally{c.release(true);}
+  finally{c.release(!reuse);}
  }
  if(read(p))return one(p);
  let result:Record<string,unknown>|undefined;
@@ -160,8 +163,6 @@ export async function phase1Inventory(req:Request,e:Env,p:InventoryCommand){
  if(!phase1InventoryProfileAdmitted(e))throw Error('HF133_PROFILE_DENIED');
  assertEmployeeGatewayProfile(e);const a=readEmployeeSession(req,e),pwd=e.HFT_PHASE1_INVENTORY_PG_PASSWORD??'';
  if(pwd.length<16||pwd.length>4096||[e.HFT_EMPLOYEE_LOGIN_PG_PASSWORD,e.HFT_ROLE_PG_PASSWORD,e.HFT_STORES_PG_PASSWORD,e.HFT_PHASE1_DIRECT_PG_PASSWORD].includes(pwd))throw Error('HF133_CREDENTIAL_DENIED');
- const pg=createRequire(import.meta.url)('pg') as {Pool:new(o:Record<string,unknown>)=>RoleSqlPool&{end():Promise<void>}};
- const pool=new pg.Pool({host:e.HFT_ROLE_PG_HOST,port:5432,database:e.HFT_ROLE_PG_DATABASE,user:login,password:pwd,ssl:{rejectUnauthorized:true,servername:e.HFT_ROLE_PG_HOST,ca:e.HFT_ROLE_PG_CA_PEM,minVersion:'TLSv1.2'},max:1,connectionTimeoutMillis:4000,statement_timeout:12000,allowExitOnIdle:true});
- try{return await executeInventoryOnPool(pool,a,p,async c=>{assertVerifiedLiveTls(c,e.HFT_ROLE_PG_HOST!,5432);await admitInventoryCatalog(c,e,{db:e.HFT_ROLE_PG_DATABASE!,oid:'16397',provider:true});});}
- finally{await pool.end();}
+ const pool=warmPgPool('inventory',{host:e.HFT_ROLE_PG_HOST,port:5432,database:e.HFT_ROLE_PG_DATABASE,user:login,password:pwd,ssl:{rejectUnauthorized:true,servername:e.HFT_ROLE_PG_HOST,ca:e.HFT_ROLE_PG_CA_PEM,minVersion:'TLSv1.2'},max:1,connectionTimeoutMillis:4000,statement_timeout:12000,allowExitOnIdle:true});
+ return executeInventoryOnPool(pool,a,p,async c=>{assertVerifiedLiveTls(c,e.HFT_ROLE_PG_HOST!,5432);await admitInventoryCatalog(c,e,{db:e.HFT_ROLE_PG_DATABASE!,oid:'16397',provider:true});});
 }
