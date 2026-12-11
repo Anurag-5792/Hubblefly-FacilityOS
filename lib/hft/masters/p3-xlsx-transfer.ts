@@ -12,6 +12,7 @@ const utf8=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 export const MAX_XLSX_INPUT=2*1024*1024;
 const MAX_XLSX_UNCOMPRESSED=3*1024*1024;
 const MAX_SHEETS=8,MAX_ENTRIES=80,MAX_COLUMNS=40;
+export const MAX_DIRECT_IMPORT_ROWS=500;
 const xlsxMime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const XLSX_MIME=xlsxMime;
 function check(ok:unknown,code:string):asserts ok{
@@ -28,6 +29,8 @@ function xml(value:string):string{
   .replace(/"/g,'&quot;').replace(/'/g,'&apos;');
 }
 function unxml(value:string):string{
+ // Validate the encoded input, never reinterpret a decoded literal ampersand.
+ check(!/&(?!(?:amp|lt|gt|quot|apos|#x[0-9a-fA-F]+|#\d+);)/g.test(value),'XML_ENTITY_UNKNOWN');
  return value.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g,(_,part:string)=>{
   const named:Record<string,string>={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};
   if(Object.hasOwn(named,part))return named[part];
@@ -36,8 +39,6 @@ function unxml(value:string):string{
   check(Number.isInteger(cp)&&cp>0&&cp<=0x10ffff&&
    !(cp>=0xd800&&cp<=0xdfff),'XML_ENTITY_INVALID');
   return String.fromCodePoint(cp);
- }).replace(/&(?!(?:amp|lt|gt|quot|apos|#x[0-9a-fA-F]+|#\d+);)/g,()=>{
-  throw Error('XLSX_XML_ENTITY_UNKNOWN');
  });
 }
 function attrs(tag:string):Record<string,string>{
@@ -62,9 +63,9 @@ function cellText(value:string,row:number,column:number,header:boolean):string{
  return '<c r="'+name+'" t="inlineStr"'+(header?' s="1"':'')+
   '><is><t xml:space="preserve">'+xml(value)+'</t></is></c>';
 }
-function sheetXml(rows:readonly (readonly string[])[]):string{
+function sheetXml(rows:readonly (readonly string[])[],maxRows=64):string{
  // Fresh signed P3 LIST/REQUESTS can contain up to 50 rows plus header.
- check(rows.length<=64,'EXPORT_TOO_MANY_ROWS');
+ check(rows.length<=maxRows,'EXPORT_TOO_MANY_ROWS');
  const width=Math.max(1,...rows.map(x=>x.length));
  check(width<=MAX_COLUMNS,'EXPORT_TOO_MANY_COLUMNS');
  const lines=rows.map((row,r)=>'<row r="'+(r+1)+'">'+
@@ -124,7 +125,7 @@ const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
  '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'+
  '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/></cellXfs>'+
  '</styleSheet>';
-function workbook(sheets:readonly Readonly<{name:string;rows:readonly (readonly string[])[]}>[]):Uint8Array{
+function workbook(sheets:readonly Readonly<{name:string;rows:readonly (readonly string[])[]}>[],maxRows=64):Uint8Array{
  check(sheets.length>=1&&sheets.length<=MAX_SHEETS,'SHEET_COUNT_INVALID');
  const names=new Set<string>(), files:[string,string][]=[];
  const refs:string[]=[],rels:string[]=[],types:string[]=[];
@@ -139,7 +140,7 @@ function workbook(sheets:readonly Readonly<{name:string;rows:readonly (readonly 
    ' Target="worksheets/sheet'+(i+1)+'.xml"/>');
   types.push('<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml"'+
    ' ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
-  files.push(['xl/worksheets/sheet'+(i+1)+'.xml',sheetXml(sheet.rows)]);
+  files.push(['xl/worksheets/sheet'+(i+1)+'.xml',sheetXml(sheet.rows,maxRows)]);
  });
  const header='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
  files.push(['[Content_Types].xml',header+
@@ -294,7 +295,7 @@ function readStrings(xmlText:string|undefined):string[]{
  }
  return out;
 }
-function parseSheet(xmlText:string,strings:readonly string[]):string[][]{
+function parseSheet(xmlText:string,strings:readonly string[],maxRows=MAX_CSV_IMPORT_ROWS+8):string[][]{
  check(xmlText.length<=MAX_XLSX_UNCOMPRESSED,'XML_OVERSIZE');
  check(!/<(?:f|extLst)\b/i.test(xmlText),'FORMULA_OR_EXTENSION_DENIED');
  const sheet=xmlText.match(/<sheetData\b[^>]*>([\s\S]*?)<\/sheetData>/);
@@ -303,7 +304,7 @@ function parseSheet(xmlText:string,strings:readonly string[]):string[][]{
  for(const row of sheet[1].matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)){
   const rowIndex=Number(attrs(row[1]).r??lastRow+1);
   check(Number.isSafeInteger(rowIndex)&&rowIndex>lastRow&&
-   rowIndex<=MAX_CSV_IMPORT_ROWS+8,'WORKSHEET_ROW_RANGE_OR_ORDER');
+   rowIndex<=maxRows,'WORKSHEET_ROW_RANGE_OR_ORDER');
   lastRow=rowIndex;
   const cells:string[]=[],seen=new Set<number>();
   for(const cell of row[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
@@ -372,3 +373,8 @@ export async function previewP3ImportXlsx(data:Uint8Array,
  check(matrix.length>=2,'HEADER_AND_ONE_REAL_ROW_REQUIRED');
  return previewP3ImportCsv(csvEncode(matrix),kind,scope);
 }
+
+/** Bounded operational workbook reading; identical ZIP and OOXML validation. */
+export async function readDirectImportMatrix(data:Uint8Array):Promise<string[][]>{const entries=await unzip(data);const matrix=parseSheet(firstImportSheet(entries),readStrings(entries.get('xl/sharedStrings.xml')),MAX_DIRECT_IMPORT_ROWS+1);check(matrix.length>=2,'HEADER_AND_ONE_REAL_ROW_REQUIRED');return Array.from({length:matrix.length},(_,i)=>matrix[i]??[]);}
+export function directImportTemplate(headers:readonly string[],rows:readonly (readonly string[])[]=[]):Uint8Array{check(rows.length<=MAX_DIRECT_IMPORT_ROWS&&rows.every(r=>r.length===headers.length),'IMPORT_TEMPLATE_ROW_SHAPE_INVALID');return workbook([{name:'IMPORT',rows:[headers,...rows]}],MAX_DIRECT_IMPORT_ROWS+1);}
+export function directWorkbookExport(headers:readonly string[],rows:readonly (readonly string[])[]):Uint8Array{check(rows.length<=MAX_DIRECT_IMPORT_ROWS&&rows.every(r=>r.length===headers.length),'EXPORT_ROW_SHAPE_INVALID');return workbook([{name:'EXPORT',rows:[headers,...rows]}],MAX_DIRECT_IMPORT_ROWS+1);}

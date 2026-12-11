@@ -2,9 +2,9 @@ import './globals.css';
 import logo from './assets/hubblefly-official-logo.png';
 
 export const metadata = {
-  title: 'HFT-OS | Hubblefly Technologies Limited',
+  title: 'HFT-OS',
   icons: { icon: logo.src },
-  description: 'QR-first inventory and shopfloor web application'
+  description: 'HFT-OS — inventory and shopfloor operations'
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

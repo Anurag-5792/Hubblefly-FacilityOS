@@ -18,7 +18,7 @@ export default function StoresPage(){
    state:'UNAVAILABLE'}
  ];
  return <main className="masters-shell">
-  <header className="masters-head"><div><p className="eyebrow">Hubblefly FacilityOS · Phase 1</p>
+  <header className="masters-head"><div><p className="eyebrow">HFT-OS · Phase 1</p>
    <h1>Stores Operations</h1>
    <p>Production use requires an accepted database, genuine human approvals and tested stock transactions.
     No preview inventory counts are displayed. The source workbench validates requests only and does not save stock.</p></div>

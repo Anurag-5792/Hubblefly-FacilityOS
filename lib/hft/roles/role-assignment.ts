@@ -9,6 +9,7 @@ export const ROLE_CATALOG = [
  {id:'PROCUREMENT',label:'Procurement',permissions:['stock.read','procurement.manage','grn.prepare']},
  {id:'INVENTORY_AUDITOR',label:'Inventory Auditor',permissions:['stock.read','audit.read']},
  {id:'VIEWER',label:'Viewer',permissions:['stock.read']},
+ {id:'PLANNING_VIEWER',label:'Planning Viewer',permissions:['planning.read']},
 ] as const;
 /** Explicit, owner-controlled application CRUD. Never stock ledger, posting, approval or audit deletion. */
 export const CRUD_MODULES=[

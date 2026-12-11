@@ -21,8 +21,9 @@ const raw=(patch:Partial<Change>={}):Change=>({requestId:'00000000-0000-4000-800
  scope,roles:['VIEWER'],expectedRevision:0,effectiveFrom:now,effectiveTo:null,reason:'Internal role setup',...patch});
 const plan=(patch:Partial<Change>={},current=empty(),who=actor,auth=owner,target=employee,owners:Assignment[]=[owner])=>
  planChange(parseChange(raw(patch)),who,target,current,auth,owners,now);
-test('nine explicit application roles; no implicit stock permissions for administrators',()=>{
- assert.equal(ROLE_CATALOG.length,9);assert.equal(new Set(ROLE_CATALOG.map(r=>r.id)).size,9);
+test('ten explicit application roles; Planning Viewer has read-only planning permission',()=>{
+ assert.equal(ROLE_CATALOG.length,10);assert.equal(new Set(ROLE_CATALOG.map(r=>r.id)).size,10);
+ assert.deepEqual(permissionsFor(['PLANNING_VIEWER']),['planning.read']);
  assert.deepEqual(permissionsFor(['OWNER_ADMIN']),['audit.read','roles.manage','roles.manage-admin','roles.read']);
  assert.equal(permissionsFor(['VIEWER']).includes('stores.receive'),false);
 });

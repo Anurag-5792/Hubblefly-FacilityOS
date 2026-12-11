@@ -6,6 +6,7 @@
  * protected PostgreSQL writer may post any receipt, issue or transfer.
  */
 import {parseQuantity,formatQuantity} from '../domain/quantity.ts';
+import {literalUom} from '../domain/uom.ts';
 
 export const P0_KINDS=['IN','OUT','COUNT','TRANSFER'] as const;
 export type P0Kind=typeof P0_KINDS[number];
@@ -95,7 +96,7 @@ function item(raw:Record<string,unknown>,kind:P0Kind):P0Item{
   throw new Error('P0_SERIAL_UNIT_REQUIRED');
  return Object.freeze({itemCode:identifier(raw.itemCode,'ITEM'),
   productVersion:identifier(raw.productVersion,'PRODUCT_VERSION'),controlType:control,
-  uom:identifier(raw.uom,'UOM'),quantity:formatQuantity(micro),serialNo:serial,batchNo:batch});
+  uom:literalUom(raw.uom,'P0_UOM_INVALID'),quantity:formatQuantity(micro),serialNo:serial,batchNo:batch});
 }
 /**
  * Authoritative IDs and authentication MUST be verified by separately qualified
