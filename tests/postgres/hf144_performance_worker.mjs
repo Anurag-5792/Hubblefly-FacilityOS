@@ -337,7 +337,7 @@ try{
  await assert.rejects(()=>balances(manager),/HF133_SCOPE_DENIED/);
  // Compare actual HF143 and HF144 code against the same disposable database.
  const baseline='47cf4a611194c40732a26987f391496b29db74e5';
- const count=12;
+ const benchmarkCount=12;
  for(const [label,dir,path,login,execute,admit,command] of [
   ['inventory','../../lib/hft/stores/','lib/hft/stores/phase1-inventory-backend.ts','hft_r1_phase1_inventory_np_login',executeInventoryOnPool,admitInventoryCatalog,{action:'BALANCES',...scope,query:'',locationId:'',after:''}],
   ['masters','../../lib/hft/live/','lib/hft/live/phase1-direct-backend.ts','hft_r1_phase1_np_login',executePhase1OnPool,admitPhase1Catalog,{action:'LIST',kind:'ITEM',...scope,query:'',after:''}]
@@ -350,14 +350,14 @@ try{
     let queries=0,connections=0;const p=new pg.Pool({host:fixture.socket,user:login,database:fixture.db,max:1});
     p.on('connect',()=>connections++);
     const wrapped={connect:async()=>{const c=await p.connect();return {query:(...args)=>{queries++;return c.query(...args);},release:(destroy)=>c.release(destroy)};}};
-    let last;const times=[];try{for(let i=0;i<count;i++){const start=performance.now();last=await exec(wrapped,owner,command,c=>admission(c,env,target));times.push(performance.now()-start);}}finally{await p.end();}
+    let last;const times=[];try{for(let i=0;i<benchmarkCount;i++){const start=performance.now();last=await exec(wrapped,owner,command,c=>admission(c,env,target));times.push(performance.now()-start);}}finally{await p.end();}
     return {queries,connections,elapsedMs:Math.round(times.reduce((a,b)=>a+b,0)),medianMs:Math.round(times.sort((a,b)=>a-b)[Math.floor(times.length/2)]*10)/10,last};
    }
    const old=await measure(runOld,admitOld),fresh=await measure(execute,admit);
-   assert.deepEqual(fresh.last,old.last);assert.equal(old.connections,count);assert.equal(fresh.connections,1);assert.ok(fresh.queries<old.queries);
+   assert.deepEqual(fresh.last,old.last);assert.equal(old.connections,benchmarkCount);assert.equal(fresh.connections,1);assert.ok(fresh.queries<old.queries);
    const {last:oldLast,...b}=old,{last:freshLast,...n}=fresh;assert.deepEqual(oldLast,freshLast);
-   console.log('HF144_NATIVE_PERF='+JSON.stringify({label,count,before:b,after:n}));
+   console.log('HF144_NATIVE_PERF='+JSON.stringify({label,benchmarkCount,before:b,after:n}));
   }finally{fs.unlinkSync(fileURLToPath(tmp));}
  }
- console.log('HF133_DIRECT_INVENTORY_TRANSPORT=PASS; signed cross-company sessions, opening admission, transfer, count observation, positive/negative reconciliation, version separation, literal UOM, replay, insufficient/stale/wrong-role denial, history, revocation');
+ console.log('HF133_DIRECT_INVENTORY_TRANSPORT=PASS; signed cross-company sessions, opening admission, transfer, benchmarkCount observation, positive/negative reconciliation, version separation, literal UOM, replay, insufficient/stale/wrong-role denial, history, revocation');
 }finally{await pool.end();await adminPool.end();await identity.end();await rolePool.end();}
