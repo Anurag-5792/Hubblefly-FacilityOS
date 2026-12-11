@@ -14,6 +14,7 @@ export const meta:Record<LiveKind,{plural:string;singular:string;id:string;desc:
  SITE:{plural:'Sites',singular:'site',id:'Site ID',desc:'Manage site identifiers and names.',icon:'site'}
 };
 const paths:Record<string,string>={
+ home:'M3 10l9-7 9 7v11h-6v-7H9v7H3z',
  people:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M22 21v-2a4 4 0 0 0-3-3.87 M17 3.13a4 4 0 0 1 0 7.75',
  box:'M12 3l9 5-9 5-9-5 9-5 M3 8v8l9 5 9-5V8 M12 13v8 M7.5 5.5l9 5',
  truck:'M2 5h13v12H2z M15 9h4l3 4v4h-7 M7 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M21 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
