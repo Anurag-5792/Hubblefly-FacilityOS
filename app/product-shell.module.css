@@ -31,3 +31,41 @@
 @media(max-width:720px){.collapsedBrand .symbol{width:36px;height:20px}.collapsedBrand .mark{width:36px}.collapsedBrand strong{font-size:9px}.headerStart{gap:6px}.breadcrumb strong{font-size:11px}}
 
 .headerSignIn{min-height:36px;padding:6px 12px;gap:7px;white-space:nowrap;flex:none}.headerSignIn .googleMark{font-size:17px}@media(max-width:720px){.headerSignIn{font-size:12px;padding:6px 8px}}
+
+/* HF146 shared operational workspace: original brand, navy navigation, orange actions. */
+.shell.shell{--ink:#192b42;--muted:#61728a;--border:#dce4ed;--action:#b84d12;--accent:#ed762c;--rail:#14283f;grid-template-columns:244px minmax(0,1fr);background:#f4f6f9;color:var(--ink);font-size:14px;line-height:1.5}
+.shell.shell[data-sidebar-hidden=true]{grid-template-columns:minmax(0,1fr)}
+.shell .sidebar{background:#14283f;color:#e6edf5;border:0;box-shadow:none;padding:18px 12px;gap:0;height:100dvh}
+.shell .brandLink{padding:12px 10px;background:#fff;border-radius:8px;border:0;margin:0 0 12px}
+.brand{flex-direction:row;justify-content:flex-start;gap:10px;text-align:left}
+.brand .symbol{width:57px;height:31px}.brand .mark{width:57px}.brand strong{font-size:18px;letter-spacing:-.025em}
+.nav{gap:12px}.navGroup{display:grid;gap:3px}.navTitle{color:#91a4bb;font-size:10px;margin:8px 10px 5px;text-transform:uppercase;letter-spacing:.08em}
+.navLink,.navActive,.navUnavailable{min-height:39px;font-size:13px;padding:8px 10px;border-radius:6px;gap:10px;line-height:1.35}
+.navLink{color:#d1deea}.navLink:hover{color:#fff;background:#263e57}
+.navActive{background:#29445d;color:#fff;box-shadow:inset 3px 0 #f78b43;font-weight:700}
+.navUnavailable{color:#93a3b5}.railFooter{display:flex;align-items:flex-start;gap:8px;margin-top:auto;padding:14px 8px 0;border-top:1px solid #34495e;color:#aebfd1;font-size:11px}.railFooter svg{width:15px;height:15px;flex:none}
+.shell .topbar{min-height:64px;padding:10px 24px;border-color:#dce4ed;box-shadow:0 1px 0 #10213b05}
+.menuButton,.logout{color:#3b5068;border-color:#d5dfe9;border-radius:7px;min-height:36px}
+.menuButton:hover,.logout:hover{background:#edf2f7;color:#14283f}
+.breadcrumb{font-size:12px}.breadcrumb strong{color:#20354d}.account{gap:14px}
+.profile{font-size:13px}.profile small{font-size:10px;color:#61728a}.profile>span:nth-child(2){max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.avatar{background:#e9eff7;color:#294761;width:35px;height:35px}
+.headerSignIn{background:#ad4210;color:#fff;border:1px solid #ad4210;font-weight:700}.headerSignIn:hover{background:#92370c;color:#fff;border-color:#92370c}.headerSignIn .googleMark{background:#fff;border-radius:4px;padding:0 4px;font-size:16px}
+.content{padding:24px clamp(16px,2.4vw,36px) 36px;max-width:1760px}
+.heading{border-bottom:0;margin-bottom:20px;padding:0;gap:12px}.heading h1{font-size:28px;font-weight:740;letter-spacing:-.032em}.heading p{font-size:13px;line-height:1.5;color:#61728a}
+.welcome{background:#fff;border:1px solid #dce4ed;border-radius:10px;padding:24px;margin-bottom:16px;box-shadow:0 2px 5px #10213b06}
+.welcome h2{font-size:25px;color:#14283f}.eyebrow{color:#9d420f;letter-spacing:.09em}.scopeBadge{color:#1e6949;background:#eaf6ee;border:1px solid #cfe6d7}
+.dashboardSummary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 28px}
+.dashboardSummary>div{display:grid;gap:6px;background:#fff;border:1px solid #dce4ed;border-radius:9px;padding:16px;min-width:0}
+.dashboardSummary span{color:#586c83;font-size:12px;font-weight:650}.dashboardSummary strong{font-size:27px;line-height:1.2;color:#14283f;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.dashboardSummary .summaryText{font-size:21px}.dashboardSummary small{color:#64758b;font-size:11px}
+.sectionTitle h2{font-size:18px;color:#20354d;margin:0}.appGroup{margin:0 0 20px}.appGroup>h3{font-size:12px;font-weight:750;color:#61728a;letter-spacing:.045em;text-transform:uppercase;margin:0 0 9px}
+.appGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.appCard{display:flex;flex-direction:row;align-items:flex-start;gap:13px;min-height:112px;padding:16px;border-radius:9px;box-shadow:0 1px 3px #14283f05}
+.appCard:hover{border-color:#d8915f;box-shadow:0 3px 10px #14283f0b}.appIcon{flex:none;width:38px;height:38px;border-radius:8px;background:#edf2f8;color:#35546e}
+.appCardBody{min-width:0;flex:1;display:grid;gap:5px}.appCard h4{margin:0;font-size:14px;line-height:1.4;font-weight:700;color:#20354d}.appCard p{margin:0;font-size:12px;line-height:1.5;color:#61728a}.moduleState{margin:1px 0 0;color:#9d420f;font-size:11px;font-weight:700}.cardArrow{color:#8194a8;flex:none;margin-top:8px}.cardArrow svg{width:16px;height:16px}
+.feedback{border-color:#e7d5bc;color:#66491f;background:#fffbf1}
+.loginFooter{color:#61728a;margin-top:16px;border-top:1px solid #dce4ed;padding:18px 0 4px}.loginFooter a{color:#526881;text-underline-offset:3px}
+.skipLink{position:fixed;z-index:100;top:-100px;left:16px;background:#fff;border:2px solid #b84d12;border-radius:6px;color:#14283f;padding:10px 16px}.skipLink:focus{top:8px}
+.shell :is(a,button,input,select,textarea):focus-visible{outline:2px solid #bf551d;outline-offset:3px}
+.collapsedBrand .brand{gap:5px}.collapsedBrand .symbol{width:42px;height:23px}.collapsedBrand .mark{width:42px}.collapsedBrand strong{font-size:13px}
+@media(max-width:1100px){.shell.shell{grid-template-columns:218px minmax(0,1fr)}.shell.shell[data-sidebar-hidden=true]{grid-template-columns:minmax(0,1fr)}.content{padding:20px}.appGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){.appGrid{grid-template-columns:1fr}}
+@media(max-width:720px){.shell.shell{display:block}.shell .sidebar{position:relative;max-height:55vh;height:auto;min-height:0;padding:12px}.railFooter{display:none}.shell .topbar{padding:8px 12px;min-height:56px}.headerStart,.account{gap:8px}.content{padding:16px 12px 26px}.heading h1{font-size:23px}.dashboardSummary{grid-template-columns:1fr;gap:8px;margin-bottom:20px}.dashboardSummary>div{padding:12px}.dashboardSummary strong{font-size:23px}.welcome{padding:16px;align-items:flex-start}.welcome h2{font-size:21px}.appGrid{grid-template-columns:1fr}.appCard{min-height:90px;padding:13px}.collapsedBrand .symbol{width:32px;height:18px}.collapsedBrand .mark{width:32px}.collapsedBrand strong{font-size:11px}.breadcrumb strong{max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
