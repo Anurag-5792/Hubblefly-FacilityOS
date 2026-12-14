@@ -1,13 +1,18 @@
 /** Presentation context only. All protected operations recheck server authority. */
-export type ProductContext={employeeId:string;fullName?:string;email?:string;legalEntityId:string;siteId:string;expiresAt:number;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[];masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;qrMediaEnabled?:boolean;grnWorkflowAvailable?:boolean;stockReadEnabled?:boolean;employeeCountEnabled?:boolean;manufacturingVersionsEnabled?:boolean;phase1DirectEnabled?:boolean;phase1InventoryEnabled?:boolean;planningReadEnabled?:boolean;state?:string};
+export type SharedOperationalScope={legalEntityId:string;siteId:string;warehouseId:string;role:string};
+export type ProductContext={employeeId:string;fullName?:string;email?:string;legalEntityId:string;siteId:string;expiresAt:number;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[];masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;qrMediaEnabled?:boolean;grnWorkflowAvailable?:boolean;stockReadEnabled?:boolean;employeeCountEnabled?:boolean;manufacturingVersionsEnabled?:boolean;phase1DirectEnabled?:boolean;phase1InventoryEnabled?:boolean;planningReadEnabled?:boolean;sharedScopes?:SharedOperationalScope[];state?:string};
 async function fetchProductContext():Promise<ProductContext|null>{
  const r=await fetch('/api/hft/employee-account',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'})});
  if(r.status===401||r.status===403)return null;
  if(!r.ok)throw Error('Workspace unavailable');
  const a=await r.json() as ProductContext;
  if(!a||typeof a.employeeId!=='string'||typeof a.legalEntityId!=='string'||typeof a.siteId!=='string'||!Number.isFinite(a.expiresAt)||a.expiresAt<=Date.now()/1000||!Array.isArray(a.registrationWarehouses)||!Array.isArray(a.scopes)||a.scopes.some(s=>typeof s.warehouseId!=='string'||!Array.isArray(s.permissions)))throw Error('Workspace unavailable');
- if(a.phase1DirectEnabled&&!a.registrationWarehouses.length&&!a.scopes.some(s=>s.permissions.includes('planning.read'))){
-  try{const p=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'})});if(p.ok){const c=await p.json();a.planningReadEnabled=c.state==='CONTEXT_VERIFIED'&&Array.isArray(c.sharedScopes)&&c.sharedScopes.some((x:{role?:string})=>x.role==='PLANNING_VIEWER');}}catch{/* no inferred authority */}
+ if(a.phase1DirectEnabled&&!a.registrationWarehouses.length){
+  try{const p=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'})});if(p.ok){const c=await p.json();
+   if(c.state==='CONTEXT_VERIFIED'&&Array.isArray(c.sharedScopes)&&c.sharedScopes.every((x:Partial<SharedOperationalScope>)=>x&&typeof x.legalEntityId==='string'&&typeof x.siteId==='string'&&typeof x.warehouseId==='string'&&typeof x.role==='string')){
+    a.sharedScopes=c.sharedScopes as SharedOperationalScope[];a.planningReadEnabled=a.sharedScopes.some(x=>x.role==='PLANNING_VIEWER');
+   }
+  }}catch{/* no inferred authority; undefined means not verified */}
  }
  return a;
 }
@@ -27,12 +32,12 @@ export function canOpenModule(a:ProductContext,path:string){
  case '/masters/governed':return admin&&(a.masterReadEnabled===true||a.governedMastersEnabled===true)||a.governedMastersEnabled===true&&(permits(a,'module.ITEMS.read')||permits(a,'module.SUPPLIERS.read'));
  case '/masters/catalog':return a.masterReadEnabled===true&&admin;
  case '/stores/identity':return a.qrMediaEnabled===true&&a.scopes.some(s=>s.permissions.length>0);
- case '/stores/receiving':case '/stores/grn':return a.grnWorkflowAvailable===true&&a.scopes.some(s=>s.permissions.length>0);
- case '/stores/inventory':return a.stockReadEnabled===true&&permits(a,'stock.read');
+ case '/stores/receiving':case '/stores/grn':return a.phase1InventoryEnabled===true||a.grnWorkflowAvailable===true&&a.scopes.some(s=>s.permissions.length>0);
+ case '/stores/inventory':return a.phase1InventoryEnabled===true||a.stockReadEnabled===true&&permits(a,'stock.read');
  case '/stores/direct':return a.phase1InventoryEnabled===true;
  case '/mis':return a.phase1DirectEnabled===true&&(admin||permits(a,'planning.read')||a.planningReadEnabled===true);
  case '/masters/direct':return a.phase1DirectEnabled===true;
- case '/stores/count':return a.employeeCountEnabled===true&&permits(a,'stock.read');
+ case '/stores/count':return a.phase1InventoryEnabled===true||a.employeeCountEnabled===true&&permits(a,'stock.read');
  default:return false;
  }
 }
