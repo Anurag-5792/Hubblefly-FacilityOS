@@ -1,6 +1,7 @@
 -- Return exact authorized source sheet headers and positional cells. No canonical master or stock mutation.
 BEGIN;
-DO $target$ BEGIN
+DO $target$
+BEGIN
  IF current_database()<>'hft_r1_retained_masters_np077' OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>'16397' OR current_setting('server_version_num')<>'180007' OR pg_is_in_recovery() OR session_user<>'hft_r1_retained_masters_np077_owner' THEN RAISE EXCEPTION 'HF155_TARGET_DENIED'; END IF;
 END $target$;
 SELECT pg_advisory_xact_lock(1212568624,77);
