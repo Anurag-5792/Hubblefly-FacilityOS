@@ -47,7 +47,7 @@ export default function IssueWorkspace({scope,items,recipients,refresh,disabled,
  }
  return <section className="panel">
  <h2>Issue Material / SFG</h2>
- <p>Issue actual available material to an authorized employee. SFGs use their own admitted item/version, batch and serial identity. An issue transfers stock to employee custody; it is not a production-consumption or external-dispatch posting.</p>
+ <p>Item Assignment: issue actual available material to an authorized employee. SFGs use their own admitted item/version, batch and serial identity. An issue transfers stock to employee custody; it is not a production-consumption or external-dispatch posting.</p>
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();search(query);}}><label>Find item or SFG<input maxLength={80} value={query} disabled={blocked} onChange={e=>setQuery(e.target.value)} placeholder="Item code or description"/></label><button type="submit" disabled={blocked}>Find item / SFG</button><button type="button" disabled={blocked} onClick={()=>search('SFG-')}>Show SFGs</button></form>
  <form className={s.form} onSubmit={e=>{e.preventDefault();void submit();}}>
  <label>Item / active version<select required disabled={blocked} value={selection} onChange={e=>{setSelection(e.target.value);setCursor('');setAccountId('');setQuantity('');}}><option value="">Select item or SFG</option>{items.map(i=><option key={itemKey(i)} value={itemKey(i)}>{i.description||'Name not recorded'} — {i.code} / {i.productVersion}</option>)}</select></label>

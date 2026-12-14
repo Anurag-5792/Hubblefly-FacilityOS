@@ -37,13 +37,13 @@ export default function DirectInventory(){
  return <Suspense fallback={<WorkspaceShell title="Inventory & Stores" section="Operations / Inventory" description="Loading your assigned workspace" active="/stores/direct" links={[]} session={null}><p role="status">Loading inventory workspace…</p></WorkspaceShell>}><DirectInventoryWorkspace/></Suspense>;
 }
 function DirectInventoryWorkspace(){
- const searchParams=useSearchParams(),view=normalizeStoresView(searchParams.get('view'));const requestedScope=searchParams.get('scope')??'';const requestedItem=searchParams.get('item')??'';const initialItem=/^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$/.test(requestedItem)?requestedItem:'';const explicitView=searchParams.has('view');
+ const searchParams=useSearchParams(),view=normalizeStoresView(searchParams.get('view'));const requestedScope=searchParams.get('scope')??'';const requestedItem=searchParams.get('item')??'';const initialItem=/^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$/.test(requestedItem)?requestedItem:'';const explicitView=searchParams.has('view');const openingFromRegister=searchParams.get('admit')==='opening'&&!!initialItem;
  const [ctx,setCtx]=useState<ProductContext|null>(null),[scopes,setScopes]=useState<Scope[]>([]),[selected,setSelected]=useState('');
  const [tab,setTab]=useState<'BALANCES'|'HISTORY'|'INVOICES'|'CUSTODY'|'SOURCE'|'ISSUE'>(storesTab(view)),[query,setQuery]=useState(''),[search,setSearch]=useState(''),[locationFilter,setLocationFilter]=useState(''),[after,setAfter]=useState(''),[more,setMore]=useState(false),[refresh,setRefresh]=useState(0);
  const [listState,setListState]=useState<ListState>('loading');
  const [accounts,setAccounts]=useState<Account[]>([]),[history,setHistory]=useState<Operation[]>([]),[items,setItems]=useState<Item[]>([]),[locations,setLocations]=useState<Location[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[recipients,setRecipients]=useState<Recipient[]>([]),[destinationLocations,setDestinationLocations]=useState<Location[]>([]),[catalogFilter,setCatalogFilter]=useState(''),[catalogSearch,setCatalogSearch]=useState(initialItem.slice(0,80));
  const [editor,setEditor]=useState<Editor|null>(null),[openingImport,setOpeningImport]=useState(false),[importRunning,setImportRunning]=useState(false),[busy,setBusy]=useState(false),[pending,setPending]=useState<Pending|null>(null),[message,setMessage]=useState('Checking authorized inventory access…');
- const lock=useRef(false),work=useRef<AbortController|null>(null);
+ const lock=useRef(false),work=useRef<AbortController|null>(null),openingLinkApplied=useRef('');
  const scope=scopes.find(x=>scopeKey(x)===selected),canManage=!!scope&&scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE'].includes(r)),canCount=!!scope&&scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE','STORES_OPERATOR','STORES_CHECKER','INVENTORY_AUDITOR'].includes(r));
  const canIssue=!!scope&&scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE','STORES_OPERATOR'].includes(r));
  const transferTargets=scope?scopes.filter(x=>x.legalEntityId===scope.legalEntityId&&x.warehouseId!==scope.warehouseId&&x.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE'].includes(r))):[];
@@ -96,7 +96,8 @@ function DirectInventoryWorkspace(){
   else if(editor.action==='WAREHOUSE_TRANSFER'&&editor.account){if(!destinationScope)return;const a=editor.account;void write(editor.action,a.code,{sourceAccountId:a.accountId,expectedVersion:a.accountVersion,uom:a.uom,quantity:editor.quantity,destinationLocation:editor.destinationLocation,destinationSiteId:destinationScope.siteId,destinationWarehouseId:destinationScope.warehouseId});}
   else if(editor.account){const a=editor.account;void write(editor.action,a.code,{sourceAccountId:a.accountId,expectedVersion:a.accountVersion,uom:a.uom,quantity:editor.quantity,...(editor.action==='TRANSFER'?{destinationLocation:editor.destinationLocation}:editor.action==='ISSUE'?{employeeId:editor.employeeId,recipientHomeEntity:editor.recipientHomeEntity,purpose:editor.purpose,workOrderId:editor.workOrderId}:{})});}
  }
- useEffect(()=>{setTab(storesTab(view));setAfter('');setEditor(null);setOpeningImport(false);if(view==='issue')setCatalogSearch(initialItem.slice(0,80));},[view,initialItem]);
+ useEffect(()=>{setTab(storesTab(view));setAfter('');setEditor(null);setOpeningImport(false);if(view==='issue'||view==='invoices'||openingFromRegister)setCatalogSearch(initialItem.slice(0,80));},[view,initialItem,openingFromRegister]);
+ useEffect(()=>{if(!openingFromRegister||!canManage||!requestedScope||selected!==requestedScope||openingLinkApplied.current===requestedScope+':'+initialItem)return;openingLinkApplied.current=requestedScope+':'+initialItem;setTab('BALANCES');setCatalogSearch(initialItem.slice(0,80));setCatalogFilter(initialItem.slice(0,80));setEditor({...blank});setMessage('Review the verified current physical quantity, good condition, exact location and tracking before admitting opening stock.');},[openingFromRegister,canManage,requestedScope,selected,initialItem]);
  const canMutate=!!ctx&&!busy&&!pending&&!importRunning;
  const owner=!!ctx?.registrationWarehouses.length;
  const disable=busy||!!pending||importRunning;

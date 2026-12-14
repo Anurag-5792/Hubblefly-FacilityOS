@@ -59,7 +59,7 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
  }
  if(!['EMPLOYEE','ITEM','SUPPLIER','LOCATION','WAREHOUSE'].includes(String(p.kind)))throw Error('HF132_KIND_DENIED');
  const kind=p.kind as DirectKind;
- if(action==='LIST'){exactKeys(p,[...common,'kind','query','after']);return {action,...scope,kind,query:text(p.query,80,true),after:text(p.after,128,true)};}
+ if(action==='LIST'){const withGroup=kind==='ITEM'&&Object.hasOwn(p,'itemGroup');exactKeys(p,[...common,'kind','query','after',...(withGroup?['itemGroup']:[])]);return {action,...scope,kind,query:text(p.query,80,true),after:text(p.after,128,true),...(withGroup?{itemGroup:text(p.itemGroup,128,true)}:{})};}
  if(typeof action!=='string'||!['CREATE','EDIT','DEACTIVATE','CREATE_SHARED','SHARE_ROLE','REVOKE_SHARED','CREATE_VERSION','ACTIVATE_VERSION','RETIRE_VERSION','LOCATION_MOVE','LOCATION_DEACTIVATE','LOCATION_REACTIVATE'].includes(action)||typeof p.requestId!=='string'||!uuid.test(p.requestId)||typeof p.expectedVersion!=='string'||!/^(0|[1-9][0-9]{0,15})$/.test(p.expectedVersion)||!Number.isSafeInteger(Number(p.expectedVersion)))throw Error('HF132_INPUT_DENIED');
  const keys=[...common,'kind','code','requestId','expectedVersion'],r:DirectCommand={action,...scope,kind,code:identifier(p.code),requestId:p.requestId,expectedVersion:p.expectedVersion};
  const add=(name:string,max:number)=>{keys.push(name);r[name]=text(p[name],max);};
@@ -89,7 +89,7 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
  }else{
   if(!['CREATE','EDIT'].includes(action))throw Error('HF132_ACTION_DENIED');
   if(kind==='ITEM'){add('description',500);if(action==='CREATE'){add('uom',40);keys.push('tracking');if(!['NONE','BATCH','SERIAL','BATCH_SERIAL'].includes(String(p.tracking))||r.uom!==r.uom.trim())throw Error('HF132_INPUT_DENIED');r.tracking=p.tracking as string;}}
-  else add('legalName',500);
+  else {add('legalName',500);if(Object.hasOwn(p,'supplierContact')){keys.push('supplierContact');if(typeof p.supplierContact!=='string'||p.supplierContact.length>2000)throw Error('HF158_CONTACT_DENIED');const c=object(JSON.parse(p.supplierContact));exactKeys(c,['contactPerson','mobile','email','address','gstNumber']);const contact={contactPerson:text(c.contactPerson,160,true).trim(),mobile:text(c.mobile,32,true).trim(),email:text(c.email,254,true).trim(),address:text(c.address,500,true).trim(),gstNumber:text(c.gstNumber,15,true).trim().toUpperCase()};if(contact.email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contact.email)||contact.mobile&&!/^[+0-9() .-]{7,32}$/.test(contact.mobile)||contact.gstNumber&&!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(contact.gstNumber))throw Error('HF158_CONTACT_DENIED');r.supplierContact=JSON.stringify(contact);}}
  }
  exactKeys(p,keys);return r;
 }
