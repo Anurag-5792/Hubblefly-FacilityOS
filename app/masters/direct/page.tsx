@@ -31,7 +31,7 @@ export default function DirectMasterPage(){
  const [form,setForm]=useState(blank),[editing,setEditing]=useState<Row|null>(null),[open,setOpen]=useState(false),[shared,setShared]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('Checking employee access…');
  const [versionItem,setVersionItem]=useState<Row|null>(null),[versionKind,setVersionKind]=useState('STOCK'),[newVersion,setNewVersion]=useState(''),[versionState,setVersionState]=useState('ACTIVE'),[importOpen,setImportOpen]=useState(false),[importRunning,setImportRunning]=useState(false);
  const [pending,setPending]=useState<{requestId:string;hostEntity:string;hostSite:string;hostWarehouse:string}|null>(null);
- const locked=useRef(false),work=useRef<AbortController|null>(null);
+ const locked=useRef(false),work=useRef<AbortController|null>(null),candidateEpoch=useRef(0);
  const scope=scopes.find(x=>scopeKey(x)===selected),owner=!!context&&!!scope&&!scope.role&&context.registrationWarehouses.includes(scope.warehouseId)&&scope.legalEntityId===context.legalEntityId&&scope.siteId===context.siteId;
  const storesMaster=!!scope&&(scope.roles??(scope.role?[scope.role]:[])).includes('STORES_IN_CHARGE');
  const canWriteKind=owner||storesMaster&&['ITEM','SUPPLIER'].includes(kind);
@@ -49,13 +49,14 @@ export default function DirectMasterPage(){
    if(/^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$/.test(candidate)){
     setKind('ITEM');setQuery(candidate.slice(0,80));setSearch(candidate.slice(0,80));setAfter('');
     if(!chosen.role||((chosen.roles??[chosen.role]).includes('STORES_IN_CHARGE'))){
+     const generation=++candidateEpoch.current;
      try{const v=await request({action:'INVENTORY_REGISTER',hostEntity:chosen.legalEntityId,hostSite:chosen.siteId,hostWarehouse:chosen.warehouseId,recordType:'ITEM',itemCode:candidate,query:'',offset:'0'},c.signal);
-      if(c.signal.aborted)return;const matches=v.state==='REGISTER_VERIFIED'&&Array.isArray(v.rows)?v.rows.filter((r:{recordType?:string;code?:string})=>r.recordType==='ITEM'&&r.code===candidate):[];
+      if(c.signal.aborted||generation!==candidateEpoch.current)return;const matches=v.state==='REGISTER_VERIFIED'&&Array.isArray(v.rows)?v.rows.filter((r:{recordType?:string;code?:string})=>r.recordType==='ITEM'&&r.code===candidate):[];
       if(matches.length===1&&matches[0].masterPresent===false&&typeof matches[0].name==='string'){
        const t=String(matches[0].tracking??'').toUpperCase().replace(/[^A-Z]/g,''),tracking=t==='BATCHSERIAL'||t==='SERIALBATCH'?'BATCH_SERIAL':['BATCH','SERIAL','NONE'].includes(t)?t:'';
        setForm({...blank,code:candidate,description:matches[0].name,tracking,uom:''});setOpen(true);setMessage('Review the captured candidate. Enter the actual literal UOM and confirm the tracking type before creating its master.');
       }else setMessage('Review the existing item and its active stock identity. Do not create duplicate masters.');
-     }catch{if(!c.signal.aborted)setMessage('Candidate read unavailable. Use the verified item master search.');}
+     }catch{if(!c.signal.aborted&&generation===candidateEpoch.current)setMessage('Candidate read unavailable. Use the verified item master search.');}
     }
    }
   })().catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{c.abort();work.current?.abort();};
@@ -71,7 +72,7 @@ export default function DirectMasterPage(){
  },[selected,kind,search,after,revision,scopes,itemGroup]);
  useEffect(()=>{if(kind!=='ITEM'||open||busy||importRunning||!context)return;const refresh=()=>{if(document.visibilityState==='visible')setRevision(n=>n+1);};window.addEventListener('focus',refresh);const timer=setInterval(refresh,30000);return()=>{window.removeEventListener('focus',refresh);clearInterval(timer);};},[kind,open,busy,importRunning,context]);
  function setField(k:keyof typeof blank,v:string){setForm(x=>({...x,[k]:v}));}
- function reset(){setVersionItem(null);setOpen(false);setEditing(null);setShared(false);setHostRoles(['STORES_OPERATOR']);setForm(blank);}
+ function reset(){candidateEpoch.current++;setVersionItem(null);setOpen(false);setEditing(null);setShared(false);setHostRoles(['STORES_OPERATOR']);setForm(blank);}
  function edit(r:Row){setEditing(r);setShared(!!r.homeEntity&&r.homeEntity!==scope?.legalEntityId);setHostRoles(r.sharedRoles?.length?r.sharedRoles:r.sharedRole&&ordinaryRoles.includes(r.sharedRole as OrdinaryRole)?[r.sharedRole as OrdinaryRole]:['STORES_OPERATOR']);setForm({...blank,code:r.code,fullName:r.fullName??'',department:r.department??'',designation:r.designation??'',email:r.email??'',homeEntity:r.homeEntity??'',homeSite:r.homeSite??'',description:r.description??'',uom:r.uom??'',tracking:r.tracking??'NONE',legalName:r.legalName??'',contactPerson:r.contact?.contactPerson??'',mobile:r.contact?.mobile??'',supplierEmail:r.contact?.email??'',address:r.contact?.address??'',gstNumber:r.contact?.gstNumber??'',displayName:r.displayName??'',parentLocation:r.parentLocation??''});setOpen(true);}
  async function submit(action:string){
   if(!canWriteKind||!params||locked.current||pending||importRunning)return;
