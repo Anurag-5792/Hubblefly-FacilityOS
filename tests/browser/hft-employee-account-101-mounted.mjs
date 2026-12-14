@@ -66,7 +66,7 @@ try{
  await send('Page.enable');await send('Runtime.enable');await send('Page.addScriptToEvaluateOnNewDocument',{source:mock});await send('Page.navigate',{url:base+'/employee/account'});
  await wait(()=>has('Sign in with your registered email.'),'SIGNED_OUT');
  await run('sessionStorage.setItem("hf101-mode","pending")');await send('Page.reload');
- await wait(()=>has('Awaiting role assignment.'),'PENDING_ROLE');
+ await wait(()=>has('No home-company role assigned'),'PENDING_ROLE');
  assert.ok(await has('Synthetic Employee A'));assert.equal(await run('[...document.querySelectorAll("a")].every(a=>a.getAttribute("href")!=="/settings/users-roles")'),true);
  assert.equal(await has('Employee email registration'),false);assert.equal(await has('Synthetic Owner'),false);
  await run('sessionStorage.setItem("hf101-mode","owner")');await send('Page.reload');

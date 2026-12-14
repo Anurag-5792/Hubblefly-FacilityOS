@@ -37,11 +37,11 @@ export default function DirectInventory(){
  return <Suspense fallback={<WorkspaceShell title="Inventory & Stores" section="Operations / Inventory" description="Loading your assigned workspace" active="/stores/direct" links={[]} session={null}><p role="status">Loading inventory workspace…</p></WorkspaceShell>}><DirectInventoryWorkspace/></Suspense>;
 }
 function DirectInventoryWorkspace(){
- const searchParams=useSearchParams(),view=normalizeStoresView(searchParams.get('view'));const requestedItem=searchParams.get('item')??'';const initialItem=/^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$/.test(requestedItem)?requestedItem:'';
+ const searchParams=useSearchParams(),view=normalizeStoresView(searchParams.get('view'));const requestedScope=searchParams.get('scope')??'';const requestedItem=searchParams.get('item')??'';const initialItem=/^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$/.test(requestedItem)?requestedItem:'';
  const [ctx,setCtx]=useState<ProductContext|null>(null),[scopes,setScopes]=useState<Scope[]>([]),[selected,setSelected]=useState('');
  const [tab,setTab]=useState<'BALANCES'|'HISTORY'|'INVOICES'|'CUSTODY'|'SOURCE'|'ISSUE'>(storesTab(view)),[query,setQuery]=useState(''),[search,setSearch]=useState(''),[locationFilter,setLocationFilter]=useState(''),[after,setAfter]=useState(''),[more,setMore]=useState(false),[refresh,setRefresh]=useState(0);
  const [listState,setListState]=useState<ListState>('loading');
- const [accounts,setAccounts]=useState<Account[]>([]),[history,setHistory]=useState<Operation[]>([]),[items,setItems]=useState<Item[]>([]),[locations,setLocations]=useState<Location[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[recipients,setRecipients]=useState<Recipient[]>([]),[destinationLocations,setDestinationLocations]=useState<Location[]>([]),[catalogFilter,setCatalogFilter]=useState(''),[catalogSearch,setCatalogSearch]=useState(initialItem);
+ const [accounts,setAccounts]=useState<Account[]>([]),[history,setHistory]=useState<Operation[]>([]),[items,setItems]=useState<Item[]>([]),[locations,setLocations]=useState<Location[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[recipients,setRecipients]=useState<Recipient[]>([]),[destinationLocations,setDestinationLocations]=useState<Location[]>([]),[catalogFilter,setCatalogFilter]=useState(''),[catalogSearch,setCatalogSearch]=useState(initialItem.slice(0,80));
  const [editor,setEditor]=useState<Editor|null>(null),[openingImport,setOpeningImport]=useState(false),[importRunning,setImportRunning]=useState(false),[busy,setBusy]=useState(false),[pending,setPending]=useState<Pending|null>(null),[message,setMessage]=useState('Checking authorized inventory access…');
  const lock=useRef(false),work=useRef<AbortController|null>(null);
  const scope=scopes.find(x=>scopeKey(x)===selected),canManage=!!scope&&scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE'].includes(r)),canCount=!!scope&&scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE','STORES_OPERATOR','STORES_CHECKER','INVENTORY_AUDITOR'].includes(r));
@@ -53,7 +53,7 @@ function DirectInventoryWorkspace(){
  useEffect(()=>{const c=new AbortController();try{const raw=sessionStorage.getItem('hf133.pending');if(raw)setPending(JSON.parse(raw));}catch{setMessage('Reconciliation storage unavailable.');}
   (async()=>{const a=await loadProductContext(c.signal);if(!a||a.phase1InventoryEnabled!==true)throw Error('Inventory access is not available. Sign in or contact your administrator.');
    const v=await post({action:'CONTEXT'},c.signal);if(v.state!=='CONTEXT_VERIFIED'||!Array.isArray(v.scopes)||!v.scopes.length)throw Error('No active inventory scope.');
-   if(c.signal.aborted)return;setCtx(a);setScopes(v.scopes);setSelected(scopeKey(v.scopes[0]));setMessage('Select a warehouse.');
+   if(c.signal.aborted)return;setCtx(a);setScopes(v.scopes);const chosen=requestedScope?v.scopes.find((x:Scope)=>scopeKey(x)===requestedScope):v.scopes[0];if(!chosen){setSelected('');throw Error('Requested warehouse is not authorized. Return to Inventory and select an authorized warehouse.');}setSelected(scopeKey(chosen));setMessage('Select a warehouse.');
   })().catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{c.abort();work.current?.abort();};
  },[]);
  useEffect(()=>{if(!ctx)return;const t=setTimeout(()=>{work.current?.abort();setCtx(null);setScopes([]);setAccounts([]);setHistory([]);setEditor(null);setMessage('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[ctx]);
@@ -96,7 +96,7 @@ function DirectInventoryWorkspace(){
   else if(editor.action==='WAREHOUSE_TRANSFER'&&editor.account){if(!destinationScope)return;const a=editor.account;void write(editor.action,a.code,{sourceAccountId:a.accountId,expectedVersion:a.accountVersion,uom:a.uom,quantity:editor.quantity,destinationLocation:editor.destinationLocation,destinationSiteId:destinationScope.siteId,destinationWarehouseId:destinationScope.warehouseId});}
   else if(editor.account){const a=editor.account;void write(editor.action,a.code,{sourceAccountId:a.accountId,expectedVersion:a.accountVersion,uom:a.uom,quantity:editor.quantity,...(editor.action==='TRANSFER'?{destinationLocation:editor.destinationLocation}:editor.action==='ISSUE'?{employeeId:editor.employeeId,recipientHomeEntity:editor.recipientHomeEntity,purpose:editor.purpose,workOrderId:editor.workOrderId}:{})});}
  }
- useEffect(()=>{setTab(storesTab(view));setAfter('');setEditor(null);setOpeningImport(false);if(view==='issue')setCatalogSearch(initialItem);},[view,initialItem]);
+ useEffect(()=>{setTab(storesTab(view));setAfter('');setEditor(null);setOpeningImport(false);if(view==='issue')setCatalogSearch(initialItem.slice(0,80));},[view,initialItem]);
  const canMutate=!!ctx&&!busy&&!pending&&!importRunning;
  const owner=!!ctx?.registrationWarehouses.length;
  const disable=busy||!!pending||importRunning;

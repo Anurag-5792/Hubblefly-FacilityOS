@@ -14,7 +14,7 @@ export default function EmployeeRecipientPicker({scope,recipients,value,onChange
  useEffect(()=>{const generation=++epoch.current;setRaw('');setQuery('');setStatus('');setBadge(null);setCamera(false);setBusy(false);lock.current=false;return()=>{epoch.current=generation+1;abort.current?.abort();};},[scopeKey]);
  useEffect(()=>{setBadge(null);},[value]);
  async function scan(text:string){
-  const a=active.current;if(a.disabled||lock.current)return;const code=text.trim();if(!code||code.length>512){setStatus('Enter or scan a valid employee QR or code.');return;}
+  const a=active.current;if(a.disabled||lock.current)return;const code=text.trim();a.onChange('');setBadge(null);if(!code||code.length>512){setStatus('Enter or scan a valid employee QR or code.');return;}
   lock.current=true;setBusy(true);const token=epoch.current,c=new AbortController();abort.current=c;
   try{
    let r=exactEmployeeLookup(code,a.recipients);

@@ -9,7 +9,7 @@ import s from '../../administration.module.css';
 type Scope={legalEntityId:string;siteId:string;warehouseId:string};
 type Item={code:string;description:string;productVersion:string;uom:string;tracking:string};
 type Saved={code:string;record:{revision:number;state:'DRAFT';stockChanged:false;externalEwayBillStatus:string;document:Omit<DispatchDocument,'lines'>&{lines:(DispatchLine&{itemName:string;tracking:string})[]}}};
-type Pending={requestId:string;hostEntity:string;hostSite:string;hostWarehouse:string};
+type Pending={requestId:string;hostEntity:string;hostSite:string;hostWarehouse:string;actorEntity?:string;actorEmployee?:string;command?:{code:string;expectedVersion:string;payload:string}};
 const key=(x:Scope)=>JSON.stringify([x.legalEntityId,x.siteId,x.warehouseId]),itemKey=(x:Item)=>JSON.stringify([x.code,x.productVersion]),storage='hf156.dispatch.pending';
 const titles:Record<DraftField,string>={documentType:'Document type',documentNumber:'Actual challan / invoice number (if assigned)',documentDate:'Document date',consignorName:'Consignor legal name',consignorAddress:'Consignor address',consignorGstin:'Consignor GSTIN (if applicable)',consigneeName:'Consignee legal name',consigneeAddress:'Delivery address',consigneeGstin:'Consignee GSTIN / UIN',placeOfSupply:'Place of supply',movementReason:'Reason for movement',transportMode:'Transport mode',transporterName:'Transporter name',transporterId:'Transporter ID',vehicleNo:'Vehicle registration',transportDocumentNo:'LR / transport document number',transportDocumentDate:'Transport document date',ewayBillNo:'Existing e-way bill number',ewayBillDate:'E-way bill date',ewayBillValidUntil:'Recorded validity date',movementReference:'Planned movement / external reference',remarks:'Remarks'};
 const dates=['documentDate','transportDocumentDate','ewayBillDate','ewayBillValidUntil'];
@@ -34,20 +34,45 @@ export default function DispatchWorkspace(){
  async function save(){
   if(!editor||!params||pending||lock.current||!ctx||ctx.expiresAt<=Date.now()/1000)return;
   let doc:DispatchDocument;try{doc=parseDispatchDocument(editor.document);if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$/.test(editor.code)||JSON.stringify(doc).length>6500)throw Error('invalid');}catch{setMessage('Check required party details, actual item identities, quantities and date formats.');return;}
-  lock.current=true;setBusy(true);const p={requestId:crypto.randomUUID(),...params};
+  lock.current=true;setBusy(true);const p:Pending={requestId:crypto.randomUUID(),...params,actorEntity:ctx.legalEntityId,actorEmployee:ctx.employeeId,command:{code:editor.code,expectedVersion:String(editor.revision),payload:JSON.stringify(doc)}};
   try{if(sessionStorage.getItem(storage)){setMessage('Resolve the previous operation first.');return;}sessionStorage.setItem(storage,JSON.stringify(p));setPending(p);
-   const v=await post('/api/hft/phase1-direct',{action:'DISPATCH_DRAFT_SAVE',kind:'DISPATCH_DOCUMENT',code:editor.code,expectedVersion:String(editor.revision),payload:JSON.stringify(doc),...p});
+   const v=await post('/api/hft/phase1-direct',{action:'DISPATCH_DRAFT_SAVE',kind:'DISPATCH_DOCUMENT',...p.command,requestId:p.requestId,...params});
    if(!mounted.current)return;if(v.state!=='COMMITTED'||v.durable!==true||v.requestId!==p.requestId||v.kind!=='DISPATCH_DOCUMENT'||v.code!==editor.code||v.after?.revision!==editor.revision+1||v.after?.state!=='DRAFT'||v.after?.stockChanged!==false)throw Error('Original save unconfirmed.');
    sessionStorage.removeItem(storage);setPending(null);setEditor(null);setRefresh(n=>n+1);setMessage('Dispatch preparation committed. No inventory posting or government issuance.');
   }catch(e){if(!mounted.current)return;if(e instanceof Failure&&([400,401,403,413,415,422].includes(e.status)||e.code==='HF132_REVISION_OR_DUPLICATE')){sessionStorage.removeItem(storage);setPending(null);setMessage('Save denied or revision changed. Refresh and review.');}else setMessage('Original save may have committed. Confirm its result before resubmitting.');}finally{lock.current=false;if(mounted.current)setBusy(false);}
  }
- async function reconcile(){if(!params||!pending||lock.current||pending.hostEntity!==params.hostEntity||pending.hostSite!==params.hostSite||pending.hostWarehouse!==params.hostWarehouse)return;lock.current=true;setBusy(true);try{const v=await post('/api/hft/phase1-direct',{action:'RECONCILE',...pending});if(!mounted.current)return;if(v.state==='COMMITTED'&&v.requestId===pending.requestId&&v.kind==='DISPATCH_DOCUMENT'){sessionStorage.removeItem(storage);setPending(null);setEditor(null);setRefresh(n=>n+1);}else setMessage('Original result not confirmed. Do not resubmit.');}catch{if(mounted.current)setMessage('Original result unavailable.');}finally{lock.current=false;if(mounted.current)setBusy(false);}}
+ async function reconcile(){
+  if(!params||!pending||!ctx||lock.current||pending.hostEntity!==params.hostEntity||pending.hostSite!==params.hostSite||pending.hostWarehouse!==params.hostWarehouse)return;
+  if(pending.command&&(pending.actorEntity!==ctx.legalEntityId||pending.actorEmployee!==ctx.employeeId)){setMessage('Sign in as the original employee to recover this save.');return;}
+  lock.current=true;setBusy(true);
+  try{
+   const fields={requestId:pending.requestId,...params};
+   let v=await post('/api/hft/phase1-direct',{action:'RECONCILE',...fields});
+   if(!mounted.current)return;
+   if(v.state==='NOT_FOUND'){
+    if(!pending.command){setMessage('Legacy request not found. Refresh the saved draft list before discarding the old local tracking record.');return;}
+    v=await post('/api/hft/phase1-direct',{action:'DISPATCH_DRAFT_SAVE',kind:'DISPATCH_DOCUMENT',...pending.command,...fields});
+    if(!mounted.current)return;
+    if(v.durable!==true)throw Error('Retry not confirmed');
+   }
+   if(v.state==='COMMITTED'&&v.requestId===pending.requestId&&v.kind==='DISPATCH_DOCUMENT'&&(!pending.command||(v.code===pending.command.code&&v.after?.revision===Number(pending.command.expectedVersion)+1&&v.after?.state==='DRAFT'&&v.after?.stockChanged===false))){
+    sessionStorage.removeItem(storage);setPending(null);setEditor(null);setRefresh(n=>n+1);setMessage('Original document save confirmed.');
+   }else setMessage('Original result not confirmed. Do not create a duplicate draft.');
+  }catch(e){if(mounted.current){if(e instanceof Failure&&e.code==='HF132_REVISION_CONFLICT'){setMessage('The original revision is no longer current. Confirm the original result and inspect the latest saved draft.');}else setMessage('Original result unavailable. Confirm again to retry the same request.');}}
+  finally{lock.current=false;if(mounted.current)setBusy(false);}
+ }
+ async function discardLegacy(){
+  if(!params||!pending||pending.command||lock.current||pending.hostEntity!==params.hostEntity||pending.hostSite!==params.hostSite||pending.hostWarehouse!==params.hostWarehouse)return;
+  if(!window.confirm('Discard only the old local tracking record if the server still has no record? Inspect saved drafts before creating a replacement.'))return;
+  lock.current=true;setBusy(true);
+  try{const v=await post('/api/hft/phase1-direct',{action:'RECONCILE',requestId:pending.requestId,...params});if(!mounted.current)return;if(v.state==='NOT_FOUND'){sessionStorage.removeItem(storage);setPending(null);setEditor(null);setRefresh(n=>n+1);setMessage('Old local tracking removed after server returned not found. Inspect saved drafts.');}else setMessage('Original request may have committed. Confirm it before continuing.');}catch{if(mounted.current)setMessage('Cannot confirm old request.');}finally{lock.current=false;if(mounted.current)setBusy(false);}
+ }
  function exportDraft(x:Saved){const d=x.record.document,keys=Object.keys(documentFields) as DraftField[];downloadWorkbook('HFT-OS-Dispatch-DRAFT-'+x.code,['Status','Reference','Revision',...keys.map(k=>titles[k]),'Item name','Item code','Version','UOM','Tracking','Quantity','HSN','Taxable value','Tax details','Planned batch','Planned serial'],d.lines.map(l=>['DRAFT - NOT FOR TRANSPORT',x.code,String(x.record.revision),...keys.map(k=>d[k]),l.itemName,l.itemCode,l.productVersion,l.uom,l.tracking,l.quantity,l.hsn,l.taxableValue,l.taxDetails,l.batch,l.serial]));}
  const disabled=busy||!!pending;
  return <WorkspaceShell session={ctx} title="Dispatch documents" section="Operations / Dispatch documents" description="Delivery challan preparation and external e-way bill reference register." active="/stores/dispatch" links={accountNavigation(!!ctx?.registrationWarehouses.length)}>
  <div className={s.stack}><div className={s.notice} role="status">{message}</div><section className="panel"><h2>Dispatch document preparation</h2><p>Save actual challan or invoice particulars, transport information and item lines with revision history. This does not release stock, issue a statutory challan or generate or validate an official e-way bill.</p><p>Record an existing e-way bill reference and dates. Government API generation is not connected. <a href="https://ewaybillgst.gov.in/" target="_blank" rel="noreferrer">Official e-way bill portal</a>.</p></section>
  {ctx&&scope&&<><section className="panel"><label>Warehouse<select value={selected} disabled={busy} onChange={e=>{setSelected(e.target.value);setEditor(null);setOffset(0);}}>{scopes.map(x=><option key={key(x)} value={key(x)}>{x.legalEntityId} / {x.siteId} / {x.warehouseId}</option>)}</select></label>
- {pending&&<div className={s.notice}>Original request requires confirmation. <button type="button" disabled={busy||pending.hostEntity!==he||pending.hostSite!==hs||pending.hostWarehouse!==hw} onClick={()=>void reconcile()}>Confirm original document save</button></div>}
+ {pending&&<div className={s.notice}>Original request requires confirmation. <button type="button" disabled={busy||pending.hostEntity!==he||pending.hostSite!==hs||pending.hostWarehouse!==hw} onClick={()=>void reconcile()}>Confirm / retry original document save</button>{!pending.command&&<button type="button" disabled={busy||pending.hostEntity!==he||pending.hostSite!==hs||pending.hostWarehouse!==hw} onClick={()=>void discardLegacy()}>Clear legacy tracking after verification</button>}</div>}
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();setFilter(query.trim());setOffset(0);setRefresh(x=>x+1);}}><label>Search reference, document number, consignee or e-way bill<input value={query} maxLength={80} onChange={e=>setQuery(e.target.value)}/></label><button>Search / refresh</button></form>
  <button className={s.primary} type="button" disabled={disabled} onClick={()=>setEditor({code:'',revision:0,document:emptyDispatchDocument()})}>New dispatch preparation</button>
  <div className={s.tableWrap}><table><thead><tr><th>Internal reference</th><th>Document</th><th>Consignee</th><th>Movement reason</th><th>E-way bill reference</th><th>Status</th><th>Actions</th></tr></thead><tbody>{!rows.length&&<tr><td colSpan={7}>No saved dispatch preparations in this view.</td></tr>}{rows.map(x=><tr key={x.code}><td>{x.code} · r{x.record.revision}</td><td>{x.record.document.documentType} / {x.record.document.documentNumber||'Not assigned'}</td><td>{x.record.document.consigneeName}</td><td>{x.record.document.movementReason}</td><td>{x.record.document.ewayBillNo||'Not recorded'}</td><td>Draft · {x.record.externalEwayBillStatus.replaceAll('_',' ')}</td><td><button type="button" disabled={disabled} onClick={()=>edit(x)}>Edit draft</button><button type="button" onClick={()=>exportDraft(x)}>Export draft</button></td></tr>)}</tbody></table></div>{more&&<button onClick={()=>setOffset(x=>x+100)}>Next page</button>}{offset>0&&<button onClick={()=>setOffset(0)}>First page</button>}</section>
