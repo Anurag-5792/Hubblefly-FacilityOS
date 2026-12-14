@@ -47,7 +47,7 @@ async function verifiedImage(result:Record<string,unknown>):Promise<string>{
 }
 export default function StoresIdentity(){
  const [ctx,setCtx]=useState<Context|null>(null),[warehouse,setWarehouse]=useState(''),[busy,setBusy]=useState(false),[held,setHeld]=useState(false),[status,setStatus]=useState('Checking registered employee session…');
- const [mode,setMode]=useState<ScanMode>('IN'),[slot,setSlot]=useState<''|'sourceLeafId'|'destinationLeafId'>(''),[draft,setDraft]=useState<RegisteredDraft>({}),[raw,setRaw]=useState(''),[camera,setCamera]=useState(false);
+ const [mode,setMode]=useState<ScanMode>('IN'),[slot,setSlot]=useState<''|'sourceLeafId'|'destinationLeafId'>(''),[draft,setDraft]=useState<RegisteredDraft>({}),[movementQr,setMovementQr]=useState(''),[raw,setRaw]=useState(''),[camera,setCamera]=useState(false);
  const [kind,setKind]=useState<QrKind>('ITEM'),[objectId,setObjectId]=useState(''),[item,setItem]=useState(''),[version,setVersion]=useState('STOCK'),[trace,setTrace]=useState(''),[alias,setAlias]=useState(''),[reason,setReason]=useState(''),[identityConfirmed,setIdentityConfirmed]=useState(false);
  const [label,setLabel]=useState<{code:string;image:string;kind:string}|null>(null),[revokeConfirmed,setRevokeConfirmed]=useState(false);
  const [photoItem,setPhotoItem]=useState(''),[photoVersion,setPhotoVersion]=useState(''),[angle,setAngle]=useState('PRIMARY'),[versions,setVersions]=useState<Version[]>([]),[file,setFile]=useState<File|null>(null),[rights,setRights]=useState(''),[approval,setApproval]=useState(''),[approvalReason,setApprovalReason]=useState(''),[confirmed,setConfirmed]=useState(false),[preview,setPreview]=useState<{id:string;src:string;approved:boolean}|null>(null);
@@ -57,7 +57,7 @@ export default function StoresIdentity(){
  const scopes=ctx?qrScopes(ctx):[],scope=scopes.find(x=>scopeKey(x)===warehouse);
  const owner=!!scope?.owner,canLabel=!!scope?.canLabel;
  const allowed=!!ctx&&ctx.expiresAt>Date.now()/1000&&!!scope;
- const reset=useCallback(()=>{setDraft({});setRaw('');setLabel(null);setVersions([]);setPhotoVersion('');setFile(null);setPreview(null);setConfirmed(false);setRevokeConfirmed(false);setIdentityConfirmed(false);setSlot('');setCamera(false);},[]);
+ const reset=useCallback(()=>{setDraft({});setMovementQr('');setRaw('');setLabel(null);setVersions([]);setPhotoVersion('');setFile(null);setPreview(null);setConfirmed(false);setRevokeConfirmed(false);setIdentityConfirmed(false);setSlot('');setCamera(false);},[]);
  useEffect(()=>{
   try{setHeld(Boolean(sessionStorage.getItem(pendingKey)));}catch{setHeld(true);}
   const ctl=new AbortController(),n=++epoch.current;
@@ -88,7 +88,7 @@ export default function StoresIdentity(){
   if(!ctx||!scope||!code)return;
   await run(async call=>{const result=await call({action:'RESOLVE',code});
    const next=mergeRegisteredScan(draft,result,{legalEntityId:scope.legalEntityId,siteId:scope.siteId,warehouseId:scope.warehouseId},mode,slot||undefined);
-   setDraft(next);setRaw('');setStatus('Resolved '+String(result.kind)+'. Fields populated; no transaction posted.');
+   setDraft(next);if(['ITEM','BATCH','SERIAL'].includes(String(result.kind))&&typeof result.code==='string')setMovementQr(result.code);setRaw('');setStatus('Resolved '+String(result.kind)+'. Fields populated; no transaction posted.');
   });
  }
  const scanRef=useRef(scan);
@@ -134,14 +134,14 @@ export default function StoresIdentity(){
  <div className={ui.notice} role="status" aria-live="polite" aria-busy={busy}>{status}</div>{held&&<section className="panel"><p role="alert">A write was unconfirmed. Reconcile the original operation before further writes.</p><button type="button" disabled={busy||!ctx} onClick={()=>{if(window.confirm('Confirm the original QR or media outcome has been independently reconciled.')){try{sessionStorage.removeItem(pendingKey);setHeld(false);setStatus('Reconciliation acknowledged. Reload the authoritative source.');}catch{setStatus('Tracking storage unavailable.');}}}}>Acknowledge reconciled outcome</button></section>}
  {allowed&&scope&&ctx?.phase1InventoryEnabled&&<section className="panel"><h2>Manual inventory operations</h2><p>No scan required. Complete the actual receipt or assignment in the selected warehouse. The same ledger and permissions apply.</p><div className={ui.actions}><Link href={'/stores/direct?view=invoices&scope='+encodeURIComponent(scopeKey(scope))}>Manual Inward</Link><Link href={'/stores/direct?view=issue&scope='+encodeURIComponent(scopeKey(scope))}>Manual Outward / Item Assignment</Link><Link href={'/stores/direct?view=custody&scope='+encodeURIComponent(scopeKey(scope))}>Assigned inventory / returns</Link></div></section>}
  {allowed&&<section className="panel"><h2>Universal scan preparation</h2><div className={styles.fields}>
- <label>Operation <select value={mode} disabled={busy} onChange={e=>{setMode(e.target.value as ScanMode);setDraft({});setSlot('');}}>{SCAN_MODES.map(x=><option key={x}>{x}</option>)}</select></label>
+ <label>Operation <select value={mode} disabled={busy} onChange={e=>{setMode(e.target.value as ScanMode);setDraft({});setMovementQr('');setSlot('');}}>{SCAN_MODES.map(x=><option key={x}>{x}</option>)}</select></label>
  {mode==='TRANSFER'&&<label>For a new bin scan, select its purpose <select value={slot} disabled={busy} onChange={e=>setSlot(e.target.value as typeof slot)}><option value="">Choose if ambiguous</option><option value="sourceLeafId">Source</option><option value="destinationLeafId">Destination</option></select></label>}
  <label>Registered code or alias <input value={raw} maxLength={128} disabled={busy} onChange={e=>setRaw(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void scan(raw);}}}/></label></div>
  <p>Handheld F9 prefix and Enter suffix, or use the camera. Scan in any order.</p>
- <button type="button" disabled={busy||!raw} onClick={()=>void scan(raw)}>Resolve scan</button> <button type="button" disabled={busy} onClick={()=>setCamera(v=>!v)}>{camera?'Stop camera':'Scan with camera'}</button> <button type="button" disabled={busy} onClick={()=>{setDraft({});setRaw('');}}>Clear / new line</button>
+ <button type="button" disabled={busy||!raw} onClick={()=>void scan(raw)}>Resolve scan</button> <button type="button" disabled={busy} onClick={()=>setCamera(v=>!v)}>{camera?'Stop camera':'Scan with camera'}</button> <button type="button" disabled={busy} onClick={()=>{setDraft({});setMovementQr('');setRaw('');}}>Clear / new line</button>
  {camera&&<video className={styles.video} ref={video} muted playsInline aria-label="QR camera preview"/>}
  <dl className={styles.fields}>{Object.entries(draft).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
- <p>Scanning identifies the item. Complete the actual quantity and confirmation in Stores; scanning alone does not post stock.</p>{scope&&ctx?.phase1InventoryEnabled&&draft.itemCode&&(mode==='IN'||mode==='GRN'||mode==='QC'||mode==='OUT')&&<Link href={'/stores/direct?view='+(mode==='OUT'?'issue':'invoices')+'&scope='+encodeURIComponent(scopeKey(scope))+'&item='+encodeURIComponent(draft.itemCode)}>Continue identified item to {mode==='OUT'?'outward / assignment':'inward'}</Link>}</section>}
+ <p>Scanning identifies the item. Complete the actual quantity and confirmation in Stores; scanning alone does not post stock.</p>{scope&&ctx?.phase1InventoryEnabled&&draft.itemCode&&(mode==='IN'||mode==='GRN'||mode==='QC'||mode==='OUT')&&<Link href={'/stores/direct?view='+(mode==='OUT'?'issue':'invoices')+'&scope='+encodeURIComponent(scopeKey(scope))+'&item='+encodeURIComponent(draft.itemCode)+(movementQr?'&qr='+encodeURIComponent(movementQr):'')}>Continue identified item to {mode==='OUT'?'outward / assignment':'inward'}</Link>}</section>}
  {allowed&&canLabel&&<section className="panel"><h2>Registered labels</h2><div className={styles.fields}>
  <label>Label type <select value={kind} disabled={busy} onChange={e=>{setKind(e.target.value as QrKind);setIdentityConfirmed(false);}}>{QR_KINDS.map(x=><option key={x}>{x}</option>)}</select></label>
  {['ITEM','BATCH','SERIAL'].includes(kind)?<><label>Item code <input value={item} disabled={busy} onChange={e=>{setItem(e.target.value);setIdentityConfirmed(false);}}/></label><label>Product version <input value={version} disabled={busy} onChange={e=>{setVersion(e.target.value);setIdentityConfirmed(false);}}/></label>{kind!=='ITEM'&&<label>Batch or serial <input value={trace} disabled={busy} onChange={e=>{setTrace(e.target.value);setIdentityConfirmed(false);}}/></label>}</>:<label>Canonical object ID <input value={objectId} disabled={busy} onChange={e=>{setObjectId(e.target.value);setIdentityConfirmed(false);}}/></label>}

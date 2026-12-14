@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {formatQuantity,parseQuantity} from '../../../lib/hft/domain/quantity';
 import s from '../../administration.module.css';
 import EmployeeRecipientPicker from './employee-recipient-picker';
+import MovementEvidenceFields,{newMovementDetails} from './movement-evidence-fields';
 type Scope={legalEntityId:string;siteId:string;warehouseId:string};
 type Item={code:string;description:string|null;productVersion:string;uom:string;tracking:string};
 type Recipient={code:string;name:string;homeEntity:string};
@@ -11,8 +12,9 @@ const itemKey=(x:Item)=>JSON.stringify([x.code,x.productVersion]);
 const employeeKey=(x:Recipient)=>JSON.stringify([x.homeEntity,x.code]);
 const available=(a:Balance)=>{try{const n=BigInt(a.quantityMicro)-BigInt(a.reservedMicro);return n>0n?n:0n;}catch{return 0n;}};
 const eligible=(a:Balance,i:Item,w:string)=>a.code===i.code&&a.productVersion===i.productVersion&&a.uom===i.uom&&a.bucket==='AVAILABLE'&&a.condition==='GOOD'&&a.custodianEmployeeId===''&&available(a)>0n&&(!a.serial||a.serialState==='AVAILABLE'&&a.serialWarehouseId===w&&(i.tracking!=='BATCH_SERIAL'||a.serialBatchNo===a.batch));
-export default function IssueWorkspace({scope,items,recipients,refresh,disabled,onSearchItems,write,initialItem=''}:{scope:Scope;items:Item[];recipients:Recipient[];refresh:number;disabled:boolean;onSearchItems:(query:string)=>void;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;initialItem?:string}){
+export default function IssueWorkspace({scope,items,recipients,refresh,disabled,onSearchItems,write,initialItem='',initialQr=''}:{scope:Scope;items:Item[];recipients:Recipient[];refresh:number;disabled:boolean;onSearchItems:(query:string)=>void;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;initialItem?:string;initialQr?:string}){
  const [query,setQuery]=useState(initialItem.slice(0,80)),[selection,setSelection]=useState(''),[accounts,setAccounts]=useState<Balance[]>([]),[cursor,setCursor]=useState(''),[next,setNext]=useState(''),[loadedKey,setLoadedKey]=useState(''),[status,setStatus]=useState('Select an admitted item or SFG.'),[state,setState]=useState<'idle'|'loading'|'ready'|'error'>('idle'),[accountId,setAccountId]=useState(''),[employee,setEmployee]=useState(''),[purpose,setPurpose]=useState(''),[workOrder,setWorkOrder]=useState(''),[quantity,setQuantity]=useState(''),[sending,setSending]=useState(false);
+ const [evidence,setEvidence]=useState(()=>newMovementDetails(initialQr)),[photoBusy,setPhotoBusy]=useState(false);
  const lock=useRef(false),mounted=useRef(true),initialApplied=useRef(false);
  const item=items.find(x=>itemKey(x)===selection),recipient=recipients.find(x=>employeeKey(x)===employee);
  const {legalEntityId:hostEntity,siteId:hostSite,warehouseId:hostWarehouse}=scope;
@@ -35,14 +37,14 @@ export default function IssueWorkspace({scope,items,recipients,refresh,disabled,
   }).catch(e=>{if(!c.signal.aborted){setState('error');setStatus(e instanceof Error?e.message:'Stock source unavailable.');}});return()=>c.abort();
  },[hostEntity,hostSite,hostWarehouse,code,version,uom,tracking,cursor,refresh,key]);
  let qty=0n;try{qty=parseQuantity(quantity);}catch{/* incomplete input */}
- const valid=!!item&&!!recipient&&!!source&&qty>0n&&qty<=available(source)&&(!source.serial||qty===1000000n)&&purpose.trim().length>0&&purpose.length<=240&&workOrder.length<=128;
+ const valid=!photoBusy&&!!evidence.date&&!!item&&!!recipient&&!!source&&qty>0n&&qty<=available(source)&&(!source.serial||qty===1000000n)&&purpose.trim().length>0&&purpose.length<=240&&workOrder.length<=128;
  function search(q:string){setQuery(q);setSelection('');setCursor('');setAccountId('');setQuantity('');onSearchItems(q.trim().slice(0,80));}
  async function submit(){
   if(blocked||lock.current||!valid||!source||!recipient||!item)return;
   lock.current=true;setSending(true);
   try{
-   const ok=await write('ISSUE',item.code,{sourceAccountId:source.accountId,expectedVersion:source.accountVersion,uom:source.uom,quantity,employeeId:recipient.code,recipientHomeEntity:recipient.homeEntity,purpose:purpose.trim(),workOrderId:workOrder.trim()});
-   if(ok&&mounted.current){setQuantity('');setAccountId('');setPurpose('');setWorkOrder('');setEmployee('');}
+   const ok=await write('ISSUE',item.code,{sourceAccountId:source.accountId,expectedVersion:source.accountVersion,uom:source.uom,quantity,employeeId:recipient.code,recipientHomeEntity:recipient.homeEntity,purpose:purpose.trim(),workOrderId:workOrder.trim(),movementDetails:JSON.stringify({...evidence,reference:evidence.reference||workOrder.trim()})});
+   if(ok&&mounted.current){setQuantity('');setAccountId('');setPurpose('');setWorkOrder('');setEmployee('');setEvidence(newMovementDetails());}
   }finally{lock.current=false;if(mounted.current)setSending(false);}
  }
  return <section className="panel">
@@ -61,6 +63,7 @@ export default function IssueWorkspace({scope,items,recipients,refresh,disabled,
  {source?.serial&&<p>Serialized issue: one registered unit. The existing batch association is retained.</p>}
  <label>Purpose<input required maxLength={240} disabled={blocked} value={purpose} onChange={e=>setPurpose(e.target.value)}/></label>
  <label>Work order (optional)<input maxLength={128} disabled={blocked} value={workOrder} onChange={e=>setWorkOrder(e.target.value)}/></label>
+ <MovementEvidenceFields value={evidence} onChange={setEvidence} disabled={blocked} onBusy={setPhotoBusy}/>
  {!recipients.length&&<p>No authorized recipients loaded. Complete employee master and access setup.</p>}
  <div className={s.actions}><button className={s.primary} type="submit" disabled={blocked||!valid}>{sending?'Saving issue…':'Post material issue'}</button></div>
  </form></section>;
