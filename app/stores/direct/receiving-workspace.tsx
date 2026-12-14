@@ -43,7 +43,7 @@ export default function ReceivingWorkspace({scope,items,locations,suppliers,refr
  <label>Invoice number<input required maxLength={96} value={invoice.invoiceNumber} onChange={e=>setInvoice({...invoice,invoiceNumber:e.target.value})}/></label>
  <label>Invoice date<input required type="date" value={invoice.invoiceDate} onChange={e=>setInvoice({...invoice,invoiceDate:e.target.value})}/></label>
  <label>Actual line number<input required inputMode="numeric" pattern="[1-9][0-9]{0,3}" value={invoice.lineNumber} onChange={e=>setInvoice({...invoice,lineNumber:e.target.value})}/></label>
- <label>Item / version<select required value={invoice.itemKey} onChange={e=>setInvoice({...invoice,itemKey:e.target.value})}><option value="">Select active version</option>{items.map(x=><option key={key(x)} value={key(x)}>{x.code} / {x.productVersion} — {x.description??''}</option>)}</select></label>
+ <label>Item / version<select required value={invoice.itemKey} onChange={e=>setInvoice({...invoice,itemKey:e.target.value})}><option value="">Select active version</option>{items.map(x=><option key={key(x)} value={key(x)}>{x.description||'Name not recorded'} — {x.code} / {x.productVersion}</option>)}</select></label>
  <label>Invoice quantity ({selectedItem?.uom??'UOM'})<input required inputMode="decimal" pattern="(0|[1-9][0-9]*)(\.[0-9]{1,6})?" value={invoice.quantity} onChange={e=>setInvoice({...invoice,quantity:e.target.value})}/></label>
  <button type="submit" className={s.primary} disabled={disabled||!selectedItem}>Save invoice line</button></form></>}
  {mode==='RECEIVE'&&line&&canReceive&&<>

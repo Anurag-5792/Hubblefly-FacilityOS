@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {formatQuantity,parseQuantity} from '../../../lib/hft/domain/quantity';
 import s from '../../administration.module.css';
+import EmployeeRecipientPicker from './employee-recipient-picker';
 type Scope={legalEntityId:string;siteId:string;warehouseId:string};
 type Item={code:string;description:string|null;productVersion:string;uom:string;tracking:string};
 type Recipient={code:string;name:string;homeEntity:string};
@@ -49,12 +50,13 @@ export default function IssueWorkspace({scope,items,recipients,refresh,disabled,
  <p>Issue actual available material to an authorized employee. SFGs use their own admitted item/version, batch and serial identity. An issue transfers stock to employee custody; it is not a production-consumption or external-dispatch posting.</p>
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();search(query);}}><label>Find item or SFG<input maxLength={80} value={query} disabled={blocked} onChange={e=>setQuery(e.target.value)} placeholder="Item code or description"/></label><button type="submit" disabled={blocked}>Find item / SFG</button><button type="button" disabled={blocked} onClick={()=>search('SFG-')}>Show SFGs</button></form>
  <form className={s.form} onSubmit={e=>{e.preventDefault();void submit();}}>
- <label>Item / active version<select required disabled={blocked} value={selection} onChange={e=>{setSelection(e.target.value);setCursor('');setAccountId('');setQuantity('');}}><option value="">Select item or SFG</option>{items.map(i=><option key={itemKey(i)} value={itemKey(i)}>{i.code} / {i.productVersion} — {i.description??''}</option>)}</select></label>
+ <label>Item / active version<select required disabled={blocked} value={selection} onChange={e=>{setSelection(e.target.value);setCursor('');setAccountId('');setQuantity('');}}><option value="">Select item or SFG</option>{items.map(i=><option key={itemKey(i)} value={itemKey(i)}>{i.description||'Name not recorded'} — {i.code} / {i.productVersion}</option>)}</select></label>
+ {item&&<p className={s.itemName}>Selected item: {item.description||'Name not recorded'} · {item.code} / {item.productVersion} · {item.uom}</p>}
  <div role="status" className={s.notice} aria-busy={state==='loading'}>{status}</div>
  <label>Available stock source<select required disabled={blocked||!current||!accounts.length} value={accountId} onChange={e=>{const a=accounts.find(x=>x.accountId===e.target.value);setAccountId(e.target.value);setQuantity(a?.serial?'1':'');}}><option value="">Select storage position / batch / serial</option>{(current?accounts:[]).map(a=><option key={a.accountId} value={a.accountId}>{a.locationId} · {a.batch||'No batch'} · {a.serial||'No serial'} · Available {formatQuantity(available(a))} {a.uom}</option>)}</select></label>
  {next&&current&&<button type="button" disabled={blocked} onClick={()=>{setCursor(next);setAccountId('');}}>Next stock source page</button>}{cursor&&<button type="button" disabled={blocked} onClick={()=>{setCursor('');setAccountId('');}}>First stock source page</button>}
  {source&&<p>Selected source: {source.locationId} · {source.batch||'No batch'} · {source.serial||'No serial'} · Available {formatQuantity(available(source))} {source.uom}</p>}
- <label>Recipient employee<select required disabled={blocked} value={employee} onChange={e=>setEmployee(e.target.value)}><option value="">Select authorized recipient</option>{recipients.map(r=><option key={employeeKey(r)} value={employeeKey(r)}>{r.code} — {r.name} / {r.homeEntity}</option>)}</select></label>
+ <EmployeeRecipientPicker scope={scope} recipients={recipients} value={employee} onChange={setEmployee} disabled={blocked}/>
  <label>Quantity {item?'('+item.uom+')':''}<input required inputMode="decimal" value={quantity} readOnly={!!source?.serial} disabled={blocked||!source} onChange={e=>setQuantity(e.target.value)}/></label>
  {source?.serial&&<p>Serialized issue: one registered unit. The existing batch association is retained.</p>}
  <label>Purpose<input required maxLength={240} disabled={blocked} value={purpose} onChange={e=>setPurpose(e.target.value)}/></label>
