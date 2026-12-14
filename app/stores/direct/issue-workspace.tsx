@@ -10,9 +10,9 @@ const itemKey=(x:Item)=>JSON.stringify([x.code,x.productVersion]);
 const employeeKey=(x:Recipient)=>JSON.stringify([x.homeEntity,x.code]);
 const available=(a:Balance)=>{try{const n=BigInt(a.quantityMicro)-BigInt(a.reservedMicro);return n>0n?n:0n;}catch{return 0n;}};
 const eligible=(a:Balance,i:Item,w:string)=>a.code===i.code&&a.productVersion===i.productVersion&&a.uom===i.uom&&a.bucket==='AVAILABLE'&&a.condition==='GOOD'&&a.custodianEmployeeId===''&&available(a)>0n&&(!a.serial||a.serialState==='AVAILABLE'&&a.serialWarehouseId===w&&(i.tracking!=='BATCH_SERIAL'||a.serialBatchNo===a.batch));
-export default function IssueWorkspace({scope,items,recipients,refresh,disabled,onSearchItems,write}:{scope:Scope;items:Item[];recipients:Recipient[];refresh:number;disabled:boolean;onSearchItems:(query:string)=>void;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>}){
- const [query,setQuery]=useState(''),[selection,setSelection]=useState(''),[accounts,setAccounts]=useState<Balance[]>([]),[cursor,setCursor]=useState(''),[next,setNext]=useState(''),[loadedKey,setLoadedKey]=useState(''),[status,setStatus]=useState('Select an admitted item or SFG.'),[state,setState]=useState<'idle'|'loading'|'ready'|'error'>('idle'),[accountId,setAccountId]=useState(''),[employee,setEmployee]=useState(''),[purpose,setPurpose]=useState(''),[workOrder,setWorkOrder]=useState(''),[quantity,setQuantity]=useState(''),[sending,setSending]=useState(false);
- const lock=useRef(false),mounted=useRef(true);
+export default function IssueWorkspace({scope,items,recipients,refresh,disabled,onSearchItems,write,initialItem=''}:{scope:Scope;items:Item[];recipients:Recipient[];refresh:number;disabled:boolean;onSearchItems:(query:string)=>void;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;initialItem?:string}){
+ const [query,setQuery]=useState(initialItem),[selection,setSelection]=useState(''),[accounts,setAccounts]=useState<Balance[]>([]),[cursor,setCursor]=useState(''),[next,setNext]=useState(''),[loadedKey,setLoadedKey]=useState(''),[status,setStatus]=useState('Select an admitted item or SFG.'),[state,setState]=useState<'idle'|'loading'|'ready'|'error'>('idle'),[accountId,setAccountId]=useState(''),[employee,setEmployee]=useState(''),[purpose,setPurpose]=useState(''),[workOrder,setWorkOrder]=useState(''),[quantity,setQuantity]=useState(''),[sending,setSending]=useState(false);
+ const lock=useRef(false),mounted=useRef(true),initialApplied=useRef(false);
  const item=items.find(x=>itemKey(x)===selection),recipient=recipients.find(x=>employeeKey(x)===employee);
  const {legalEntityId:hostEntity,siteId:hostSite,warehouseId:hostWarehouse}=scope;
  const code=item?.code??'',version=item?.productVersion??'',uom=item?.uom??'',tracking=item?.tracking??'';
@@ -21,6 +21,7 @@ export default function IssueWorkspace({scope,items,recipients,refresh,disabled,
  const source=current?accounts.find(a=>a.accountId===accountId):undefined;
  const blocked=disabled||sending;
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ useEffect(()=>{if(initialApplied.current||!initialItem)return;const matches=items.filter(x=>x.code===initialItem);if(matches.length===1){initialApplied.current=true;setSelection(itemKey(matches[0]));}},[initialItem,items]);
  useEffect(()=>{
   const c=new AbortController();setAccounts([]);setAccountId('');setNext('');setLoadedKey('');setQuantity('');
   if(!code){setState('idle');setStatus('Select an admitted item or SFG.');return()=>c.abort();}
