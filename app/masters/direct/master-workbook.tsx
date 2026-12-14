@@ -33,7 +33,7 @@ export default function MasterWorkbook({kind,scope,disabled,save,onRunning,onCom
  }
  async function commit(){
   if(lock.current||disabled||!rows.length||errors.length||Object.keys(states).length)return;
-  if(!window.confirm(mode==='OPENING'?'Confirm that every row is an actual unposted, good-condition cut-over quantity with verified item, UOM, location, batch and serial, and that historical movements are not counted twice. Rows commit separately and stop at the first unconfirmed result.':'Commit these actual workbook rows to the selected workspace? Rows commit separately; the import stops at the first unconfirmed result.'))return;
+  if(!window.confirm(mode==='OPENING'?'Confirm that every row is an actual unposted, good-condition cut-over quantity for an item without routine stock history in this warehouse, with verified item, UOM, location, batch and serial, and that historical movements are not counted twice. Rows commit separately and stop at the first unconfirmed result.':'Commit these actual workbook rows to the selected workspace? Rows commit separately; the import stops at the first unconfirmed result.'))return;
   lock.current=true;setRunning(true);onRunning?.(true);
   let count=0;
   try{

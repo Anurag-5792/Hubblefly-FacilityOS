@@ -37,4 +37,4 @@ jobs:
         with:
           node-version: 22.23.4
       - run: npm ci --no-audit --no-fund
-      - run: python3 tests/postgres/hf159_movement_evidence_fixture.py
+      - run: python3 tests/postgres/hf160_operational_workflow_fixture.py
