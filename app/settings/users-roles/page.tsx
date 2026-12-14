@@ -5,6 +5,7 @@ import ui from '../../administration.module.css';
 import {useEffect,useRef,useState} from 'react';
 import {ROLE_CATALOG,CRUD_MODULES,CRUD_ACTIONS,modulePermission,moduleSet,permissionsFor,roleSet,rolesAt,sameScope,type CrudPermission,type Assignment,type AuditEvent,type Employee,type RoleId,type Scope} from '../../../lib/hft/roles/role-assignment.ts';
 import styles from './role-assignment.module.css';
+import SharedRoleWorkspace from './shared-role-workspace';
 import {operatorPending,operatorOtherPending,writeOperatorPending,clearOperatorPending} from '../../../lib/hft/roles/hosted-operator-client.ts';
 type View={state:'READ_VERIFIED';employee:Employee;assignment:Assignment;history:AuditEvent[];status:string;
  grantableRoles:RoleId[];nextBeforeRevision:number|null;effectivePermissions:string[];canConfigureModules:boolean;canDelegateAdministration:boolean};
@@ -47,6 +48,7 @@ async function call(body:unknown,signal?:AbortSignal,contextId?:string):Promise<
 const localTime=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 const label=(r:RoleId)=>ROLE_CATALOG.find(c=>c.id===r)?.label??r;
 export default function RoleAssignmentPage(){
+ const [assignmentMode,setAssignmentMode]=useState<'LOCAL'|'SHARED'>('LOCAL');
  const [boot,setBoot]=useState<Bootstrap|null>(null),[scope,setScope]=useState<Scope|null>(null);
  const [query,setQuery]=useState(''),[employees,setEmployees]=useState<Employee[]>([]),[view,setView]=useState<View|null>(null);
  const [message,setMessage]=useState('Checking signed session and role backend…'),[busy,setBusy]=useState(false);
@@ -170,6 +172,8 @@ export default function RoleAssignmentPage(){
    <label>Warehouse<select aria-label="Warehouse" disabled={!boot||busy||!!pending} value={scope?.warehouseId??''} onChange={e=>{const s=warehouses.find(s=>s.warehouseId===e.target.value);if(s)changeScope(s);}}>
     {!boot&&<option value="">Select an admitted scope</option>}{warehouses.map(s=><option key={s.warehouseId}>{s.warehouseId}</option>)}</select></label>
   </div></section>
+  <div className={ui.tabBar} role="group" aria-label="Role assignment type"><button type="button" aria-pressed={assignmentMode==='LOCAL'} disabled={busy||!!pending||open} onClick={()=>setAssignmentMode('LOCAL')}>Company roles</button><button type="button" aria-pressed={assignmentMode==='SHARED'} disabled={busy||!!pending||open||!boot||!scope} onClick={()=>setAssignmentMode('SHARED')}>Shared-company roles</button></div>
+  {assignmentMode==='SHARED'&&scope&&boot?<SharedRoleWorkspace key={JSON.stringify(scope)} scope={scope} disabled={busy||!!pending||trackingBlocked}/>:<>
   <div className={styles.columns}><section className="panel"><h2>Find an employee</h2>
    <form className={styles.search} onSubmit={e=>{e.preventDefault();void search();}}>
     <label htmlFor="employee-search">Employee name or ID</label><input id="employee-search" value={query} maxLength={80} disabled={!boot||!!pending}
@@ -230,6 +234,6 @@ export default function RoleAssignmentPage(){
     <p role="status">{busy?'Verifying server save and readback…':message}</p>
     {pending&&<button type="button" disabled={busy} onClick={()=>void reconcile()}>Check original save outcome</button>}
    </form>
-  </dialog>
+  </dialog></>}
  </WorkspaceShell>;
 }
