@@ -31,7 +31,7 @@ export default function DirectMasterPage(){
  const [form,setForm]=useState(blank),[editing,setEditing]=useState<Row|null>(null),[open,setOpen]=useState(false),[shared,setShared]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('Checking employee access…');
  const [versionItem,setVersionItem]=useState<Row|null>(null),[versionKind,setVersionKind]=useState('STOCK'),[newVersion,setNewVersion]=useState(''),[versionState,setVersionState]=useState('ACTIVE'),[importOpen,setImportOpen]=useState(false),[importRunning,setImportRunning]=useState(false);
  const [pending,setPending]=useState<{requestId:string;hostEntity:string;hostSite:string;hostWarehouse:string}|null>(null);
- const locked=useRef(false),work=useRef<AbortController|null>(null);
+ const locked=useRef(false),work=useRef<AbortController|null>(null),candidateEpoch=useRef(0);
  const scope=scopes.find(x=>scopeKey(x)===selected),owner=!!context&&!!scope&&!scope.role&&context.registrationWarehouses.includes(scope.warehouseId)&&scope.legalEntityId===context.legalEntityId&&scope.siteId===context.siteId;
  const storesMaster=!!scope&&(scope.roles??(scope.role?[scope.role]:[])).includes('STORES_IN_CHARGE');
  const canWriteKind=owner||storesMaster&&['ITEM','SUPPLIER'].includes(kind);
@@ -42,7 +42,23 @@ export default function DirectMasterPage(){
    const result=a.sharedScopes!==undefined?{state:'CONTEXT_VERIFIED',sharedScopes:a.sharedScopes}:await request({action:'CONTEXT'},c.signal);if(result.state!=='CONTEXT_VERIFIED'||!Array.isArray(result.sharedScopes))throw Error('Access could not be confirmed.');
    const own=a.registrationWarehouses.map(warehouseId=>({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId}));
    const local:Scope[]=a.scopes.filter(x=>x.permissions.includes('stores.transfer')&&!a.registrationWarehouses.includes(x.warehouseId)).map(x=>({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId:x.warehouseId,role:'STORES_IN_CHARGE',roles:['STORES_IN_CHARGE']}));const all:Scope[]=[...own,...local,...result.sharedScopes];const list=all.filter((x,i)=>all.findIndex(y=>scopeKey(y)===scopeKey(x))===i);if(!list.length)throw Error('No assigned workspace access.');
-   if(c.signal.aborted)return;setContext(a);setScopes(list);setSelected(scopeKey(list[0]));setKind(own.length?'EMPLOYEE':'ITEM');setMessage('Select a record or add a new one.');
+   if(c.signal.aborted)return;
+   const url=new URLSearchParams(window.location.search),wanted=url.get('scope')??'',candidate=url.get('candidate')??'',chosen=wanted?list.find(x=>scopeKey(x)===wanted):list[0];
+   if(!chosen)throw Error('Requested master workspace is not authorized.');
+   setContext(a);setScopes(list);setSelected(scopeKey(chosen));setKind(own.length?'EMPLOYEE':'ITEM');setMessage('Select a record or add a new one.');
+   if(/^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$/.test(candidate)){
+    setKind('ITEM');setQuery(candidate.slice(0,80));setSearch(candidate.slice(0,80));setAfter('');
+    if(!chosen.role||((chosen.roles??[chosen.role]).includes('STORES_IN_CHARGE'))){
+     const generation=++candidateEpoch.current;
+     try{const v=await request({action:'INVENTORY_REGISTER',hostEntity:chosen.legalEntityId,hostSite:chosen.siteId,hostWarehouse:chosen.warehouseId,recordType:'ITEM',itemCode:candidate,query:'',offset:'0'},c.signal);
+      if(c.signal.aborted||generation!==candidateEpoch.current)return;const matches=v.state==='REGISTER_VERIFIED'&&Array.isArray(v.rows)?v.rows.filter((r:{recordType?:string;code?:string})=>r.recordType==='ITEM'&&r.code===candidate):[];
+      if(matches.length===1&&matches[0].masterPresent===false&&typeof matches[0].name==='string'){
+       const t=String(matches[0].tracking??'').toUpperCase().replace(/[^A-Z]/g,''),tracking=t==='BATCHSERIAL'||t==='SERIALBATCH'?'BATCH_SERIAL':['BATCH','SERIAL','NONE'].includes(t)?t:'';
+       setForm({...blank,code:candidate,description:matches[0].name,tracking,uom:''});setOpen(true);setMessage('Review the captured candidate. Enter the actual literal UOM and confirm the tracking type before creating its master.');
+      }else setMessage('Review the existing item and its active stock identity. Do not create duplicate masters.');
+     }catch{if(!c.signal.aborted&&generation===candidateEpoch.current)setMessage('Candidate read unavailable. Use the verified item master search.');}
+    }
+   }
   })().catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{c.abort();work.current?.abort();};
  },[]);
  useEffect(()=>{if(!context)return;const t=setTimeout(()=>{work.current?.abort();setContext(null);setScopes([]);setRows([]);setOpen(false);setMessage('Session expired. Sign in again.');},Math.max(0,context.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[context]);
@@ -56,7 +72,7 @@ export default function DirectMasterPage(){
  },[selected,kind,search,after,revision,scopes,itemGroup]);
  useEffect(()=>{if(kind!=='ITEM'||open||busy||importRunning||!context)return;const refresh=()=>{if(document.visibilityState==='visible')setRevision(n=>n+1);};window.addEventListener('focus',refresh);const timer=setInterval(refresh,30000);return()=>{window.removeEventListener('focus',refresh);clearInterval(timer);};},[kind,open,busy,importRunning,context]);
  function setField(k:keyof typeof blank,v:string){setForm(x=>({...x,[k]:v}));}
- function reset(){setVersionItem(null);setOpen(false);setEditing(null);setShared(false);setHostRoles(['STORES_OPERATOR']);setForm(blank);}
+ function reset(){candidateEpoch.current++;setVersionItem(null);setOpen(false);setEditing(null);setShared(false);setHostRoles(['STORES_OPERATOR']);setForm(blank);}
  function edit(r:Row){setEditing(r);setShared(!!r.homeEntity&&r.homeEntity!==scope?.legalEntityId);setHostRoles(r.sharedRoles?.length?r.sharedRoles:r.sharedRole&&ordinaryRoles.includes(r.sharedRole as OrdinaryRole)?[r.sharedRole as OrdinaryRole]:['STORES_OPERATOR']);setForm({...blank,code:r.code,fullName:r.fullName??'',department:r.department??'',designation:r.designation??'',email:r.email??'',homeEntity:r.homeEntity??'',homeSite:r.homeSite??'',description:r.description??'',uom:r.uom??'',tracking:r.tracking??'NONE',legalName:r.legalName??'',contactPerson:r.contact?.contactPerson??'',mobile:r.contact?.mobile??'',supplierEmail:r.contact?.email??'',address:r.contact?.address??'',gstNumber:r.contact?.gstNumber??'',displayName:r.displayName??'',parentLocation:r.parentLocation??''});setOpen(true);}
  async function submit(action:string){
   if(!canWriteKind||!params||locked.current||pending||importRunning)return;
@@ -120,7 +136,7 @@ export default function DirectMasterPage(){
     {!crossEdit&&<>{field('fullName','Full name')}{field('department','Department')}{field('designation','Designation')}{!editing&&field('email','Google sign-in email',true,'email')}</>}
     {shared&&<>{field('homeEntity','Employer code')}{!editing&&<>{field('homeLegalName','Employer legal name')}{field('homeSite','Home site (EMPLOYMENT-ADMIN is non-operational)')}</>}<fieldset className={s.workbookPanel}><legend>Host operational roles</legend><p>Choose one or more compatible roles for this exact company, site and warehouse. Saving replaces the assigned role set; it does not create another employee.</p>{ordinaryRoles.map(r=><label key={r} className={s.check}><input type="checkbox" checked={hostRoles.includes(r)} disabled={busy||importRunning||!!pending} onChange={e=>setHostRoles(old=>e.target.checked?[...old,r]:old.filter(x=>x!==r))}/>{r.replaceAll('_',' ')}</label>)}</fieldset></>}
    </>}
-   {kind==='ITEM'&&<>{field('description','Item name / description')}{!editing?<>{field('uom','Literal UOM')}<label>Tracking<select value={form.tracking} onChange={e=>setField('tracking',e.target.value)}>{['NONE','BATCH','SERIAL','BATCH_SERIAL'].map(v=><option key={v} value={v}>{v==='BATCH_SERIAL'?'Batch + serial':v}</option>)}</select></label></>:<p>Unit and tracking are preserved: {form.uom} / {form.tracking}.</p>}</>}
+   {kind==='ITEM'&&<>{field('description','Item name / description')}{!editing?<>{field('uom','Literal UOM')}<label>Tracking<select required value={form.tracking} onChange={e=>setField('tracking',e.target.value)}><option value="">Select verified tracking</option>{['NONE','BATCH','SERIAL','BATCH_SERIAL'].map(v=><option key={v} value={v}>{v==='BATCH_SERIAL'?'Batch + serial':v}</option>)}</select></label></>:<p>Unit and tracking are preserved: {form.uom} / {form.tracking}.</p>}</>}
    {kind==='SUPPLIER'&&<>{field('legalName','Supplier legal name')}{field('contactPerson','Contact person name',false)}{field('mobile','Mobile number',false,'tel')}{field('supplierEmail','Email address',false,'email')}{field('address','Supplier address',false)}{field('gstNumber','GST number (optional)',false)}</>}{(kind==='LOCATION'||kind==='WAREHOUSE')&&field('displayName','Display name')}{kind==='LOCATION'&&field('parentLocation','Parent location code (blank for top level)',false)}{kind==='WAREHOUSE'&&!editing&&<p>New warehouse belongs to the selected company and site. Creation grants your existing Owner Admin identity access to this exact new warehouse. Additional users can be assigned from Users & Roles.</p>}
    <div className={s.actions}><button className={s.primary} disabled={busy||importRunning||!!pending}>Save</button><button type="button" onClick={reset} disabled={busy}>Cancel</button>{editing&&kind==='LOCATION'&&<>{editing.active&&<button type="button" disabled={busy||importRunning||!!pending} onClick={()=>{if(window.confirm('Move this unused location or subtree to the entered parent? Existing stock history blocks this action.'))void submit('LOCATION_MOVE');}}>Move location</button>}<button type="button" disabled={busy||importRunning||!!pending} onClick={()=>{if(window.confirm(editing.active?'Deactivate this unused location?':'Reactivate this location?'))void submit(editing.active?'LOCATION_DEACTIVATE':'LOCATION_REACTIVATE');}}>{editing.active?'Deactivate':'Reactivate'}</button></>}{editing&&kind==='EMPLOYEE'&&<button type="button" disabled={busy||importRunning||!!pending} onClick={()=>{if(window.confirm(crossEdit?'Revoke this host assignment?':'Deactivate this employee account?'))void submit(crossEdit?'REVOKE_SHARED':'DEACTIVATE');}}>{crossEdit?'Revoke host access':'Deactivate'}</button>}</div>
   </form></section>}

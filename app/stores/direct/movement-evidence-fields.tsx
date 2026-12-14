@@ -1,5 +1,5 @@
 'use client';
-import {useRef,useState,type Dispatch,type SetStateAction} from 'react';
+import {useEffect,useRef,useState,type Dispatch,type SetStateAction} from 'react';
 import s from '../../administration.module.css';
 export type MovementDetails={date:string;reference:string;remarks:string;qrCode:string;photoBase64:string};
 export const newMovementDetails=(qrCode=''):MovementDetails=>({date:new Date(Date.now()+330*60000).toISOString().slice(0,10),reference:'',remarks:'',qrCode,photoBase64:''});
@@ -12,6 +12,7 @@ async function jpeg(file:File){
 }
 export default function MovementEvidenceFields({value,onChange,disabled,onBusy}:{value:MovementDetails;onChange:Dispatch<SetStateAction<MovementDetails>>;disabled:boolean;onBusy:(busy:boolean)=>void}){
  const [processing,setProcessing]=useState(false),[error,setError]=useState('');const epoch=useRef(0);
+ useEffect(()=>()=>{epoch.current++;},[]);
  async function upload(file:File|null){const n=++epoch.current;setError('');onChange(v=>({...v,photoBase64:''}));if(!file){setProcessing(false);onBusy(false);return;}setProcessing(true);onBusy(true);try{const photoBase64=await jpeg(file);if(n===epoch.current)onChange(v=>({...v,photoBase64}));}catch(e){if(n===epoch.current)setError(e instanceof Error?e.message:'Photo could not be processed.');}finally{if(n===epoch.current){setProcessing(false);onBusy(false);}}}
  return <fieldset className={s.workbookPanel}><legend>Transaction details and evidence</legend>
  <label>Actual movement date<input type="date" required value={value.date} disabled={disabled} onChange={e=>onChange(v=>({...v,date:e.target.value}))}/></label>
