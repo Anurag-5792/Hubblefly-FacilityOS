@@ -170,6 +170,7 @@ try{
  const issueRedirect=await fetch(base+'/stores/issue',{redirect:'manual'});assert.equal(issueRedirect.status,307);assert.equal(new URL(issueRedirect.headers.get('location'),base).searchParams.get('view'),'issue');
  await send('Page.navigate',{url:base+'/stores/issue'});
  await wait(()=>has('Post material issue'),'ISSUE_WORKSPACE');
+ assert.equal(await has('Actual movement date'),true);assert.equal(await has('Transaction photograph (optional)'),true);
  await wait(()=>run("Array.from(document.querySelectorAll('select option')).some(o=>o.textContent.includes('ITEM-A / STOCK'))"),'ISSUE_CATALOG');
  await run("(()=>{const a=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.startsWith('Item / active version')).querySelector('select');a.value=JSON.stringify(['ITEM-A','STOCK']);a.dispatchEvent(new Event('change',{bubbles:true}));})()");
  await wait(()=>has('No issueable stock in this result'),'EMPTY_ISSUE_STOCK');

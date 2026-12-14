@@ -19,7 +19,8 @@ export async function POST(req:Request){
  catch(error){const e=error as {code?:string;message?:string};
   if(e.message==='HF132_COMMIT_UNCONFIRMED_NO_RETRY')return fail(409,'HF132_COMMIT_UNCONFIRMED_NO_RETRY');
   if(e.code==='42501')return fail(403,'HF132_ACCESS_DENIED');
-  if(e.code==='23505')return fail(409,'HF132_REVISION_OR_DUPLICATE');
+  if(e.message==='HF158_SUPPLIER_DUPLICATE'||e.message==='HF158_CONTACT_DENIED')return fail(422,e.message);
+   if(e.code==='23505')return fail(409,'HF132_REVISION_OR_DUPLICATE');
   if(e.message?.includes('HF132_HOME_EMPLOYER_SITE_REQUIRED'))return fail(422,'HF132_HOME_EMPLOYER_SITE_REQUIRED');
   if(e.message?.includes('HF132_OPEN_CUSTODY_DENIED'))return fail(422,'HF132_OPEN_CUSTODY_DENIED');
   if(e.message&&['HF138_IDENTITY_KIND_CONFLICT','HF138_LOCATION_PARENT_DENIED','HF138_VERSION_LIMIT','HF138_VERSION_IMMUTABLE','HF141_VERSION_DEPENDENCY_DENIED','HF141_LOCATION_PARENT_DENIED','HF141_LOCATION_HISTORY_DENIED','HF141_LOCATION_CHILDREN_DENIED','HF141_WAREHOUSE_INPUT_DENIED'].includes(e.message))return fail(422,e.message);
