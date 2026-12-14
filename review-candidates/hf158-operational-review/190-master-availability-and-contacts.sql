@@ -153,7 +153,7 @@ BEGIN
  END IF;
  IF action IN('PLAN_DIRECTORY','PLAN_DETAIL','PLAN_SOURCE') THEN RETURN hft_phase1.plan_read_v1(p,he,hs,hw,sub,emp,person); END IF;
  IF action='LIST' THEN
-  IF (SELECT count(*) FROM jsonb_object_keys(p))<>CASE WHEN kind='ITEM' AND p ? 'itemGroup' THEN 8 ELSE 7 END OR p->>'query' IS NULL OR length(p->>'query')>80 OR p->>'after' IS NULL OR length(p->>'after')>128 OR (p ? 'itemGroup' AND (kind<>'ITEM' OR jsonb_typeof(p->'itemGroup')<>'string' OR length(p->>'itemGroup')>128)) THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p))<>(CASE WHEN kind='ITEM' AND p ? 'itemGroup' THEN 8 ELSE 7 END) OR p->>'query' IS NULL OR length(p->>'query')>80 OR p->>'after' IS NULL OR length(p->>'after')>128 OR (p ? 'itemGroup' AND (kind<>'ITEM' OR jsonb_typeof(p->'itemGroup')<>'string' OR length(p->>'itemGroup')>128)) THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
   IF kind='EMPLOYEE' THEN
    SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x."code"),'[]'::jsonb) INTO rows FROM (
     SELECT ee.employee_id AS code,ee.legal_entity_id AS "homeEntity",ee.site_id AS "homeSite",ee.full_name AS "fullName",ee.department,ee.designation,ee.active,ee.version::text AS version,r.email,
@@ -487,6 +487,6 @@ BEGIN
 END $hf158$;
 DO $postflight$
 BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='fb60b7c282f12592174e1847c86c95e27ac15cf6844d34b6d0bcbca69b820f03' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF158_READBACK_DENIED'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='aed4b26ad70d7c1079190ea209baa052b53b8a0d319c619c600c781deb59b0c8' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF158_READBACK_DENIED'; END IF;
 END $postflight$;
 COMMIT;
