@@ -3,21 +3,23 @@ import {useEffect,useState} from 'react';
 import {formatQuantity} from '../../../lib/hft/domain/quantity';
 import s from '../../administration.module.css';
 import {EmptyRows,type ListState} from '../../operational-ui';
+import InlineSupplier from './inline-supplier';
 type Scope={legalEntityId:string;siteId:string;warehouseId:string;roles:string[]};
 type Item={code:string;description:string|null;productVersion:string;uom:string;tracking:string};
 type Location={locationId:string;parentId:string|null};
 type Supplier={code:string;name:string};
 type InvoiceLine={invoiceLineId:string;invoiceId:string;supplierId:string;supplierName:string;invoiceNumber:string;invoiceDate:string;status:string;lineNumber:number;code:string;productVersion:string;uom:string;tracking:string;orderedMicro:string;receivedMicro:string;remainingMicro:string};
-type Props={scope:Scope;items:Item[];locations:Location[];suppliers:Supplier[];refresh:number;disabled:boolean;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;onSearchItems:(query:string)=>void};
+type Props={scope:Scope;items:Item[];locations:Location[];suppliers:Supplier[];refresh:number;disabled:boolean;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;onSearchItems:(query:string)=>void;onSupplierCreated:(supplier:Supplier)=>void};
 const key=(x:Item)=>JSON.stringify([x.code,x.productVersion]);
 const amount=(v:string)=>{try{return formatQuantity(BigInt(v));}catch{return '—';}};
 const emptyInvoice={itemKey:'',supplierId:'',invoiceNumber:'',invoiceDate:'',lineNumber:'1',quantity:''};
 const emptyDelivery={physicalReceiptId:'',locationId:'',deliveredQuantity:'',quantity:'',batch:'',serial:'',qcNote:''};
-export default function ReceivingWorkspace({scope,items,locations,suppliers,refresh,disabled,write,onSearchItems}:Props){
+export default function ReceivingWorkspace({scope,items,locations,suppliers,refresh,disabled,write,onSearchItems,onSupplierCreated}:Props){
  const [listState,setListState]=useState<ListState>('loading');
  const [rows,setRows]=useState<InvoiceLine[]>([]),[filter,setFilter]=useState(''),[query,setQuery]=useState(''),[after,setAfter]=useState(''),[more,setMore]=useState(false),[message,setMessage]=useState('Loading invoice lines…');
  const [mode,setMode]=useState<'LIST'|'ADD'|'RECEIVE'>('LIST'),[invoice,setInvoice]=useState(emptyInvoice),[delivery,setDelivery]=useState(emptyDelivery),[line,setLine]=useState<InvoiceLine|null>(null),[itemQuery,setItemQuery]=useState('');
  const {legalEntityId,siteId,warehouseId}=scope;
+ const canCreateSupplier=scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE'].includes(r));
  const canProcure=scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE','PROCUREMENT'].includes(r)),canReceive=scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE','STORES_OPERATOR'].includes(r));
  useEffect(()=>{const c=new AbortController();setRows([]);setMore(false);setListState('loading');setMessage('Loading invoice lines…');
   fetch('/api/hft/phase1-inventory',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'INVOICES',hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId,query,after}),signal:c.signal}).then(async r=>{const v=await r.json();if(!r.ok||v.state!=='INVOICES_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Invoice lines unavailable.');if(!c.signal.aborted){setRows(v.rows.slice(0,100));setMore(v.rows.length>100);setListState('ready');setMessage(v.rows.length?'Invoice lines loaded.':'No matching invoices.');}}).catch(e=>{if(!c.signal.aborted){setListState('error');setMessage(e.message);}});return()=>c.abort();
@@ -34,6 +36,7 @@ export default function ReceivingWorkspace({scope,items,locations,suppliers,refr
  <p role="status">{message}</p><div className={s.tableWrap}><table><thead><tr><th>Invoice / line</th><th>Supplier</th><th>Item / version</th><th>Ordered</th><th>Accepted</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{!rows.length&&<EmptyRows columns={7} state={listState} title="No supplier invoices in this view" description="Register a genuine invoice line when supplier and item masters are available."/>}{rows.map(x=><tr key={x.invoiceLineId}><td>{x.invoiceNumber} / {x.lineNumber}<br/>{x.invoiceDate}</td><td>{x.supplierName} ({x.supplierId})</td><td>{x.code} / {x.productVersion}</td><td>{amount(x.orderedMicro)} {x.uom}</td><td>{amount(x.receivedMicro)}</td><td>{amount(x.remainingMicro)}</td><td>{canReceive&&x.status==='VERIFIED'&&<button type="button" disabled={disabled||x.remainingMicro==='0'} onClick={()=>{setLine(x);setDelivery(emptyDelivery);setMode('RECEIVE');}}>Record GRN / QC</button>}</td></tr>)}</tbody></table></div>{more&&<button type="button" onClick={()=>setAfter(rows[rows.length-1].invoiceLineId)}>Next page</button>}{after&&<button type="button" onClick={()=>setAfter('')}>First page</button>}</>}
  {mode==='ADD'&&canProcure&&<>
  <h3>Register actual supplier invoice line</h3>
+ {canCreateSupplier&&<InlineSupplier scope={scope} disabled={disabled} onCreated={supplier=>{onSupplierCreated(supplier);setInvoice(x=>({...x,supplierId:supplier.code}));}}/>}
  <form className={s.form} onSubmit={e=>{e.preventDefault();onSearchItems(itemQuery.trim());}}><label>Find item version<input value={itemQuery} maxLength={80} onChange={e=>setItemQuery(e.target.value)}/></label><button type="submit">Search items</button></form>
  <form className={s.form} onSubmit={e=>{e.preventDefault();void saveInvoice();}}>
  <label>Supplier<select required value={invoice.supplierId} onChange={e=>setInvoice({...invoice,supplierId:e.target.value})}><option value="">Select active supplier</option>{suppliers.map(x=><option key={x.code} value={x.code}>{x.code} — {x.name}</option>)}</select></label>
