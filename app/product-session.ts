@@ -39,6 +39,7 @@ export function canOpenModule(a:ProductContext,path:string){
  case '/stores/inventory':return a.phase1InventoryEnabled===true||a.stockReadEnabled===true&&permits(a,'stock.read');
  case '/stores/issue':return a.phase1InventoryEnabled===true&&(admin||permits(a,'stores.issue')||a.sharedScopes?.some(x=>(x.roles??[x.role]).some(r=>['STORES_IN_CHARGE','STORES_OPERATOR'].includes(r)))===true);
  case '/stores/direct':return a.phase1InventoryEnabled===true;
+ case '/sfg':return a.phase1DirectEnabled===true&&(admin||permits(a,'planning.read')||permits(a,'stock.read')||a.sharedScopes?.some(x=>(x.roles??[x.role]).some(r=>['STORES_IN_CHARGE','STORES_OPERATOR','INVENTORY_AUDITOR','VIEWER','PROCUREMENT','QC_INSPECTOR','PLANNING_VIEWER'].includes(r)))===true);
  case '/mis':return a.phase1DirectEnabled===true&&(admin||permits(a,'planning.read')||a.planningReadEnabled===true);
  case '/masters/direct':return a.phase1DirectEnabled===true;
  case '/stores/count':return a.phase1InventoryEnabled===true||a.employeeCountEnabled===true&&permits(a,'stock.read');

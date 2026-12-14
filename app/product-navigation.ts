@@ -13,6 +13,7 @@ export const moduleDetails:Record<string,{label:string;icon:string;description:s
  '/masters/governed':{label:'Item & Supplier Masters',icon:'box',description:'Browse governed master records.'},
  '/masters/catalog':{label:'Master catalogue',icon:'warehouse',description:'Read items, suppliers and storage locations.'},
  '/settings/users-roles':{label:'Users & Roles',icon:'lock',description:'Manage employee access and assigned roles.'},
+ '/sfg':{label:'SFG Management',icon:'boxes',description:'Assembly master, actual available stock, custody, design references and BOM revisions.'},
  '/mis':{label:'Management MIS',icon:'site',description:'Drone models, BOMs, assemblies and material requirements.'},
  '/employee/account':{label:'My account',icon:'people',description:'Profile and registered account details.'}
 };
@@ -32,7 +33,7 @@ const groups=[
  {title:'Overview',matches:(p:string)=>p==='/'},
  {title:'Operations',matches:(p:string)=>['/stores/direct','/stores/issue','/stores/inventory','/stores/receiving','/stores/grn','/stores/count','/stores/identity'].includes(p)},
  {title:'Master data & access',matches:(p:string)=>p==='/masters/direct'||p.startsWith('/settings')},
- {title:'Planning',matches:(p:string)=>p==='/mis'},
+ {title:'Planning',matches:(p:string)=>p==='/mis'||p==='/sfg'},
  {title:'Reference views',matches:(p:string)=>p.startsWith('/stores/')||p.startsWith('/masters/')},
  {title:'Account',matches:(p:string)=>p==='/employee/account'}
 ];
