@@ -5,7 +5,15 @@ import ui from '../../administration.module.css';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {mergeRegisteredScan,QR_KINDS,SCAN_MODES,type QrKind,type ScanMode,type RegisteredDraft} from '../../../lib/hft/stores/registered-scan.ts';
 import styles from './identity.module.css';
-type Context={qrMediaEnabled?:boolean;masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;legalEntityId:string;siteId:string;expiresAt:number;scopes:{warehouseId:string;permissions:string[]}[];registrationWarehouses:string[]};
+import {loadProductContext,type ProductContext} from '../../product-session';
+type Context=ProductContext;
+type QrScope={legalEntityId:string;siteId:string;warehouseId:string;owner:boolean;canLabel:boolean};
+const scopeKey=(x:QrScope)=>JSON.stringify([x.legalEntityId,x.siteId,x.warehouseId]);
+function qrScopes(c:Context):QrScope[]{
+ const own=c.scopes.filter(s=>s.permissions.length>0).map(s=>({legalEntityId:c.legalEntityId,siteId:c.siteId,warehouseId:s.warehouseId,owner:c.registrationWarehouses.includes(s.warehouseId),canLabel:c.registrationWarehouses.includes(s.warehouseId)||s.permissions.includes('stores.transfer')}));
+ const shared=(c.sharedScopes??[]).filter(x=>(x.roles??[x.role]).some(r=>['STORES_IN_CHARGE','STORES_OPERATOR','QC_INSPECTOR','PROCUREMENT','INVENTORY_AUDITOR','VIEWER'].includes(r))).map(x=>({legalEntityId:x.legalEntityId,siteId:x.siteId,warehouseId:x.warehouseId,owner:false,canLabel:(x.roles??[x.role]).includes('STORES_IN_CHARGE')}));
+ return [...own,...shared];
+}
 type Capture={captureId:string;photoRole:string;sha256:string;previousCaptureId:string|null;published:boolean};
 type Version={productVersion:string;versionState:string;approvedPrimaryCount:number;approvedPrimaryMediaId:string|null;pendingCaptures:Capture[]};
 type Detector={detect(source:HTMLVideoElement):Promise<{rawValue:string}[]>};
@@ -39,31 +47,32 @@ async function verifiedImage(result:Record<string,unknown>):Promise<string>{
 export default function StoresIdentity(){
  const [ctx,setCtx]=useState<Context|null>(null),[warehouse,setWarehouse]=useState(''),[busy,setBusy]=useState(false),[held,setHeld]=useState(false),[status,setStatus]=useState('Checking registered employee session…');
  const [mode,setMode]=useState<ScanMode>('IN'),[slot,setSlot]=useState<''|'sourceLeafId'|'destinationLeafId'>(''),[draft,setDraft]=useState<RegisteredDraft>({}),[raw,setRaw]=useState(''),[camera,setCamera]=useState(false);
- const [kind,setKind]=useState<QrKind>('ITEM'),[objectId,setObjectId]=useState(''),[item,setItem]=useState(''),[version,setVersion]=useState(''),[trace,setTrace]=useState(''),[alias,setAlias]=useState(''),[reason,setReason]=useState(''),[evidence,setEvidence]=useState('');
+ const [kind,setKind]=useState<QrKind>('ITEM'),[objectId,setObjectId]=useState(''),[item,setItem]=useState(''),[version,setVersion]=useState('STOCK'),[trace,setTrace]=useState(''),[alias,setAlias]=useState(''),[reason,setReason]=useState(''),[identityConfirmed,setIdentityConfirmed]=useState(false);
  const [label,setLabel]=useState<{code:string;image:string;kind:string}|null>(null),[revokeConfirmed,setRevokeConfirmed]=useState(false);
  const [photoItem,setPhotoItem]=useState(''),[photoVersion,setPhotoVersion]=useState(''),[angle,setAngle]=useState('PRIMARY'),[versions,setVersions]=useState<Version[]>([]),[file,setFile]=useState<File|null>(null),[rights,setRights]=useState(''),[approval,setApproval]=useState(''),[approvalReason,setApprovalReason]=useState(''),[confirmed,setConfirmed]=useState(false),[preview,setPreview]=useState<{id:string;src:string;approved:boolean}|null>(null);
  const pendingKey='hf114.qr-media.unconfirmed';
  const busyRef=useRef(false),epoch=useRef(0),abort=useRef<AbortController|null>(null),video=useRef<HTMLVideoElement>(null);
  const invalidate=useCallback(()=>{epoch.current++;abort.current?.abort();busyRef.current=false;},[]);
- const owner=!!ctx?.registrationWarehouses.includes(warehouse);
- const allowed=!!ctx&&ctx.expiresAt>Date.now()/1000&&ctx.scopes.some(s=>s.warehouseId===warehouse&&s.permissions.length>0);
- const reset=useCallback(()=>{setDraft({});setRaw('');setLabel(null);setVersions([]);setPhotoVersion('');setFile(null);setPreview(null);setConfirmed(false);setRevokeConfirmed(false);setSlot('');setCamera(false);},[]);
+ const scopes=ctx?qrScopes(ctx):[],scope=scopes.find(x=>scopeKey(x)===warehouse);
+ const owner=!!scope?.owner,canLabel=!!scope?.canLabel;
+ const allowed=!!ctx&&ctx.expiresAt>Date.now()/1000&&!!scope;
+ const reset=useCallback(()=>{setDraft({});setRaw('');setLabel(null);setVersions([]);setPhotoVersion('');setFile(null);setPreview(null);setConfirmed(false);setRevokeConfirmed(false);setIdentityConfirmed(false);setSlot('');setCamera(false);},[]);
  useEffect(()=>{
   try{setHeld(Boolean(sessionStorage.getItem(pendingKey)));}catch{setHeld(true);}
   const ctl=new AbortController(),n=++epoch.current;
-  void post('/api/hft/employee-account',{action:'CONTEXT'},ctl.signal).then(r=>{
+  void loadProductContext(ctl.signal).then(c=>{
    if(ctl.signal.aborted||n!==epoch.current)return;
-   const c=r as unknown as Context;if(c.qrMediaEnabled!==true||!Array.isArray(c.scopes)||!Array.isArray(c.registrationWarehouses)||typeof c.legalEntityId!=='string'||typeof c.siteId!=='string'||c.expiresAt<=Date.now()/1000)throw Error('Invalid session context');
-   const w=c.scopes.find(s=>Array.isArray(s.permissions)&&s.permissions.length>0)?.warehouseId??'';
-   setCtx(c);setWarehouse(w);setStatus(w?'Verified employee scope loaded.':'No assigned operational scope.');
+   if(!c||c.qrMediaEnabled!==true)throw Error('Invalid session context');
+   const first=qrScopes(c)[0];
+   setCtx(c);setWarehouse(first?scopeKey(first):'');setStatus(first?'Verified employee scope loaded.':'No assigned QR operational scope.');
   }).catch(()=>{if(!ctl.signal.aborted)setStatus('Sign in with your registered employee email.');});
   return()=>{ctl.abort();invalidate();};
  },[invalidate]);
  useEffect(()=>{if(!ctx)return;const timer=setTimeout(()=>{epoch.current++;abort.current?.abort();busyRef.current=false;setBusy(false);setCtx(null);reset();setStatus('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(timer);},[ctx,reset]);
  async function run(task:(call:(p:Record<string,unknown>)=>Promise<Record<string,unknown>>)=>Promise<void>,write=false){
-  if(!allowed||busyRef.current||write&&held)return;
+  if(!allowed||!scope||busyRef.current||write&&held)return;
   busyRef.current=true;setBusy(true);const n=epoch.current,ctl=new AbortController();abort.current=ctl;
-  const call=async(p:Record<string,unknown>)=>{const r=await post('/api/hft/qr-media',{...p,warehouseId:warehouse},ctl.signal);if(ctl.signal.aborted||n!==epoch.current||!ctx||ctx.expiresAt<=Date.now()/1000)throw Error('HF102_SESSION_CHANGED');if(r.stockChanged!==false)throw Error('HF102_RESPONSE_DENIED');return r;};
+  const call=async(p:Record<string,unknown>)=>{const r=await post('/api/hft/qr-media',{...p,hostEntity:scope.legalEntityId,hostSite:scope.siteId,warehouseId:scope.warehouseId},ctl.signal);if(ctl.signal.aborted||n!==epoch.current||!ctx||ctx.expiresAt<=Date.now()/1000)throw Error('HF102_SESSION_CHANGED');if(r.stockChanged!==false)throw Error('HF102_RESPONSE_DENIED');return r;};
   try{
    if(write){try{sessionStorage.setItem(pendingKey,'Reconcile original QR/media operation');}catch{setHeld(true);setStatus('Cannot track this write safely. No request sent.');return;}}
    await task(call);
@@ -75,9 +84,9 @@ export default function StoresIdentity(){
   }finally{if(n===epoch.current){busyRef.current=false;setBusy(false);}}
  }
  async function scan(code:string){
-  if(!ctx||!code)return;
+  if(!ctx||!scope||!code)return;
   await run(async call=>{const result=await call({action:'RESOLVE',code});
-   const next=mergeRegisteredScan(draft,result,{legalEntityId:ctx.legalEntityId,siteId:ctx.siteId,warehouseId:warehouse},mode,slot||undefined);
+   const next=mergeRegisteredScan(draft,result,{legalEntityId:scope.legalEntityId,siteId:scope.siteId,warehouseId:scope.warehouseId},mode,slot||undefined);
    setDraft(next);setRaw('');setStatus('Resolved '+String(result.kind)+'. Fields populated; no transaction posted.');
   });
  }
@@ -102,9 +111,9 @@ export default function StoresIdentity(){
   void start();return()=>{stopped=true;cancelAnimationFrame(frame);stream?.getTracks().forEach(t=>t.stop());};
  },[camera,allowed]);
  const showLabel=(r:Record<string,unknown>)=>{if(typeof r.code!=='string'||typeof r.qrDataUrl!=='string'||!r.qrDataUrl.startsWith('data:image/png;base64,')||typeof r.kind!=='string')throw Error('HF102_LABEL_READBACK_DENIED');setLabel({code:r.code,image:r.qrDataUrl,kind:r.kind});setStatus('Registered label committed and independently resolved.');};
- function issueLabel(){void run(async call=>{
+ function issueLabel(){if(!identityConfirmed||!canLabel)return;void run(async call=>{
   const identity=['ITEM','BATCH','SERIAL'].includes(kind)?{itemCode:item,productVersion:version,...(kind==='BATCH'?{batchNo:trace}:kind==='SERIAL'?{serialNo:trace}:{})}:{id:objectId};
-  showLabel(await call({action:'ISSUE_LABEL',kind,identity,alias,reason,evidenceSha256:evidence}));
+  showLabel(await call({action:'ISSUE_LABEL',kind,identity,alias,reason,confirmIdentity:true}));
  },true);}
  function reprint(){void run(async call=>{showLabel(await call({action:'REPRINT',code:label?.code??raw,reason}));},true);}
  function revoke(){if(!revokeConfirmed)return;void run(async call=>{const r=await call({action:'REVOKE',code:label?.code??raw,reason});if(r.state!=='LABEL_REVOKED')throw Error('HF102_REVOCATION_UNCONFIRMED');setLabel(null);setRevokeConfirmed(false);setStatus('Label revocation committed.');},true);}
@@ -120,7 +129,7 @@ export default function StoresIdentity(){
  return <WorkspaceShell session={ctx} title="Stores identity and photographs" section="Stores / QR & media" description="Registered QR lookup, label issuance and version-specific evidence. No stock posting from this workspace." active="/stores/identity" links={accountNavigation(!!ctx?.scopes.some(s=>s.permissions.includes('roles.read')),ctx?.masterReadEnabled===true,ctx?.employeeMasterEnabled===true,ctx?.governedMastersEnabled===true,true)}>
  <div className={ui.stack+' '+styles.printRoot}>
  {!ctx&&<a href="/api/hft/live-masters/auth/start?return=employee">Sign in with registered email</a>}
- {ctx&&<section className="panel"><label>Assigned warehouse <select value={warehouse} disabled={busy} onChange={e=>{setWarehouse(e.target.value);reset();}}>{ctx.scopes.map(s=><option key={s.warehouseId}>{s.warehouseId}</option>)}</select></label></section>}
+ {ctx&&<section className="panel"><label>Assigned warehouse <select value={warehouse} disabled={busy} onChange={e=>{setWarehouse(e.target.value);reset();}}>{scopes.map(s=><option key={scopeKey(s)} value={scopeKey(s)}>{s.legalEntityId} / {s.siteId} / {s.warehouseId}</option>)}</select></label></section>}
  <div className={ui.notice} role="status" aria-live="polite" aria-busy={busy}>{status}</div>{held&&<section className="panel"><p role="alert">A write was unconfirmed. Reconcile the original operation before further writes.</p><button type="button" disabled={busy||!ctx} onClick={()=>{if(window.confirm('Confirm the original QR or media outcome has been independently reconciled.')){try{sessionStorage.removeItem(pendingKey);setHeld(false);setStatus('Reconciliation acknowledged. Reload the authoritative source.');}catch{setStatus('Tracking storage unavailable.');}}}}>Acknowledge reconciled outcome</button></section>}
  {allowed&&<section className="panel"><h2>Universal scan preparation</h2><div className={styles.fields}>
  <label>Operation <select value={mode} disabled={busy} onChange={e=>{setMode(e.target.value as ScanMode);setDraft({});setSlot('');}}>{SCAN_MODES.map(x=><option key={x}>{x}</option>)}</select></label>
@@ -130,13 +139,14 @@ export default function StoresIdentity(){
  <button type="button" disabled={busy||!raw} onClick={()=>void scan(raw)}>Resolve scan</button> <button type="button" disabled={busy} onClick={()=>setCamera(v=>!v)}>{camera?'Stop camera':'Scan with camera'}</button> <button type="button" disabled={busy} onClick={()=>{setDraft({});setRaw('');}}>Clear / new line</button>
  {camera&&<video className={styles.video} ref={video} muted playsInline aria-label="QR camera preview"/>}
  <dl className={styles.fields}>{Object.entries(draft).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
- <p>Actual quantity, approval, QC result and final posting must be supplied through the protected transaction workflow.</p></section>}
- {allowed&&owner&&<section className="panel"><h2>Governed labels</h2><div className={styles.fields}>
- <label>Label type <select value={kind} disabled={busy} onChange={e=>setKind(e.target.value as QrKind)}>{QR_KINDS.map(x=><option key={x}>{x}</option>)}</select></label>
- {['ITEM','BATCH','SERIAL'].includes(kind)?<><label>Item code <input value={item} disabled={busy} onChange={e=>setItem(e.target.value)}/></label><label>Product version <input value={version} disabled={busy} onChange={e=>setVersion(e.target.value)}/></label>{kind!=='ITEM'&&<label>Batch or serial <input value={trace} disabled={busy} onChange={e=>setTrace(e.target.value)}/></label>}</>:<label>Canonical object ID <input value={objectId} disabled={busy} onChange={e=>setObjectId(e.target.value)}/></label>}
- <label>Existing verified alias (optional) <input value={alias} maxLength={128} disabled={busy} onChange={e=>setAlias(e.target.value)}/></label><label>Issuance evidence SHA-256 <input value={evidence} maxLength={64} disabled={busy} onChange={e=>setEvidence(e.target.value)}/></label><label>Reason <input value={reason} maxLength={500} disabled={busy} onChange={e=>setReason(e.target.value)}/></label></div>
- <button type="button" disabled={busy||held} onClick={issueLabel}>Issue registered label</button> <button type="button" disabled={busy||held||(!label&&!raw)} onClick={reprint}>Reprint registered label</button>
- <label><input type="checkbox" checked={revokeConfirmed} disabled={busy} onChange={e=>setRevokeConfirmed(e.target.checked)}/> Confirm revocation of selected label</label><button type="button" disabled={busy||held||!revokeConfirmed||(!label&&!raw)} onClick={revoke}>Revoke label</button>
+ <p>Use the Stores workspace to enter actual quantity, QC result and post the movement. Scanning alone does not change stock.</p></section>}
+ {allowed&&canLabel&&<section className="panel"><h2>Registered labels</h2><div className={styles.fields}>
+ <label>Label type <select value={kind} disabled={busy} onChange={e=>{setKind(e.target.value as QrKind);setIdentityConfirmed(false);}}>{QR_KINDS.map(x=><option key={x}>{x}</option>)}</select></label>
+ {['ITEM','BATCH','SERIAL'].includes(kind)?<><label>Item code <input value={item} disabled={busy} onChange={e=>{setItem(e.target.value);setIdentityConfirmed(false);}}/></label><label>Product version <input value={version} disabled={busy} onChange={e=>{setVersion(e.target.value);setIdentityConfirmed(false);}}/></label>{kind!=='ITEM'&&<label>Batch or serial <input value={trace} disabled={busy} onChange={e=>{setTrace(e.target.value);setIdentityConfirmed(false);}}/></label>}</>:<label>Canonical object ID <input value={objectId} disabled={busy} onChange={e=>{setObjectId(e.target.value);setIdentityConfirmed(false);}}/></label>}
+ <label>Existing verified alias (optional) <input value={alias} maxLength={128} disabled={busy} onChange={e=>{setAlias(e.target.value);setIdentityConfirmed(false);}}/></label><label>Reason <input value={reason} maxLength={500} disabled={busy} onChange={e=>{setReason(e.target.value);setIdentityConfirmed(false);}}/></label></div>
+ <label><input type="checkbox" checked={identityConfirmed} disabled={busy} onChange={e=>setIdentityConfirmed(e.target.checked)}/> I confirm the selected identity and reference match the actual item or location.</label>
+ <button type="button" disabled={busy||held||!identityConfirmed||reason.trim().length<8} onClick={issueLabel}>Issue registered label</button> <button type="button" disabled={busy||held||(!label&&!raw)} onClick={reprint}>Reprint registered label</button>
+ {owner&&<><label><input type="checkbox" checked={revokeConfirmed} disabled={busy} onChange={e=>setRevokeConfirmed(e.target.checked)}/> Confirm revocation of selected label</label><button type="button" disabled={busy||held||!revokeConfirmed||(!label&&!raw)} onClick={revoke}>Revoke label</button></>}
  {label&&<div className={styles.label}><strong>HFT-OS</strong><img src={label.image} alt="Registered QR label" width={320} height={320}/><strong>{label.kind}</strong><code>{label.code}</code><a href={label.image} download={label.code+'.png'}>Download printable QR PNG</a><button type="button" onClick={()=>window.print()}>Print label</button></div>}</section>}
  {allowed&&owner&&<section className="panel"><h2>Item-version photographs</h2><div className={styles.fields}><label>Item code <input disabled={busy} value={photoItem} onChange={e=>{setPhotoItem(e.target.value);setVersions([]);setPhotoVersion('');setPreview(null);setConfirmed(false);setFile(null);}}/></label><button type="button" disabled={busy||!photoItem} onClick={()=>void run(census)}>Load version and photo census</button></div>
  {versions.length>0&&<><ul>{versions.map(v=><li key={v.productVersion}>{v.productVersion} · {v.versionState} · {v.approvedPrimaryCount===1?'Approved primary':'Missing approved primary'}</li>)}</ul>

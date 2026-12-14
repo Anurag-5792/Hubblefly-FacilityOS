@@ -14,7 +14,7 @@ export const QR_MEDIA_FUNCTION_PINS:Readonly<Record<string,{args:string;sha256:s
   },
   "hft_qr_media.dispatch_v1": {
     "args": "text, text, text, text, bigint, bigint, text, text, jsonb",
-    "sha256": "1ba3561c66aa4afbc047d81057c7aada4b1a88f12f34ddaac29f488ffcf7341b",
+    "sha256": "a8f0094703cfdf9a621430ea86d6127b15c80f35d8b4af8435046ba27cfb6a18",
     "definer": true,
     "volatility": "v"
   },

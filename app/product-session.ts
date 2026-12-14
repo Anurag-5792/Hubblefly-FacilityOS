@@ -31,7 +31,7 @@ export function canOpenModule(a:ProductContext,path:string){
  case '/masters/employees':return admin||a.employeeMasterEnabled===true&&permits(a,'module.EMPLOYEES.read');
  case '/masters/governed':return admin&&(a.masterReadEnabled===true||a.governedMastersEnabled===true)||a.governedMastersEnabled===true&&(permits(a,'module.ITEMS.read')||permits(a,'module.SUPPLIERS.read'));
  case '/masters/catalog':return a.masterReadEnabled===true&&admin;
- case '/stores/identity':return a.qrMediaEnabled===true&&a.scopes.some(s=>s.permissions.length>0);
+ case '/stores/identity':return a.qrMediaEnabled===true&&(a.scopes.some(s=>s.permissions.length>0)||a.sharedScopes?.some(s=>(s.roles??[s.role]).some(r=>['STORES_IN_CHARGE','STORES_OPERATOR','QC_INSPECTOR','PROCUREMENT','INVENTORY_AUDITOR','VIEWER'].includes(r)))===true);
  case '/stores/receiving':case '/stores/grn':return a.phase1InventoryEnabled===true||a.grnWorkflowAvailable===true&&a.scopes.some(s=>s.permissions.length>0);
  case '/stores/inventory':return a.phase1InventoryEnabled===true||a.stockReadEnabled===true&&permits(a,'stock.read');
  case '/stores/direct':return a.phase1InventoryEnabled===true;
