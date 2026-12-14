@@ -184,6 +184,7 @@ try{
  await wait(()=>has('SFG register and stock'),'SFG_DIRECTORY');
  await wait(()=>has('Not defined'),'SFG_DEFINITION_STATUS');
  assert.equal(await has('Manage SFG definitions'),true);
+ assert.equal(await run("Array.from(document.querySelectorAll('a')).some(a=>a.getAttribute('href')==='/stores/direct?view=issue&item=SFG-FIXTURE')"),true);
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Review source components').click()");
  await wait(()=>has('Synthetic component'),'SFG_SOURCE_DETAIL');
  assert.equal(await has('QTY TO VERIFY'),true);

@@ -95,7 +95,7 @@ function DirectInventoryWorkspace(){
   else if(editor.action==='WAREHOUSE_TRANSFER'&&editor.account){if(!destinationScope)return;const a=editor.account;void write(editor.action,a.code,{sourceAccountId:a.accountId,expectedVersion:a.accountVersion,uom:a.uom,quantity:editor.quantity,destinationLocation:editor.destinationLocation,destinationSiteId:destinationScope.siteId,destinationWarehouseId:destinationScope.warehouseId});}
   else if(editor.account){const a=editor.account;void write(editor.action,a.code,{sourceAccountId:a.accountId,expectedVersion:a.accountVersion,uom:a.uom,quantity:editor.quantity,...(editor.action==='TRANSFER'?{destinationLocation:editor.destinationLocation}:editor.action==='ISSUE'?{employeeId:editor.employeeId,recipientHomeEntity:editor.recipientHomeEntity,purpose:editor.purpose,workOrderId:editor.workOrderId}:{})});}
  }
- useEffect(()=>{setTab(storesTab(view));setAfter('');setEditor(null);setOpeningImport(false);},[view]);
+ useEffect(()=>{setTab(storesTab(view));setAfter('');setEditor(null);setOpeningImport(false);if(view==='issue')setCatalogSearch(initialItem);},[view,initialItem]);
  const canMutate=!!ctx&&!busy&&!pending&&!importRunning;
  const owner=!!ctx?.registrationWarehouses.length;
  const disable=busy||!!pending||importRunning;
