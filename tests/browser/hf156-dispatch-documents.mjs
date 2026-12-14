@@ -1,0 +1,252 @@
+/** Mounted Next/Chromium employee account and real HTTP deny tests. No live credentials or provider session. */
+import assert from 'node:assert/strict';
+import {spawn,execFileSync} from 'node:child_process';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as sleep} from 'node:timers/promises';
+const ROOT=resolve(fileURLToPath(new URL('../..',import.meta.url))),PORT=31226,base='http://127.0.0.1:'+PORT;
+let server,browser,ws,tmp,sequence=0,tail='';
+const pending=new Map();
+async function wait(f,label,ms=25000){const end=Date.now()+ms;while(Date.now()<end){try{if(await f())return;}catch{}await sleep(100);}throw Error('HF101_TIMEOUT_'+label+'; '+tail.slice(-1200));}
+function chrome(){for(const name of ['google-chrome','google-chrome-stable','chromium','chromium-browser'])try{return execFileSync('which',[name],{encoding:'utf8'}).trim();}catch{}throw Error('CHROME_MISSING');}
+function send(method,params={}){const id=++sequence;return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});}
+async function run(expression){const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true,userGesture:true});if(r.exceptionDetails)throw Error('JS '+JSON.stringify(r.exceptionDetails));return r.result?.value;}
+const has=t=>run('document.body.innerText.includes('+JSON.stringify(t)+')');
+const mock='('+(()=>{
+ const original=window.fetch.bind(window);window.__calls=[];window.__deny=false;let sharedRoleList=['STORES_IN_CHARGE'],sharedRevision=2;
+ window.fetch=async(input,options={})=>{
+ const path=typeof input==='string'?input:new URL(input.url).pathname;
+ if(!['/api/hft/employee-account','/api/hft/masters/catalog','/api/hft/employee-master','/api/hft/governed-masters','/api/hft/phase1-direct','/api/hft/phase1-inventory','/api/hft/qr-media','/api/hft/settings/roles'].includes(path))return original(input,options);
+ const p=JSON.parse(options.body);window.__calls.push({path,...p});
+ if(path.endsWith('/qr-media')&&p.action==='ISSUE_LABEL'){return Response.json({state:'LABEL_ISSUED',kind:'ITEM',code:'HFTQ2-12345678-1234-4234-8234-123456789abc',legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.warehouseId,fields:{itemCode:p.identity.itemCode,productVersion:p.identity.productVersion,uom:'Nos',controlType:'BATCH_SERIAL'},stockChanged:false,qrDataUrl:'data:image/png;base64,iVBORw0KGgo='});}
+ if(window.__deny)return Response.json({state:'UNAVAILABLE',code:'HF101_SESSION_REQUIRED'},{status:401});
+ if(path.endsWith('/settings/roles')&&p.action==='BOOTSTRAP')return Response.json({state:'CONNECTED',actorEmployeeId:'OWNER-A',scopes:[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1'}]});
+ if(path.endsWith('/phase1-direct')&&p.action==='SHARE_ROLE'){sharedRoleList=JSON.parse(p.ordinaryRoles);sharedRevision++;return Response.json({state:'COMMITTED',durable:true,requestId:p.requestId,kind:'EMPLOYEE',action:p.action,code:p.code,after:{employee_id:p.code,home_entity:p.homeEntity,host_entity:p.hostEntity,host_site:p.hostSite,host_warehouse:p.hostWarehouse,active:true,ordinary_roles:sharedRoleList,revision:sharedRevision}});}
+ if(path.endsWith('employee-account')&&p.action==='CONTEXT'&&sessionStorage.getItem('fixture.shared')==='1')return Response.json({state:'PENDING_ROLE',employeeId:'SHARED-A',fullName:'Synthetic Shared',email:'shared@example.invalid',legalEntityId:'FIX-HOME',siteId:'HOME',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:[],scopes:[],phase1DirectEnabled:true,phase1InventoryEnabled:true,qrMediaEnabled:true});
+ if(path.endsWith('employee-account')&&p.action==='CONTEXT')return Response.json({state:'ROLE_ASSIGNED',employeeId:'OWNER-A',fullName:'Synthetic Owner',email:'owner@example.invalid',legalEntityId:'FIX111',siteId:'SITE1',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:['WH1'],scopes:[{warehouseId:'WH1',permissions:['roles.read','stock.read']}],governedMastersEnabled:false,employeeMasterEnabled:false,masterReadEnabled:true,grnWorkflowAvailable:false,stockReadEnabled:false,employeeCountEnabled:false,phase1DirectEnabled:true,phase1InventoryEnabled:true,qrMediaEnabled:false});
+ if(path.endsWith('employee-account')&&p.action==='DIRECTORY'){const rows=[{employeeId:'EMP-A',fullName:'Synthetic Colleague',department:'QA',designation:'Operator',active:true,email:null,registrationStatus:'UNREGISTERED'}];return Response.json({state:'DIRECTORY_VERIFIED',employees:rows.filter(x=>x.employeeId.toLowerCase().includes(p.query.toLowerCase())||x.fullName.toLowerCase().includes(p.query.toLowerCase())),limit:30});}
+ if(path.endsWith('/phase1-direct')&&p.kind==='SUPPLIER'&&p.action==='CREATE')return Response.json({state:'COMMITTED',requestId:p.requestId,kind:p.kind,code:p.code,action:p.action,durable:true,after:{legal_entity_id:p.hostEntity,supplier_id:p.code,legal_name:p.legalName,active:true}});
+ if(path.endsWith('/phase1-direct')&&p.action==='DISPATCH_DRAFT_LIST')return Response.json({state:'DISPATCH_DRAFTS_VERIFIED',rows:[]});
+ if(path.endsWith('/phase1-direct')&&p.action==='SFG_DIRECTORY')return Response.json({state:'SFG_DIRECTORY_VERIFIED',canEditDefinitions:true,sourceRevision:'2026-12-14T00:00:00Z',sourceSha256:'a'.repeat(64),items:[{code:'SFG-FIXTURE',description:'Synthetic assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',goodMicro:'0',availableMicro:'0',custodyMicro:'0',revisions:[]}],source:{sourceTitle:'Synthetic design source',designs:[{row:6,status:'DESIGN MASTER',code:'SFG-FIXTURE',name:'Synthetic assembly',family:'Fixture',stage:'DESIGN DEFINED',note:''}],components:[{row:6,status:'DESIGN MASTER',parentCode:'SFG-FIXTURE',parentName:'Synthetic assembly',name:'Synthetic component',quantity:'',uom:'Nos',childCode:'',definitionStatus:'QTY TO VERIFY',itemReference:'',note:'Fixture only'}]}});
+ if(path.endsWith('/phase1-direct')&&p.action==='SOURCE_RECONCILIATION')return Response.json({state:'SOURCE_VERIFIED',sourceTitle:'Synthetic inventory source',sourceColumns:['Item Name','Position','Position','Item Status','Qty'],sourceRevision:'2026-12-14T00:00:00Z',snapshotSha256:'a'.repeat(64),summary:{counts:{Opening:1,IN:0,Out:0,'Current Stock':0,HFT:0},candidateCodes:1,existingCandidateCodes:0,missingCandidateCodes:1,blankCodeRows:0,negativeRows:0,unmatchedMovements:0},rows:[{sheet:p.sheet,row:2,code:'DRAFT-A',name:'Synthetic pending source item',dimensions:'',tracking:'Batch',quantity:'',date:'',location:'',status:'DRAFT — UOM required',detail:'Fixture only',masterPresent:false,masterUom:null,masterTracking:null,sourceValues:['Synthetic pending source item','A','B','Damaged',2]}]});
+ if(path.endsWith('/phase1-direct')&&p.action==='CONTEXT')return Response.json({state:'CONTEXT_VERIFIED',sharedScopes:sessionStorage.getItem('fixture.shared')==='1'?[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1',role:'PLANNING_VIEWER',roles:['PLANNING_VIEWER','PROCUREMENT','STORES_IN_CHARGE']}]:[]});
+ if(path.endsWith('/phase1-direct')&&p.action==='LIST'){
+  const rows=p.kind==='EMPLOYEE'?[{code:'EMP-A',fullName:'Synthetic Colleague',department:'QA',designation:'Operator',active:true,homeEntity:'FIX111',version:'1'},{code:'SHARED-B',fullName:'Synthetic shared colleague',department:'Stores',designation:'Operator',active:true,homeEntity:'FIX-HOME',version:'1',sharedRole:sharedRoleList[0],sharedRoles:sharedRoleList,sharedRevision:String(sharedRevision),sharedActive:true}]:p.kind==='ITEM'?[{code:'ITEM-A',description:'Synthetic tracked item',uom:'Nos',tracking:'BATCH_SERIAL',active:true,version:'1',versions:[]}]:[];
+  return Response.json({state:'LIST_VERIFIED',kind:p.kind,rows:rows.filter(x=>!p.query||x.code.includes(p.query))});
+ }
+ if(path.endsWith('/phase1-inventory')&&p.action==='CONTEXT')return Response.json({state:'CONTEXT_VERIFIED',scopes:[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1',roles:['OWNER_ADMIN']}]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='CATALOG')return Response.json({state:'CATALOG_VERIFIED',items:[{code:'ITEM-A',description:'Synthetic tracked item',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'},{code:'SFG-FIXTURE',description:'Synthetic assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'}].filter(i=>!p.query||i.code.includes(p.query)),locations:[{locationId:'BIN1',parentId:null},{locationId:'BIN2',parentId:null}],suppliers:[],recipients:[{code:'EMP-A',name:'Synthetic Recipient',homeEntity:'FIX111'}]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES'&&p.query==='ITEM-A')return Response.json({state:'BALANCES_VERIFIED',rows:[]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES'&&p.query==='SFG-FIXTURE')return Response.json({state:'BALANCES_VERIFIED',rows:[{accountId:'12345678-1234-4234-8234-123456789abc',code:'SFG-FIXTURE',productVersion:'STOCK',uom:'Nos',locationId:'BIN1',batch:'LOT-SFG',serial:'SER-SFG',bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',quantityMicro:'1000000',reservedMicro:'0',accountVersion:'2',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialBatchNo:'LOT-SFG'}]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='ISSUE')return Response.json({state:'COMMITTED',durable:true,requestId:p.requestId,stockChanged:true});
+ if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES')return Response.json({state:'BALANCES_VERIFIED',rows:Array.from({length:36},(_,i)=>({accountId:String(i+1),code:'FIXTURE-'+(i+1),description:'Synthetic stock fixture',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',locationId:'BIN1',batch:'FIX-BATCH',serial:'FIX-'+(i+1),bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',custodianHomeEntity:null,quantityMicro:'1000000',reservedMicro:'0',accountVersion:'1',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialRegistryVersion:'1'}))});
+ if(path.endsWith('/phase1-inventory')&&p.action==='HISTORY')return Response.json({state:'HISTORY_VERIFIED',rows:[]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES')return Response.json({state:'INVOICES_VERIFIED',rows:[]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='CUSTODY')return Response.json({state:'CUSTODY_VERIFIED',rows:[]});
+ if(path.endsWith('/masters/catalog')){const rows=p.kind==='ITEM'?[{code:'ITEM-A',name:null,uom:'Nos',tracking:'BATCH',parent:null,active:true,revision:'1'}]:[];return Response.json({state:'READ_VERIFIED',kind:p.kind,legalEntityId:'FIX111',siteId:'SITE1',warehouseId:p.warehouseId,rows:rows.filter(x=>!p.recordId||x.code===p.recordId),nextAfter:null});}
+ return Response.json({state:'UNAVAILABLE',code:'HF101_ROUTE_NOT_ADMITTED'},{status:503});
+ };
+}).toString()+')()';
+try{
+ const commit=process.env.GITHUB_SHA;if(!/^[0-9a-f]{40}$/.test(commit||''))throw Error('EXACT_SOURCE_REQUIRED');
+ tmp=await mkdtemp(join(tmpdir(),'hf111-ui-'));
+ server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p',String(PORT)],{cwd:ROOT,detached:true,stdio:['ignore','pipe','pipe'],env:{...process.env,NODE_ENV:'production',VERCEL_ENV:'preview',HFT_ENVIRONMENT:'retained-stores-nonproduction',
+  HFT_EMPLOYEE_LOGIN_PROFILE:'HFT_R1_CANONICAL_EMPLOYEE_LOGIN_V1',HFT_EMPLOYEE_LOGIN_SOURCE_COMMIT:commit,VERCEL_GIT_COMMIT_SHA:commit,HFT_EMPLOYEE_LOGIN_ADMISSION_SHA256:'b'.repeat(64),
+  HFT_AUTH_SOURCE:'verified',HFT_OPERATIONS_SOURCE:'database',HFT_LIVE_POSTING_ENABLED:'false',HFT_ROLE_ASSIGNMENT_RUNTIME_PROFILE:'HFT_R1_APP_ROLES_RETAINED_NP_077_V1',
+  HFT_ROLE_RESOURCE_PROJECT:'wandering-cake-50222227',HFT_ROLE_RESOURCE_BRANCH:'br-shiny-night-b3qgsj8t',HFT_ROLE_PG_DATABASE:'hft_r1_retained_masters_np077',HFT_ROLE_PG_SERVER_VERSION_NUM:'180007',
+  HFT_SESSION_ISSUER:'hft-r1-employee-v1',HFT_SESSION_AUDIENCE:'hft-r1-canonical-employee-v1',HFT_PUBLIC_ORIGIN:'https://fixture.example.invalid',HFT_EMPLOYEE_MASTER_READ_PROFILE:'HFT_R1_EMPLOYEE_SCOPED_MASTER_READ_V1',HFT_HF105_GRN_PROFILE:'HFT_R1_GRN_QC_RETAINED_V1',HFT_HF105_GRN_PG_LOGIN:'hft_r1_grn_workflow_np_login',HFT_HF105_GRN_ADMISSION_SHA256:'d'.repeat(64),HFT_HF106_RECEIVING_PROFILE:'HFT_R1_RECEIVING_FRAGMENTS_V1',HFT_HF106_RECEIVING_ADMISSION_SHA256:'e'.repeat(64),HFT_HF107_RECEIPT_SOURCE_PROFILE:'HFT_R1_TYPED_RECEIPT_SOURCE_V1',HFT_HF107_RECEIPT_SOURCE_ADMISSION_SHA256:'f'.repeat(64),HFT_HF108_RECEIPT_EVOLUTION_PROFILE:'HFT_R1_RECEIPT_EVOLUTION_V1',HFT_HF108_RECEIPT_EVOLUTION_ADMISSION_SHA256:'d'.repeat(64),HFT_EMPLOYEE_STOCK_READ_PROFILE:'HFT_R1_EMPLOYEE_STOCK_READ_V1',HFT_PROVIDER_POSTING_CATALOG_PROFILE:'HFT_R1_POSTING_CATALOG_V1',HFT_PROVIDER_POSTING_SECRET_CATALOG_SHA256:'a'.repeat(64),HFT_EMPLOYEE_STOCK_READ_PG_LOGIN:'hft_r1_stores_read_np_login',HFT_EMPLOYEE_STOCK_READ_ADMISSION_SHA256:'b'.repeat(64),HFT_EMPLOYEE_STOCK_READ_DEPENDENCY_SHA256:'c'.repeat(64),HFT_EMPLOYEE_COUNT_PROFILE:'HFT_R1_EMPLOYEE_COUNT_V1',HFT_EMPLOYEE_COUNT_PG_LOGIN:'hft_r1_stores_np_login',HFT_EMPLOYEE_COUNT_ADMISSION_SHA256:'b'.repeat(64),HFT_EMPLOYEE_COUNT_DEPENDENCY_SHA256:'c'.repeat(64),HFT_HF102_QR_MEDIA_PROFILE:'HFT_R1_QR_MEDIA_RETAINED_V1',HFT_HF102_QR_MEDIA_PG_LOGIN:'hft_r1_qr_media_np_login',HFT_HF102_QR_MEDIA_ADMISSION_SHA256:'c'.repeat(64),HFT_PHASE1_DIRECT_PROFILE:'HFT_R1_PHASE1_DIRECT_V1',HFT_PHASE1_DIRECT_PG_LOGIN:'hft_r1_phase1_np_login',HFT_PHASE1_DIRECT_ADMISSION_SHA256:'a'.repeat(64),HFT_PHASE1_INVENTORY_PROFILE:'HFT_R1_PHASE1_INVENTORY_V1',HFT_PHASE1_INVENTORY_PG_LOGIN:'hft_r1_phase1_inventory_np_login',HFT_PHASE1_INVENTORY_ADMISSION_SHA256:'a'.repeat(64),NEXT_TELEMETRY_DISABLED:'1',HFT_ENABLE_PREVIEW_NEON_DISCOVERY:'false'}});
+ for(const stream of [server.stdout,server.stderr])stream.on('data',v=>tail=(tail+String(v)).slice(-3000));
+ await wait(async()=>(await fetch(base+'/masters/governed')).status===200,'NEXT_START',75000);
+ for(const path of ['/masters/employees','/masters/governed'])assert.equal((await fetch(base+path)).status,200,path);
+ for(const [path,view] of [['/stores/inventory','history'],['/stores/receiving','invoices'],['/stores/grn','invoices'],['/stores/count','count']]){
+  const r=await fetch(base+path,{redirect:'manual'});assert.equal(r.status,307,path);const url=new URL(r.headers.get('location'),base);assert.equal(url.pathname,'/stores/direct');assert.equal(url.searchParams.get('view'),view);
+ }
+ for(const path of ['/stores/inventory','/stores/receiving','/stores/grn','/stores/count'])assert.equal((await fetch(base+path,{method:'POST',redirect:'manual',body:'{}'})).status,503,path);
+ for(const path of ['/api/hft/employee-master','/api/hft/governed-masters','/api/hft/stores/receive'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503,path);
+ for(const path of ['/api/hft/employee-account','/api/hft/masters/catalog'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401,path);
+ browser=spawn(chrome(),['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-allow-origins=*','--remote-debugging-port=0','--user-data-dir='+join(tmp,'chrome'),'about:blank'],{detached:true,stdio:'ignore'});
+ const portFile=join(tmp,'chrome','DevToolsActivePort');await wait(async()=>Boolean((await readFile(portFile,'utf8')).trim()),'CHROME_START',30000);
+ const port=Number((await readFile(portFile,'utf8')).split('\n')[0]);
+ const tab=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page');assert.ok(tab);
+ ws=new WebSocket(tab.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
+ ws.addEventListener('message',event=>{const m=JSON.parse(String(event.data)),p=pending.get(m.id);if(p){pending.delete(m.id);if(m.error)p.reject(Error(JSON.stringify(m.error)));else p.resolve(m.result);}});
+ await send('Page.enable');await send('Runtime.enable');await send('Page.navigate',{url:base+'/'});
+ await wait(()=>run("Boolean(document.querySelector('header a[aria-label=\"Sign in with Google\"]'))"),'HEADER_SIGN_IN');
+ assert.equal(await run("document.querySelector('header a[aria-label=\"Sign in with Google\"]').getAttribute('href')==='/api/hft/live-masters/auth/start?return=employee'"),true);
+ assert.equal(await has('Welcome to HFT-OS'),true);assert.equal(await has('Synthetic Owner'),false);
+ assert.equal(await run("Boolean(document.querySelector('#facilityos-sidebar'))"),true);
+ assert.equal(await run("document.querySelectorAll('#facilityos-sidebar nav a').length"),1);
+ const navPaths="Array.from(document.querySelectorAll('#facilityos-sidebar nav [data-nav-path]')).map(x=>x.dataset.navPath)";
+ const menu=await run(navPaths);assert.equal(menu.length,17);assert.equal(new Set(menu).size,menu.length);
+ const legacy=await fetch(base+'/login?auth=unavailable',{redirect:'manual'});
+ assert.equal(legacy.status,307);assert.equal(new URL(legacy.headers.get('location'),base).pathname,'/');
+ assert.equal(new URL(legacy.headers.get('location'),base).searchParams.get('auth'),'unavailable');
+ const mockScript=await send('Page.addScriptToEvaluateOnNewDocument',{source:mock});await send('Page.reload');
+
+ await wait(()=>has('Welcome, Synthetic Owner'),'DASHBOARD');assert.equal(await has('Applications'),true);
+ assert.equal(await has('HFT-OS'),true);assert.equal(await has('FacilityOS'),false);
+ assert.equal(await has('Procurement & receiving'),true);assert.equal(await has('Inventory & movements'),true);assert.equal(await has('Physical count'),true);
+ assert.equal(await run('Boolean(document.querySelector(\'[aria-label="HFT-OS dashboard"]\'))'),true);
+ assert.equal(await run('Boolean(document.querySelector(\'[aria-label="Sign out of HFT-OS"]\'))'),true);
+ await wait(()=>run('document.querySelector("[aria-controls=facilityos-sidebar]")?.getAttribute("aria-expanded")==="true"'),'SIDEBAR_READY');
+ await run('document.querySelector("[aria-controls=facilityos-sidebar]").click()');
+ await wait(()=>run('document.getElementById("facilityos-sidebar")?.hidden===true'),'SIDEBAR_HIDE');
+ assert.equal(await run('Array.from(document.querySelectorAll(\'[aria-label="HFT-OS dashboard"]\')).some(a=>a.getBoundingClientRect().width>0&&a.querySelector("img")?.getBoundingClientRect().height>0&&a.innerText.includes("HFT-OS"))'),true);
+ assert.equal(await has('Hubblefly Technologies'),false);
+ assert.equal(await run('localStorage.getItem("facilityos.sidebar.hidden")'),"1");
+ await send('Page.reload');await wait(()=>has('Welcome, Synthetic Owner'),'RELOAD');
+ await wait(()=>run('document.getElementById("facilityos-sidebar")?.hidden===true'),'PREFERENCE_RESTORED');
+ await run('document.querySelector("[aria-controls=facilityos-sidebar]").click()');
+ await wait(()=>run('document.getElementById("facilityos-sidebar")?.hidden===false'),'SIDEBAR_SHOW');
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await wait(()=>run('window.innerWidth===390'),'MOBILE_VIEWPORT');
+ assert.equal(await run('document.documentElement.scrollWidth<=390'),true);
+ await send('Emulation.clearDeviceMetricsOverride');
+ assert.equal(await run("document.querySelectorAll('section[aria-label=\"Your verified account context\"]>div').length"),3);
+ assert.equal(await run("Array.from(document.querySelectorAll('#facilityos-sidebar nav a')).map(a=>a.getAttribute('href')).length===new Set(Array.from(document.querySelectorAll('#facilityos-sidebar nav a')).map(a=>a.getAttribute('href'))).size"),true);
+ assert.equal(await run("document.querySelector('#facilityos-sidebar nav').innerText.toLowerCase().includes('reference views')"),true);
+ assert.deepEqual(await run(navPaths),menu);
+ assert.equal(await run("document.querySelector('[data-nav-path=\"/stores/identity\"]').tagName==='SPAN'"),true);
+ await send('Page.navigate',{url:base+'/masters/direct'});
+ await wait(()=>has('Master records'),'MASTER_WORKSPACE');
+ await wait(()=>has('Synthetic Colleague'),'MASTER_ROWS');
+ assert.deepEqual(await run(navPaths),menu);
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Items').click()");
+ await wait(()=>has('Synthetic tracked item'),'MASTER_ITEMS');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Add item').click()");
+ await wait(()=>run("document.activeElement?.id==='master-record-editor'"),'MASTER_EDITOR_FOCUS');
+ assert.deepEqual(await run(navPaths),menu);
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Cancel').click()");
+ await send('Page.navigate',{url:base+'/stores/direct'});
+ await wait(()=>has('FIXTURE-36'),'INVENTORY_ROWS');
+ assert.deepEqual(await run(navPaths),menu);
+ const railTop=await run("document.querySelector('#facilityos-sidebar').getBoundingClientRect().top");
+ const headerTop=await run("document.querySelector('#workspace-main header').getBoundingClientRect().top");
+ await run("document.querySelector('#workspace-main').scrollTop=500");
+ await wait(()=>run("document.querySelector('#workspace-main').scrollTop>100"),'INDEPENDENT_WORKSPACE_SCROLL');
+ assert.equal(await run("document.querySelector('#facilityos-sidebar').getBoundingClientRect().top"),railTop);
+ assert.equal(await run("document.querySelector('#workspace-main header').getBoundingClientRect().top"),headerTop);
+ assert.equal(await run('window.scrollY'),0);
+ await run("document.querySelector('#workspace-main').scrollTop=0;Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Operation history').click()");
+ await wait(()=>has('No recorded operations in this view'),'HISTORY_EMPTY');
+ assert.deepEqual(await run(navPaths),menu);
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await wait(()=>run('window.innerWidth===390'),'MOBILE_INVENTORY');
+ assert.equal(await run('document.documentElement.scrollWidth<=390'),true);
+ assert.equal(await run("getComputedStyle(document.querySelector('#facilityos-sidebar')).position==='fixed'"),true);
+ await run("document.querySelector('button[aria-label=\"Close navigation\"]').click()");
+ await wait(()=>run("document.querySelector('#facilityos-sidebar').hidden"),'MOBILE_CLOSE');
+ await send('Emulation.clearDeviceMetricsOverride');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Procurement / GRN & QC').click()");
+ await wait(()=>has('Register invoice line'),'PROCUREMENT_WORKSPACE');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Register invoice line').click()");
+ await wait(()=>has('+ Add new supplier'),'INLINE_SUPPLIER');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='+ Add new supplier').click()");
+ await run("(()=>{const native=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;for(const [label,value] of [['Supplier code','HF147-SUP'],['Registered legal name','Synthetic inline supplier']]){const i=Array.from(document.querySelectorAll('label')).find(l=>l.textContent===label).querySelector('input');native.call(i,value);i.dispatchEvent(new Event('input',{bubbles:true}));}})()");
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Save supplier and select').click()");
+ await wait(()=>has('Supplier saved and selected.'),'SUPPLIER_SELECTED');
+ assert.equal(await run("Array.from(document.querySelectorAll('select')).some(s=>s.value==='HF147-SUP')"),true);
+ console.log('HF147_INLINE_SUPPLIER=PASS; confirmed supplier write populates selected invoice field without navigating away');
+ await send('Page.navigate',{url:base+'/stores/inventory'});
+ await wait(()=>has('No recorded operations in this view'),'LEGACY_INVENTORY_REDIRECT');
+ assert.equal(await run("location.pathname==='/stores/direct'&&new URLSearchParams(location.search).get('view')==='history'"),true);
+ assert.deepEqual(await run(navPaths),menu);
+ await send('Page.navigate',{url:base+'/stores/receiving'});
+ await wait(()=>has('Register invoice line'),'LEGACY_PROCUREMENT_REDIRECT');
+ assert.equal(await run("document.querySelector('[data-nav-path=\"/stores/receiving\"]').tagName==='A'"),true);
+ await send('Page.navigate',{url:base+'/stores/count'});
+ await wait(()=>has('Physical count: select an existing balance'),'LEGACY_COUNT_REDIRECT');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Inventory migration').click()");
+ await wait(()=>has('Synthetic pending source item'),'SOURCE_RECONCILIATION');
+ assert.equal(await has('Not verified'),true);
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='IN').click()");
+ await wait(()=>run("window.__calls.some(c=>c.action==='SOURCE_RECONCILIATION'&&c.sheet==='IN')"),'SOURCE_IN_TAB');
+ await wait(()=>has('All sheet columns (5)'),'SOURCE_COLUMNS');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='All sheet columns (5)').click()");
+ await wait(()=>has('Damaged'),'SOURCE_ITEM_STATUS');
+ assert.equal(await has('Position (B)'),true);assert.equal(await has('Position (C)'),true);
+ console.log('HF155_SOURCE_ATTRIBUTES_UI=PASS; exact columns, item name and item condition available');
+ console.log('HF152_SOURCE_RECONCILIATION_UI=PASS; retained migration source and sheet tabs without active-stock claims');
+ const issueRedirect=await fetch(base+'/stores/issue',{redirect:'manual'});assert.equal(issueRedirect.status,307);assert.equal(new URL(issueRedirect.headers.get('location'),base).searchParams.get('view'),'issue');
+ await send('Page.navigate',{url:base+'/stores/issue'});
+ await wait(()=>has('Post material issue'),'ISSUE_WORKSPACE');
+ await wait(()=>run("Array.from(document.querySelectorAll('select option')).some(o=>o.textContent.includes('ITEM-A / STOCK'))"),'ISSUE_CATALOG');
+ await run("(()=>{const a=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.startsWith('Item / active version')).querySelector('select');a.value=JSON.stringify(['ITEM-A','STOCK']);a.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await wait(()=>has('No issueable stock in this result'),'EMPTY_ISSUE_STOCK');
+ assert.equal(await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Post material issue').disabled"),true);
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Show SFGs').click()");
+ await wait(()=>run("Array.from(document.querySelectorAll('select option')).some(o=>o.textContent.includes('SFG-FIXTURE / STOCK'))"),'SFG_CATALOG');
+ await run("(()=>{const a=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.startsWith('Item / active version')).querySelector('select');a.value=JSON.stringify(['SFG-FIXTURE','STOCK']);a.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await wait(()=>has('Select an actual available stock position'),'SFG_STOCK');
+ await run("(()=>{const a=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.startsWith('Available stock source')).querySelector('select');a.value='12345678-1234-4234-8234-123456789abc';a.dispatchEvent(new Event('change',{bubbles:true}));const e=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.startsWith('Recipient employee')).querySelector('select');e.value=JSON.stringify(['FIX111','EMP-A']);e.dispatchEvent(new Event('change',{bubbles:true}));const p=Array.from(document.querySelectorAll('label')).find(l=>l.textContent==='Purpose').querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(p,'Synthetic assembly issue');p.dispatchEvent(new Event('input',{bubbles:true}));})()");
+ await run("(()=>{const q=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.startsWith('Search employee by name')).querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(q,'Synthetic Recipient');q.dispatchEvent(new Event('input',{bubbles:true}));})()");
+ await wait(()=>run("Array.from(document.querySelectorAll('select option')).some(o=>o.textContent.includes('Synthetic Recipient'))"),'EMPLOYEE_SEARCH');
+ await run("(()=>{const q=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.startsWith('Scan or type employee code')).querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(q,'HFTEMP1:FIX111:EMP-A');q.dispatchEvent(new Event('input',{bubbles:true}));})()");
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Resolve employee QR / code').click()");
+ await wait(()=>has('Recipient selected: Synthetic Recipient'),'EMPLOYEE_QR_RESOLVED');
+ assert.equal(await has('Scan employee QR with camera'),true);
+ console.log('HF155_EMPLOYEE_RECIPIENT_UI=PASS; typed search, dropdown, scanned exact lookup and camera entry');
+ await wait(()=>run("!Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Post material issue').disabled"),'SFG_ISSUE_READY');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Post material issue').click()");
+ await wait(()=>run("window.__calls.some(c=>c.action==='ISSUE'&&c.code==='SFG-FIXTURE'&&c.sourceAccountId==='12345678-1234-4234-8234-123456789abc'&&c.expectedVersion==='2'&&c.quantity==='1'&&c.recipientHomeEntity==='FIX111'&&c.employeeId==='EMP-A')"),'SFG_ISSUE_POST');
+ assert.deepEqual(await run(navPaths),menu);
+ console.log('HF153_MATERIAL_ISSUE_UI=PASS; dedicated navigation, zero-stock denial, SFG lookup and exact existing issue command');
+ await send('Page.navigate',{url:base+'/sfg'});
+ await wait(()=>has('SFG register and stock'),'SFG_DIRECTORY');
+ await wait(()=>has('Not defined'),'SFG_DEFINITION_STATUS');
+ assert.equal(await has('Manage SFG definitions'),true);
+ assert.equal(await run("Array.from(document.querySelectorAll('a')).some(a=>a.getAttribute('href')==='/stores/direct?view=issue&item=SFG-FIXTURE')"),true);
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Review source components').click()");
+ await wait(()=>has('Synthetic component'),'SFG_SOURCE_DETAIL');
+ assert.equal(await has('QTY TO VERIFY'),true);
+ assert.equal(await has('Manufacturing completion must atomically consume verified components'),true);
+ assert.deepEqual(await run(navPaths),menu);
+ console.log('HF154_SFG_MANAGEMENT_UI=PASS; dedicated SFG register, stock and definition status, source review and issue links');
+ await send('Page.navigate',{url:base+'/stores/dispatch'});
+ await wait(()=>has('New dispatch preparation'),'DISPATCH_DOCUMENT_WORKSPACE');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='New dispatch preparation').click()");
+ await wait(()=>has('Existing e-way bill number'),'DISPATCH_EWAY_FIELDS');
+ assert.equal(await has('Actual challan / invoice number'),true);assert.equal(await has('Consignor GSTIN'),true);assert.equal(await has('Save dispatch draft'),true);
+ assert.deepEqual(await run(navPaths),menu);
+ console.log('HF156_DISPATCH_DOCUMENT_UI=PASS; mounted document register and challan, transport and external EWB draft fields');
+ await send('Page.navigate',{url:base+'/settings/users-roles'});
+ await wait(()=>has('Role source connected'),'ROLE_CONSOLE');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Shared-company roles').click()");
+ await wait(()=>has('Synthetic shared colleague'),'SHARED_EMPLOYEE_LIST');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Manage roles').click()");
+ await wait(()=>has('Change shared roles'),'SHARED_ROLE_EDITOR');
+ await run("Array.from(document.querySelectorAll('fieldset label')).find(l=>l.textContent.trim()==='PROCUREMENT').querySelector('input').click()");
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Save shared roles').click()");
+ await wait(()=>run("window.__calls.some(c=>c.action==='SHARE_ROLE'&&c.code==='SHARED-B'&&c.expectedVersion==='2'&&c.ordinaryRoles===JSON.stringify(['PROCUREMENT','STORES_IN_CHARGE']))"),'SHARED_ROLE_SAVE');
+ await wait(()=>has('PROCUREMENT, STORES IN CHARGE'),'SHARED_ROLE_READBACK');
+ console.log('HF151_SHARED_ROLE_CONSOLE=PASS; same Users & Roles workspace, selected shared employee, compatible multiple roles and exact request revision');
+ await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:mockScript.identifier});
+ const sharedMock=mock.replaceAll("sessionStorage.getItem('fixture.shared')==='1'","true");
+ assert.notEqual(sharedMock,mock);
+ await send('Page.addScriptToEvaluateOnNewDocument',{source:sharedMock});
+ await send('Page.navigate',{url:base+'/?fixture=shared'});
+
+ await wait(()=>has('Welcome, Synthetic Shared'),'SHARED_DASHBOARD');
+ await wait(()=>has('PLANNING VIEWER, PROCUREMENT, STORES IN CHARGE'),'SHARED_ROLE_SET_DISPLAY');
+ assert.equal(await has('Your administrator must assign access to additional modules.'),false);
+ await send('Page.navigate',{url:base+'/employee/account'});
+ await wait(()=>has('Operational assignment active'),'SHARED_ACCOUNT');
+ assert.equal(await has('Operational warehouse: WH1'),true);assert.equal(await has('PLANNING VIEWER, PROCUREMENT, STORES IN CHARGE'),true);
+ assert.equal(await has('No roles assigned. You can view your account only.'),false);
+ assert.deepEqual(await run(navPaths),menu);
+ await send('Page.navigate',{url:base+'/stores/identity'});
+ await wait(()=>has('Registered labels'),'SHARED_QR_LABELS');
+ assert.equal(await has('Revoke label'),false);assert.equal(await has('Item-version photographs'),false);
+ assert.equal(await run("document.querySelector('[data-nav-path=\"/stores/identity\"]').tagName==='A'"),true);
+ assert.equal(await run("Array.from(document.querySelectorAll('option')).some(o=>o.textContent==='FIX111 / SITE1 / WH1')"),true);
+ console.log('HF150_SHARED_QR_UI=PASS; shared warehouse selection, label controls, no administrative media controls');
+ console.log('HF149_ROLE_SET_DISPLAY=PASS; all effective shared roles displayed in dashboard and My access');
+ console.log('HF148_OPERATIONAL_NAVIGATION=PASS; exact legacy GET redirects, blocked POSTs, canonical tabs, verified shared-account status and invariant sidebar');
+ console.log('HF146_STATIONARY_NAVIGATION=PASS; invariant ordered menu before login and across master/inventory navigation, disabled unavailable routes, independent content scroll, fixed header and mobile drawer');
+ console.log('HF146_MOUNTED_OPERATIONS=PASS; real rendered directory and inventory components exercised with isolated synthetic responses, editor focus and truthful empty history');
+ console.log('HF146_PROFESSIONAL_SHELL=PASS; grouped navigation, verified account overview, responsive layout and inherited authentication checks');
+ console.log('HF143_HEADER_SIGNIN=PASS; signed-out dashboard header, direct Google entry, legacy login redirect, signed-in dashboard, sidebar persistence, mobile width and inherited signed-out API denial');
+}catch(e){console.error('HF143_HEADER_SIGNIN=FAIL',e);if(ws)try{console.error('SYNTHETIC_UI_STATE',await run('document.body.innerText.slice(0,1800)'));}catch{}process.exitCode=1;}
+finally{if(ws)ws.close();for(const c of [browser,server])if(c?.pid)try{process.kill(-c.pid,'SIGTERM');}catch{}await sleep(350);if(tmp)await rm(tmp,{recursive:true,force:true,maxRetries:10,retryDelay:200});}

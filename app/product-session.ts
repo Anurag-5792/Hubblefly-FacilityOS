@@ -37,6 +37,7 @@ export function canOpenModule(a:ProductContext,path:string){
  case '/stores/identity':return a.qrMediaEnabled===true&&(a.scopes.some(s=>s.permissions.length>0)||a.sharedScopes?.some(s=>(s.roles??[s.role]).some(r=>['STORES_IN_CHARGE','STORES_OPERATOR','QC_INSPECTOR','PROCUREMENT','INVENTORY_AUDITOR','VIEWER'].includes(r)))===true);
  case '/stores/receiving':case '/stores/grn':return a.phase1InventoryEnabled===true||a.grnWorkflowAvailable===true&&a.scopes.some(s=>s.permissions.length>0);
  case '/stores/inventory':return a.phase1InventoryEnabled===true||a.stockReadEnabled===true&&permits(a,'stock.read');
+ case '/stores/dispatch':return a.phase1DirectEnabled===true&&(admin||permits(a,'stores.transfer')||a.sharedScopes?.some(x=>(x.roles??[x.role]).includes('STORES_IN_CHARGE'))===true);
  case '/stores/issue':return a.phase1InventoryEnabled===true&&(admin||permits(a,'stores.issue')||a.sharedScopes?.some(x=>(x.roles??[x.role]).some(r=>['STORES_IN_CHARGE','STORES_OPERATOR'].includes(r)))===true);
  case '/stores/direct':return a.phase1InventoryEnabled===true;
  case '/sfg':return a.phase1DirectEnabled===true&&(admin||permits(a,'planning.read')||permits(a,'stock.read')||a.sharedScopes?.some(x=>(x.roles??[x.role]).some(r=>['STORES_IN_CHARGE','STORES_OPERATOR','INVENTORY_AUDITOR','VIEWER','PROCUREMENT','QC_INSPECTOR','PLANNING_VIEWER'].includes(r)))===true);
