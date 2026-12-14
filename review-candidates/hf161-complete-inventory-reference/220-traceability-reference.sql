@@ -142,7 +142,7 @@ BEGIN
     FROM page m LEFT JOIN hft.item i ON i.legal_entity_id=he AND i.item_code=m.value->>'code' AND i.active
    )
    SELECT (SELECT count(*) FROM matched),coalesce((SELECT jsonb_agg(value ORDER BY row_no) FROM projected),'[]'::jsonb) INTO register_count,rows;
-   RETURN jsonb_build_object('state','REGISTER_VERIFIED','capturedAt',trace_revision,'revision',trace_digest,'counts',(source_document->'summary'->'counts')||trace_manifest->'counts','matchedRows',register_count,'rows',rows,'referenceOnly',true,'sourceBaselineVerified',coalesce(trace_manifest->'coreVerified','false'::jsonb));
+   RETURN jsonb_build_object('state','REGISTER_VERIFIED','capturedAt',trace_revision,'revision',trace_digest,'counts',(source_document->'summary'->'counts')||(trace_manifest->'counts'),'matchedRows',register_count,'rows',rows,'referenceOnly',true,'sourceBaselineVerified',coalesce(trace_manifest->'coreVerified','false'::jsonb));
   END IF;
   WITH mapped AS MATERIALIZED (
    SELECT r.value,r.ord,CASE r.value->>'sheet' WHEN 'Candidates' THEN 'ITEM' WHEN 'Opening' THEN 'OPENING' WHEN 'Current Stock' THEN 'BALANCE' WHEN 'IN' THEN 'RECEIPT' WHEN 'Out' THEN 'ISSUE' WHEN 'HFT' THEN 'INTERNAL_ISSUE' END AS record_type
@@ -524,6 +524,6 @@ BEGIN
 END $hf161$;
 DO $postflight$
 BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='86360dd7275fc47e98034952c4d225aa61dada823662c13392a8aef60139e043' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF161_READBACK_DENIED'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='e08c5aa79c84180df792df7f956312ed489e266ed697c6249a61c8ee9e5f3c7d' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF161_READBACK_DENIED'; END IF;
 END $postflight$;
 COMMIT;
