@@ -2,6 +2,7 @@ import {employeeLoginProfileAdmitted,masterReadProfileAdmitted,employeeP3Profile
 import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {currentEmployee,emailTarget,registerEmployeeEmail,employeeDirectory,rebindEmployeeProvider} from '../../../../lib/hft/live/employee-login-backend.ts';
 import {employeeAccess} from '../../../../lib/hft/live/employee-login-core.ts';
+import {phase1Direct} from '../../../../lib/hft/live/phase1-direct-backend.ts';
 import {object,exactKeys,identifier,rolesAt} from '../../../../lib/hft/roles/role-assignment.ts';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -20,10 +21,14 @@ export async function POST(req:Request){
  }catch{return fail(400,'HF101_INPUT_INVALID');}
  try{
   if(p.action==='CONTEXT'){
-   exactKeys(p,['action']);const c=await currentEmployee(process.env,a),at=new Date().toISOString(),access=employeeAccess(c,at);
+   exactKeys(p,['action']);
+   const enabled=phase1DirectProfileAdmitted(process.env);
+   const [c,direct]=await Promise.all([currentEmployee(process.env,a),enabled?phase1Direct(req,process.env,{action:'CONTEXT'}).catch(()=>null):Promise.resolve(null)]);
+   const at=new Date().toISOString(),access=employeeAccess(c,at),shared=direct?.state==='CONTEXT_VERIFIED'&&Array.isArray(direct.sharedScopes)?direct.sharedScopes:undefined;
+   const sharedScopeState=enabled?shared===undefined?'UNAVAILABLE':'VERIFIED':'NOT_ENABLED';
    const registrationWarehouses=c.assignments.filter(x=>rolesAt(x,at).includes('OWNER_ADMIN')).map(x=>x.scope.warehouseId);
    if(a.exp<=Date.now()/1000)return fail(401,'HF101_SESSION_REQUIRED');
-   return Response.json({...access,employeeId:c.employeeId,fullName:c.fullName,email:c.email,legalEntityId:c.legalEntityId,siteId:c.siteId,expiresAt:a.exp,registrationWarehouses,masterReadEnabled:masterReadProfileAdmitted(process.env),employeeMasterEnabled:employeeP3ProfileAdmitted(process.env),governedMastersEnabled:governedMastersProfileAdmitted(process.env),manufacturingVersionsEnabled:manufacturingVersionsProfileAdmitted(process.env),qrMediaEnabled:qrMediaProfileAdmitted(process.env),grnWorkflowAvailable:grnWorkflowProfileAdmitted(process.env),stockReadEnabled:stockReadProfileAdmitted(process.env),employeeCountEnabled:employeeCountProfileAdmitted(process.env),phase1DirectEnabled:phase1DirectProfileAdmitted(process.env),phase1InventoryEnabled:phase1InventoryProfileAdmitted(process.env)},{headers});
+   return Response.json({...access,employeeId:c.employeeId,fullName:c.fullName,email:c.email,legalEntityId:c.legalEntityId,siteId:c.siteId,expiresAt:a.exp,registrationWarehouses,sharedScopeState,...(shared===undefined?{}:{sharedScopes:shared}),masterReadEnabled:masterReadProfileAdmitted(process.env),employeeMasterEnabled:employeeP3ProfileAdmitted(process.env),governedMastersEnabled:governedMastersProfileAdmitted(process.env),manufacturingVersionsEnabled:manufacturingVersionsProfileAdmitted(process.env),qrMediaEnabled:qrMediaProfileAdmitted(process.env),grnWorkflowAvailable:grnWorkflowProfileAdmitted(process.env),stockReadEnabled:stockReadProfileAdmitted(process.env),employeeCountEnabled:employeeCountProfileAdmitted(process.env),phase1DirectEnabled:phase1DirectProfileAdmitted(process.env),phase1InventoryEnabled:phase1InventoryProfileAdmitted(process.env)},{headers});
   }
   if(p.action==='DIRECTORY'){
    exactKeys(p,['action','warehouseId','query']);const warehouseId=identifier(p.warehouseId);
