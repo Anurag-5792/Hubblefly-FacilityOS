@@ -39,6 +39,7 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
  const scope={hostEntity:identifier(p.hostEntity),hostSite:identifier(p.hostSite),hostWarehouse:identifier(p.hostWarehouse)};
  const common=['action','hostEntity','hostSite','hostWarehouse'];
  if(action==='RECONCILE'){exactKeys(p,[...common,'requestId']);if(typeof p.requestId!=='string'||!uuid.test(p.requestId))throw Error('HF132_INPUT_DENIED');return {action,...scope,requestId:p.requestId};}
+ if(action==='SOURCE_RECONCILIATION'){exactKeys(p,[...common,'sheet','query','offset']);if(!['Candidates','Opening','IN','Out','Current Stock','HFT'].includes(String(p.sheet))||typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,sheet:p.sheet as string,query:text(p.query,80,true),offset:p.offset};}
  if(action==='PLAN_DIRECTORY'){exactKeys(p,[...common,'query']);return {action,...scope,query:text(p.query,80,true)};}
  if(action==='PLAN_DETAIL'){exactKeys(p,[...common,'revisionId']);return {action,...scope,revisionId:planUuid(p.revisionId)!};}
  if(action==='PLAN_SOURCE'){
