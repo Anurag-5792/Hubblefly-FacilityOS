@@ -1,12 +1,12 @@
 /** Exact presentation aliases. No API route or authorization is admitted here. */
-export const directStoresViews={ '/stores/inventory':'history','/stores/receiving':'invoices','/stores/grn':'invoices','/stores/count':'count' } as const;
-export type DirectStoresView='balances'|'history'|'invoices'|'custody'|'count';
+export const directStoresViews={ '/stores/inventory':'history','/stores/receiving':'invoices','/stores/grn':'invoices','/stores/count':'count','/stores/issue':'issue' } as const;
+export type DirectStoresView='balances'|'history'|'invoices'|'custody'|'count'|'issue';
 export function directStoresAlias(path:string):DirectStoresView|null{
  return Object.prototype.hasOwnProperty.call(directStoresViews,path)?directStoresViews[path as keyof typeof directStoresViews]:null;
 }
 export function normalizeStoresView(value:string|null):DirectStoresView{
- return value==='history'||value==='invoices'||value==='custody'||value==='count'?value:'balances';
+ return value==='history'||value==='invoices'||value==='custody'||value==='count'||value==='issue'?value:'balances';
 }
-export function storesTab(view:DirectStoresView):'BALANCES'|'HISTORY'|'INVOICES'|'CUSTODY'{
- return view==='history'?'HISTORY':view==='invoices'?'INVOICES':view==='custody'?'CUSTODY':'BALANCES';
+export function storesTab(view:DirectStoresView):'BALANCES'|'HISTORY'|'INVOICES'|'CUSTODY'|'ISSUE'{
+ return view==='issue'?'ISSUE':view==='history'?'HISTORY':view==='invoices'?'INVOICES':view==='custody'?'CUSTODY':'BALANCES';
 }
