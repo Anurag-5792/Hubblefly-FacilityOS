@@ -74,7 +74,7 @@ try{
  const legacy=await fetch(base+'/login?auth=unavailable',{redirect:'manual'});
  assert.equal(legacy.status,307);assert.equal(new URL(legacy.headers.get('location'),base).pathname,'/');
  assert.equal(new URL(legacy.headers.get('location'),base).searchParams.get('auth'),'unavailable');
- await send('Page.addScriptToEvaluateOnNewDocument',{source:mock});await send('Page.reload');
+ const mockScript=await send('Page.addScriptToEvaluateOnNewDocument',{source:mock});await send('Page.reload');
 
  await wait(()=>has('Welcome, Synthetic Owner'),'DASHBOARD');assert.equal(await has('Applications'),true);
  assert.equal(await has('HFT-OS'),true);assert.equal(await has('FacilityOS'),false);
@@ -149,8 +149,12 @@ try{
  assert.equal(await run("document.querySelector('[data-nav-path=\"/stores/receiving\"]').tagName==='A'"),true);
  await send('Page.navigate',{url:base+'/stores/count'});
  await wait(()=>has('Physical count: select an existing balance'),'LEGACY_COUNT_REDIRECT');
- await run("sessionStorage.setItem('fixture.shared','1')");
- await send('Page.navigate',{url:base+'/'});
+ await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:mockScript.identifier});
+ const sharedMock=mock.replaceAll("sessionStorage.getItem('fixture.shared')==='1'","true");
+ assert.notEqual(sharedMock,mock);
+ await send('Page.addScriptToEvaluateOnNewDocument',{source:sharedMock});
+ await send('Page.navigate',{url:base+'/?fixture=shared'});
+
  await wait(()=>has('Welcome, Synthetic Shared'),'SHARED_DASHBOARD');
  await wait(()=>has('STORES IN CHARGE'),'SHARED_SCOPE_STATUS');
  assert.equal(await has('Your administrator must assign access to additional modules.'),false);
