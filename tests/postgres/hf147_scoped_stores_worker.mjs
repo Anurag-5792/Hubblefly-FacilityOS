@@ -394,7 +394,7 @@ try{
  assert.equal((await admin(manager,supplierCreate)).durable,true);
  assert.equal((await admin(manager,scoped('SUPPLIER','EDIT','HF147-SUP',{legalName:'Updated synthetic supplier'},'1'))).durable,true);
  assert.equal((await admin(manager,{action:'RECONCILE',...scope,requestId:supplierCreate.requestId})).state,'COMMITTED');
- const fresh=await call(manager,{action:'CATALOG',...scope,query:'HF147-ITEM'});assert.equal(fresh.items.find(x=>x.code==='HF147-ITEM').productVersion,'STOCK');assert.equal(fresh.suppliers.find(x=>x.code==='HF147-SUP').name,'Updated synthetic supplier');
+ const hf147Fresh=await call(manager,{action:'CATALOG',...scope,query:'HF147-ITEM'});assert.equal(hf147Fresh.items.find(x=>x.code==='HF147-ITEM').productVersion,'STOCK');assert.equal(hf147Fresh.suppliers.find(x=>x.code==='HF147-SUP').name,'Updated synthetic supplier');
  await assert.rejects(()=>admin(manager,scoped('ITEM','RETIRE_VERSION','HF147-ITEM',{productVersion:'STOCK'},'2')),/HF132_ACCESS_DENIED/);
  await assert.rejects(()=>admin(manager,scoped('LOCATION','CREATE','HF147-BIN',{displayName:'Denied',parentLocation:''})),/HF132_ACCESS_DENIED/);
  await assert.rejects(()=>admin(manager,scoped('WAREHOUSE','CREATE','HF147-WH',{displayName:'Denied',grantCreatorOwner:'YES'})),/HF132_ACCESS_DENIED/);
