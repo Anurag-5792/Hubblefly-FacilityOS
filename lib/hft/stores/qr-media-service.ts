@@ -10,9 +10,16 @@ const uuid=(x:unknown)=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{
 
 export async function prepareQrMediaPayload(raw:unknown){
   let p={...object(raw)};const w=identifier(p.warehouseId);delete p.warehouseId;
+  let hostScope:{hostEntity:string;hostSite:string}|undefined;
+  if(Object.hasOwn(p,'hostEntity')||Object.hasOwn(p,'hostSite')){hostScope={hostEntity:identifier(p.hostEntity),hostSite:identifier(p.hostSite)};delete p.hostEntity;delete p.hostSite;}
   const k=p.action;
   if(k==='ISSUE_LABEL'){
-   exactKeys(p,['action','kind','identity','alias','reason','evidenceSha256']);if(!QR_KINDS.includes(p.kind as QrKind)||!reason(p.reason)||!validSha(p.evidenceSha256)||typeof p.alias!=='string'||p.alias.length>128||/[\x00-\x1f\x7f]/.test(p.alias))throw Error('INVALID');
+   const attested=Object.hasOwn(p,'confirmIdentity');
+   exactKeys(p,['action','kind','identity','alias','reason',attested?'confirmIdentity':'evidenceSha256']);
+   if(attested){if(p.confirmIdentity!==true)throw Error('INVALID');delete p.confirmIdentity;
+    // Evidence of the explicit request attestation, not a physical count or independent approval.
+    p.evidenceSha256=createHash('sha256').update(JSON.stringify({purpose:'QR_IDENTITY_ATTESTATION_V1',warehouseId:w,hostScope:hostScope??null,kind:p.kind,identity:p.identity,alias:p.alias,reason:p.reason})).digest('hex');
+   }if(!QR_KINDS.includes(p.kind as QrKind)||!reason(p.reason)||!validSha(p.evidenceSha256)||typeof p.alias!=='string'||p.alias.length>128||/[\x00-\x1f\x7f]/.test(p.alias))throw Error('INVALID');
    const v=object(p.identity);const kind=p.kind;
    exactKeys(v,kind==='ITEM'?['itemCode','productVersion']:kind==='BATCH'?['itemCode','productVersion','batchNo']:kind==='SERIAL'?['itemCode','productVersion','serialNo']:['id']);Object.values(v).forEach(identifier);
   }else if(k==='RESOLVE'||k==='REPRINT'||k==='REVOKE'){
@@ -27,7 +34,7 @@ export async function prepareQrMediaPayload(raw:unknown){
   }else if(k==='PHOTO_CENSUS'){exactKeys(p,['action','itemCode']);identifier(p.itemCode);}
   else if(k==='PHOTO_READ'||k==='PHOTO_APPROVED'){exactKeys(p,['action','itemCode','productVersion',k==='PHOTO_READ'?'captureId':'mediaId']);identifier(p.itemCode);identifier(p.productVersion);if(!uuid(p[k==='PHOTO_READ'?'captureId':'mediaId']))throw Error('INVALID');}
   else throw Error('INVALID');
- return {warehouseId:w,payload:p};
+ return {warehouseId:w,payload:p,hostScope};
 }
 export async function completeQrMediaOperation(p:Record<string,unknown>,call:(p:Record<string,unknown>)=>Promise<Record<string,unknown>>){
   const result=await call(p);

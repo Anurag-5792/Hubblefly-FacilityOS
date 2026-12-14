@@ -9,14 +9,14 @@ export async function POST(req:Request){
  if(!qrMediaProfileAdmitted(process.env))return fail(503,'HF102_PROFILE_NOT_ADMITTED');
  let a:ReturnType<typeof readEmployeeSession>;try{a=readEmployeeSession(req,process.env);}catch{return fail(401,'HF102_SESSION_REQUIRED');}
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'HF102_JSON_REQUIRED');
- let p:Record<string,unknown>,w:string;
+ let p:Record<string,unknown>,w:string,hostScope:{hostEntity:string;hostSite:string}|undefined;
  try{
   const reader=req.body?.getReader();if(!reader)return fail(400,'HF102_BODY_REQUIRED');const parts:Uint8Array[]=[];let n=0;
   try{for(;;){const v=await reader.read();if(v.done)break;n+=v.value.length;if(n>1450000){await reader.cancel();return fail(413,'HF102_BODY_TOO_LARGE');}parts.push(v.value);}}finally{reader.releaseLock();}
-  const parsed=await prepareQrMediaPayload(JSON.parse(Buffer.concat(parts).toString('utf8')));p=parsed.payload;w=parsed.warehouseId;
+  const parsed=await prepareQrMediaPayload(JSON.parse(Buffer.concat(parts).toString('utf8')));p=parsed.payload;w=parsed.warehouseId;hostScope=parsed.hostScope;
  }catch{return fail(422,'HF102_INPUT_DENIED');}
  try{
-  const result=await completeQrMediaOperation(p,payload=>qrMediaRequest(process.env,a,w,payload));
+  const result=await completeQrMediaOperation(p,payload=>qrMediaRequest(process.env,a,w,{...payload,...hostScope}));
   if(a.exp<=Date.now()/1000)return fail(401,'HF102_SESSION_REQUIRED');
   return Response.json(result,{headers});
  }catch(err){const e=err as {code?:string;message?:string};if((e.message==='HF102_COMMIT_UNCONFIRMED'||e.message==='HF102_COMMIT_UNCONFIRMED_RECONCILE'))return fail(409,'HF102_COMMIT_UNCONFIRMED_RECONCILE');
