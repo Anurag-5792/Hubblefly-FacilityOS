@@ -3,8 +3,8 @@ import type {WorkspaceNavigation,WorkspaceIdentity} from './workspace-shell';
 export const moduleDetails:Record<string,{label:string;icon:string;description:string}>={
  '/stores/direct':{label:'Inventory & Stores',icon:'warehouse',description:'Opening stock, receipts, issues, returns, transfers, balances and counts.'},
  '/stores/receiving':{label:'Procurement & receiving',icon:'truck',description:'Supplier invoices and receiving records.'},
- '/stores/grn':{label:'Goods receipts',icon:'truck',description:'Review receiving preparation.'},
- '/stores/inventory':{label:'Inventory & movements',icon:'history',description:'Read stock and custody records.'},
+ '/stores/grn':{label:'Goods receipts',icon:'truck',description:'Invoice-linked receiving and QC.'},
+ '/stores/inventory':{label:'Inventory & movements',icon:'history',description:'View recorded inventory operations.'},
  '/stores/count':{label:'Physical count',icon:'check',description:'Record count observations.'},
  '/stores/identity':{label:'QR & photographs',icon:'box',description:'Scan and print registered QR labels.'},
  '/masters/direct':{label:'Master data',icon:'box',description:'Employees, items, suppliers, stock identities, locations and warehouses.'},
@@ -29,7 +29,7 @@ export function productNavigation(c:ProductContext|null):NavigationEntry[]{
 }
 const groups=[
  {title:'Overview',matches:(p:string)=>p==='/'},
- {title:'Operations',matches:(p:string)=>['/stores/direct','/stores/identity'].includes(p)},
+ {title:'Operations',matches:(p:string)=>['/stores/direct','/stores/inventory','/stores/receiving','/stores/grn','/stores/count','/stores/identity'].includes(p)},
  {title:'Master data & access',matches:(p:string)=>p==='/masters/direct'||p.startsWith('/settings')},
  {title:'Planning',matches:(p:string)=>p==='/mis'},
  {title:'Reference views',matches:(p:string)=>p.startsWith('/stores/')||p.startsWith('/masters/')},

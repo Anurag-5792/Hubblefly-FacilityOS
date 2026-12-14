@@ -1,5 +1,6 @@
-import {employeeLoginAttempt,employeeLoginPathAdmitted} from './lib/hft/live/employee-login-profile';
+import {employeeLoginAttempt,employeeLoginPathAdmitted,phase1InventoryProfileAdmitted} from './lib/hft/live/employee-login-profile';
 import { NextResponse, type NextRequest } from 'next/server';
+import {directStoresAlias} from './lib/hft/stores/direct-workspace-navigation';
 import {hostedOperatorAttempt,hostedOperatorPathAdmitted,hostedOperatorMode} from './lib/hft/roles/hosted-operator-profile';
 import {liveWorkspaceRoutesAdmitted,intakeWorkspaceRouteAdmitted,misPresentationAdmitted} from './lib/hft/ui-reuse/workspace-profile';
 import {identityProofPathAdmitted} from './lib/hft/live/live-identity-mode';
@@ -42,6 +43,11 @@ export function middleware(request:NextRequest){
  // Exact public static information only. No session, API, or database admission.
  if(['GET','HEAD'].includes(request.method)&&['/about','/privacy','/terms'].includes(path))return NextResponse.next();
  if(employeeLoginAttempt(process.env)){
+  const directView=directStoresAlias(path);
+  if(directView&&['GET','HEAD'].includes(request.method)&&phase1InventoryProfileAdmitted(process.env)){
+   const target=new URL('/stores/direct',request.url);target.searchParams.set('view',directView);
+   const redirect=NextResponse.redirect(target,307);redirect.headers.set('Cache-Control','no-store');return redirect;
+  }
   if(employeeLoginPathAdmitted(path,request.method,process.env))return NextResponse.next();
   return NextResponse.json({state:'UNAVAILABLE',code:'HF101_ROUTE_NOT_ADMITTED'},{status:503,headers:{'Cache-Control':'no-store'}});
  }

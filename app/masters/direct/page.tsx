@@ -33,7 +33,7 @@ export default function DirectMasterPage(){
  const params=scope?{hostEntity:scope.legalEntityId,hostSite:scope.siteId,hostWarehouse:scope.warehouseId}:null;
  useEffect(()=>{const c=new AbortController();try{const raw=sessionStorage.getItem('hf132.pending');if(raw)setPending(JSON.parse(raw));}catch{setMessage('Browser reconciliation storage unavailable.');}
   (async()=>{const a=await loadProductContext(c.signal);if(!a||a.phase1DirectEnabled!==true)throw Error('Sign in or contact your administrator.');
-   const result=await request({action:'CONTEXT'},c.signal);if(result.state!=='CONTEXT_VERIFIED'||!Array.isArray(result.sharedScopes))throw Error('Access could not be confirmed.');
+   const result=a.sharedScopes!==undefined?{state:'CONTEXT_VERIFIED',sharedScopes:a.sharedScopes}:await request({action:'CONTEXT'},c.signal);if(result.state!=='CONTEXT_VERIFIED'||!Array.isArray(result.sharedScopes))throw Error('Access could not be confirmed.');
    const own=a.registrationWarehouses.map(warehouseId=>({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId}));
    const list:Scope[]=[...own,...result.sharedScopes];if(!list.length)throw Error('No assigned workspace access.');
    if(c.signal.aborted)return;setContext(a);setScopes(list);setSelected(scopeKey(list[0]));setKind(own.length?'EMPLOYEE':'ITEM');setMessage('Select a record or add a new one.');

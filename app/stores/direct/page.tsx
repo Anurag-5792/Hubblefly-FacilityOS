@@ -1,5 +1,7 @@
 'use client';
-import {useEffect,useState,useRef} from 'react';
+import {Suspense,useEffect,useState,useRef} from 'react';
+import {useSearchParams} from 'next/navigation';
+import {normalizeStoresView,storesTab} from '../../../lib/hft/stores/direct-workspace-navigation';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import {loadProductContext,type ProductContext} from '../../product-session';
 import {formatSignedQuantity} from '../../../lib/hft/domain/quantity';
@@ -29,8 +31,12 @@ async function post(body:unknown,signal?:AbortSignal){
  if(!r.ok)throw new Failure(r.status,String(v.code));return v;
 }
 export default function DirectInventory(){
+ return <Suspense fallback={<WorkspaceShell title="Inventory & Stores" section="Operations / Inventory" description="Loading your assigned workspace" active="/stores/direct" links={[]} session={null}><p role="status">Loading inventory workspace…</p></WorkspaceShell>}><DirectInventoryWorkspace/></Suspense>;
+}
+function DirectInventoryWorkspace(){
+ const view=normalizeStoresView(useSearchParams().get('view'));
  const [ctx,setCtx]=useState<ProductContext|null>(null),[scopes,setScopes]=useState<Scope[]>([]),[selected,setSelected]=useState('');
- const [tab,setTab]=useState<'BALANCES'|'HISTORY'|'INVOICES'|'CUSTODY'>('BALANCES'),[query,setQuery]=useState(''),[search,setSearch]=useState(''),[locationFilter,setLocationFilter]=useState(''),[after,setAfter]=useState(''),[more,setMore]=useState(false),[refresh,setRefresh]=useState(0);
+ const [tab,setTab]=useState<'BALANCES'|'HISTORY'|'INVOICES'|'CUSTODY'>(storesTab(view)),[query,setQuery]=useState(''),[search,setSearch]=useState(''),[locationFilter,setLocationFilter]=useState(''),[after,setAfter]=useState(''),[more,setMore]=useState(false),[refresh,setRefresh]=useState(0);
  const [listState,setListState]=useState<ListState>('loading');
  const [accounts,setAccounts]=useState<Account[]>([]),[history,setHistory]=useState<Operation[]>([]),[items,setItems]=useState<Item[]>([]),[locations,setLocations]=useState<Location[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[recipients,setRecipients]=useState<Recipient[]>([]),[destinationLocations,setDestinationLocations]=useState<Location[]>([]),[catalogFilter,setCatalogFilter]=useState(''),[catalogSearch,setCatalogSearch]=useState('');
  const [editor,setEditor]=useState<Editor|null>(null),[openingImport,setOpeningImport]=useState(false),[importRunning,setImportRunning]=useState(false),[busy,setBusy]=useState(false),[pending,setPending]=useState<Pending|null>(null),[message,setMessage]=useState('Checking authorized inventory access…');
@@ -87,13 +93,15 @@ export default function DirectInventory(){
   else if(editor.action==='WAREHOUSE_TRANSFER'&&editor.account){if(!destinationScope)return;const a=editor.account;void write(editor.action,a.code,{sourceAccountId:a.accountId,expectedVersion:a.accountVersion,uom:a.uom,quantity:editor.quantity,destinationLocation:editor.destinationLocation,destinationSiteId:destinationScope.siteId,destinationWarehouseId:destinationScope.warehouseId});}
   else if(editor.account){const a=editor.account;void write(editor.action,a.code,{sourceAccountId:a.accountId,expectedVersion:a.accountVersion,uom:a.uom,quantity:editor.quantity,...(editor.action==='TRANSFER'?{destinationLocation:editor.destinationLocation}:editor.action==='ISSUE'?{employeeId:editor.employeeId,recipientHomeEntity:editor.recipientHomeEntity,purpose:editor.purpose,workOrderId:editor.workOrderId}:{})});}
  }
+ useEffect(()=>{setTab(storesTab(view));setAfter('');setEditor(null);setOpeningImport(false);},[view]);
  const canMutate=!!ctx&&!busy&&!pending&&!importRunning;
  const owner=!!ctx?.registrationWarehouses.length;
  const disable=busy||!!pending||importRunning;
  const editorOpen=!!editor;
  useEffect(()=>{if(editorOpen)focusEditor('inventory-operation-editor');},[editorOpen]);
- return <WorkspaceShell session={ctx} title="Inventory & Stores" section="Operations / Inventory" description="Opening stock, receipts, issues, returns, transfers and counts." active="/stores/direct" links={[...accountNavigation(owner,ctx?.masterReadEnabled===true,owner,owner,ctx?.qrMediaEnabled===true,ctx?.grnWorkflowAvailable===true,ctx?.stockReadEnabled===true,ctx?.employeeCountEnabled===true),{label:'Employee & master administration',href:'/masters/direct',icon:'people'},{label:'Inventory operations',href:'/stores/direct',icon:'warehouse'}]}>
+ return <WorkspaceShell session={ctx} title="Inventory & Stores" section="Operations / Inventory" description="Opening stock, receipts, issues, returns, transfers and counts." active={tab==='INVOICES'?'/stores/receiving':tab==='HISTORY'?'/stores/inventory':view==='count'&&tab==='BALANCES'?'/stores/count':'/stores/direct'} links={[...accountNavigation(owner,ctx?.masterReadEnabled===true,owner,owner,ctx?.qrMediaEnabled===true,ctx?.grnWorkflowAvailable===true,ctx?.stockReadEnabled===true,ctx?.employeeCountEnabled===true),{label:'Employee & master administration',href:'/masters/direct',icon:'people'},{label:'Inventory operations',href:'/stores/direct',icon:'warehouse'}]}>
  <div className={s.stack}>
+ {view==='count'&&tab==='BALANCES'&&<p className={s.notice}>Physical count: select an existing balance and use Count. For first-time inventory, admit opening stock before routine movements.</p>}
  <div className={s.notice} role="status" aria-live="polite" aria-busy={busy||((tab==='BALANCES'||tab==='HISTORY')&&listState==='loading')}>{busy?'Saving or confirming the original operation…':message}</div>
  {pending&&<section className="panel"><h2>Original operation</h2><p>{pending.requestId}</p><button type="button" disabled={busy} onClick={()=>void reconcileOriginal()}>Confirm original result</button></section>}
  {ctx&&scope&&<>
