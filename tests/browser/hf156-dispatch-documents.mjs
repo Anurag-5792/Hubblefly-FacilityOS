@@ -30,6 +30,7 @@ const mock='('+(()=>{
  if(path.endsWith('/phase1-direct')&&p.kind==='SUPPLIER'&&p.action==='CREATE')return Response.json({state:'COMMITTED',requestId:p.requestId,kind:p.kind,code:p.code,action:p.action,durable:true,after:{legal_entity_id:p.hostEntity,supplier_id:p.code,legal_name:p.legalName,active:true}});
  if(path.endsWith('/phase1-direct')&&p.action==='DISPATCH_DRAFT_LIST')return Response.json({state:'DISPATCH_DRAFTS_VERIFIED',rows:[]});
  if(path.endsWith('/phase1-direct')&&p.action==='SFG_DIRECTORY')return Response.json({state:'SFG_DIRECTORY_VERIFIED',canEditDefinitions:true,sourceRevision:'2026-12-14T00:00:00Z',sourceSha256:'a'.repeat(64),items:[{code:'SFG-FIXTURE',description:'Synthetic assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',goodMicro:'0',availableMicro:'0',custodyMicro:'0',revisions:[]}],source:{sourceTitle:'Synthetic design source',designs:[{row:6,status:'DESIGN MASTER',code:'SFG-FIXTURE',name:'Synthetic assembly',family:'Fixture',stage:'DESIGN DEFINED',note:''}],components:[{row:6,status:'DESIGN MASTER',parentCode:'SFG-FIXTURE',parentName:'Synthetic assembly',name:'Synthetic component',quantity:'',uom:'Nos',childCode:'',definitionStatus:'QTY TO VERIFY',itemReference:'',note:'Fixture only'}]}});
+ if(path.endsWith('/phase1-direct')&&p.action==='INVENTORY_REGISTER')return Response.json({state:'REGISTER_VERIFIED',capturedAt:'2026-12-14T00:00:00Z',revision:'a'.repeat(64),counts:{Opening:1,IN:0,Out:0,'Current Stock':0,HFT:0,Candidates:1},matchedRows:1,rows:[{recordKey:'1',recordType:p.recordType==='ALL'?'OPENING':p.recordType,code:'DRAFT-A',name:'Synthetic pending source item',dimensions:'',tracking:'Batch',quantity:'2',date:'',location:'',status:'DRAFT — UOM required',detail:'Fixture only',masterPresent:false,masterUom:null,masterTracking:null,activeStockIdentity:false,attributes:[{position:1,label:'Item Name',value:'Synthetic pending source item'},{position:2,label:'Position',value:'A'},{position:3,label:'Position',value:'B'},{position:4,label:'Item Status',value:'Damaged'},{position:5,label:'Qty',value:2},{position:6,label:null,value:'Trailing value'}]}]});
  if(path.endsWith('/phase1-direct')&&p.action==='SOURCE_RECONCILIATION')return Response.json({state:'SOURCE_VERIFIED',sourceTitle:'Synthetic inventory source',sourceColumns:['Item Name','Position','Position','Item Status','Qty'],sourceRevision:'2026-12-14T00:00:00Z',snapshotSha256:'a'.repeat(64),summary:{counts:{Opening:1,IN:0,Out:0,'Current Stock':0,HFT:0},candidateCodes:1,existingCandidateCodes:0,missingCandidateCodes:1,blankCodeRows:0,negativeRows:0,unmatchedMovements:0},rows:[{sheet:p.sheet,row:2,code:'DRAFT-A',name:'Synthetic pending source item',dimensions:'',tracking:'Batch',quantity:'',date:'',location:'',status:'DRAFT — UOM required',detail:'Fixture only',masterPresent:false,masterUom:null,masterTracking:null,sourceValues:['Synthetic pending source item','A','B','Damaged',2]}]});
  if(path.endsWith('/phase1-direct')&&p.action==='CONTEXT')return Response.json({state:'CONTEXT_VERIFIED',sharedScopes:sessionStorage.getItem('fixture.shared')==='1'?[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1',role:'PLANNING_VIEWER',roles:['PLANNING_VIEWER','PROCUREMENT','STORES_IN_CHARGE']}]:[]});
  if(path.endsWith('/phase1-direct')&&p.action==='LIST'){
@@ -119,7 +120,7 @@ try{
  await wait(()=>run("document.activeElement?.id==='master-record-editor'"),'MASTER_EDITOR_FOCUS');
  assert.deepEqual(await run(navPaths),menu);
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Cancel').click()");
- await send('Page.navigate',{url:base+'/stores/direct'});
+ await send('Page.navigate',{url:base+'/stores/direct?view=balances'});
  await wait(()=>has('FIXTURE-36'),'INVENTORY_ROWS');
  assert.deepEqual(await run(navPaths),menu);
  const railTop=await run("document.querySelector('#facilityos-sidebar').getBoundingClientRect().top");
@@ -158,17 +159,14 @@ try{
  assert.equal(await run("document.querySelector('[data-nav-path=\"/stores/receiving\"]').tagName==='A'"),true);
  await send('Page.navigate',{url:base+'/stores/count'});
  await wait(()=>has('Physical count: select an existing balance'),'LEGACY_COUNT_REDIRECT');
- await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Inventory migration').click()");
- await wait(()=>has('Synthetic pending source item'),'SOURCE_RECONCILIATION');
- assert.equal(await has('Not verified'),true);
- await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='IN').click()");
- await wait(()=>run("window.__calls.some(c=>c.action==='SOURCE_RECONCILIATION'&&c.sheet==='IN')"),'SOURCE_IN_TAB');
- await wait(()=>has('All sheet columns (5)'),'SOURCE_COLUMNS');
- await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='All sheet columns (5)').click()");
- await wait(()=>has('Damaged'),'SOURCE_ITEM_STATUS');
- assert.equal(await has('Position (B)'),true);assert.equal(await has('Position (C)'),true);
- console.log('HF155_SOURCE_ATTRIBUTES_UI=PASS; exact columns, item name and item condition available');
- console.log('HF152_SOURCE_RECONCILIATION_UI=PASS; retained migration source and sheet tabs without active-stock claims');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Inventory register').click()");
+ await wait(()=>has('Synthetic pending source item'),'INVENTORY_REGISTER');
+ await wait(()=>run("window.__calls.some(c=>c.action==='INVENTORY_REGISTER'&&c.recordType==='ALL')"),'COMMON_REGISTER_READ');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='View attributes').click()");
+ await wait(()=>has('Damaged'),'REGISTER_ITEM_STATUS');
+ assert.equal(await has('Position (B)'),true);assert.equal(await has('Position (C)'),true);assert.equal(await has('Trailing value'),true);
+ assert.equal(await run("Boolean(document.querySelector('[aria-label=\"Inventory source sheets\"]'))"),false);
+ console.log('HF157_COMMON_INVENTORY_REGISTER_UI=PASS; attributes under records, no worksheet viewer');
  const issueRedirect=await fetch(base+'/stores/issue',{redirect:'manual'});assert.equal(issueRedirect.status,307);assert.equal(new URL(issueRedirect.headers.get('location'),base).searchParams.get('view'),'issue');
  await send('Page.navigate',{url:base+'/stores/issue'});
  await wait(()=>has('Post material issue'),'ISSUE_WORKSPACE');
@@ -197,7 +195,7 @@ try{
  await wait(()=>has('SFG register and stock'),'SFG_DIRECTORY');
  await wait(()=>has('Not defined'),'SFG_DEFINITION_STATUS');
  assert.equal(await has('Manage SFG definitions'),true);
- assert.equal(await run("Array.from(document.querySelectorAll('a')).some(a=>a.getAttribute('href')==='/stores/direct?view=issue&item=SFG-FIXTURE')"),true);
+ assert.equal(await run("Array.from(document.querySelectorAll('a')).some(a=>a.getAttribute('href')?.startsWith('/stores/direct?view=issue&item=SFG-FIXTURE&scope='))"),true);
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Review source components').click()");
  await wait(()=>has('Synthetic component'),'SFG_SOURCE_DETAIL');
  assert.equal(await has('QTY TO VERIFY'),true);
