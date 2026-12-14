@@ -27,27 +27,9 @@ BEGIN
  FOREACH f IN ARRAY ARRAY['legalEntityId','employeeId','subject','personId','siteId','employeeVersion','loginVersion','sessionId','expiresAt'] LOOP
   IF jsonb_typeof(a->f) IS DISTINCT FROM 'string' THEN RAISE EXCEPTION 'HF132_TRANSPORT_DENIED'; END IF;
  END LOOP;
- IF a->>'expiresAt'!~'^[0-9]{1,12}$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='ce04d0da5691e1d57bc1e79d911a0af3bb0e31a76ea22caee40628b2e87a541e' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
- OR (a->>'expiresAt')::bigint<=extract(epoch FROM clock_timestamp())
+ IF a->>'expiresAt'!~'^[0-9]{1,12}$' OR (a->>'expiresAt')::bigint<=extract(epoch FROM clock_timestamp())
  OR (a->>'expiresAt')::bigint>extract(epoch FROM clock_timestamp())+630
- OR a->>'employeeVersion'!~'^[1-9][0-9]{0,15}$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
- OR a->>'loginVersion'!~'^[1-9][0-9]{0,15}$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
-
+ OR a->>'employeeVersion'!~'^[1-9][0-9]{0,15}$' OR a->>'loginVersion'!~'^[1-9][0-9]{0,15}$'
  THEN RAISE EXCEPTION 'HF132_SESSION_EXPIRED' USING ERRCODE='42501'; END IF;
  IF action IN('CONTEXT','LIST','RECONCILE','PLAN_DIRECTORY','PLAN_DETAIL','PLAN_SOURCE','SOURCE_RECONCILIATION','SFG_DIRECTORY','DISPATCH_DRAFT_LIST') THEN
   IF current_setting('transaction_read_only')<>'on' OR current_setting('transaction_isolation')<>'repeatable read' THEN RAISE EXCEPTION 'HF132_READ_TRANSACTION_DENIED'; END IF;
@@ -91,13 +73,7 @@ COMMIT;
  (e=he AND site=hs AND EXISTS(SELECT 1 FROM jsonb_array_elements(ctx->'assignments') ass CROSS JOIN LATERAL jsonb_array_elements(ass->'periods') period WHERE (ass->'scope'->>'legalEntityId',ass->'scope'->>'siteId',ass->'scope'->>'warehouseId')=(he,hs,hw) AND (period->>'from')::timestamptz<=now_at AND (period->>'to' IS NULL OR (period->>'to')::timestamptz>now_at) AND period->'roles' ? 'STORES_IN_CHARGE'));
  IF NOT owner_access AND NOT (dispatch_access AND action IN('DISPATCH_DRAFT_LIST','DISPATCH_DRAFT_SAVE','RECONCILE','SOURCE_RECONCILIATION')) AND NOT (sfg_access AND action='SFG_DIRECTORY') AND NOT (shared_access AND action='LIST' AND kind IN('ITEM','SUPPLIER','LOCATION')) AND NOT (stores_master_access AND ((kind IN('ITEM','SUPPLIER') AND action IN('CREATE','EDIT')) OR (kind='ITEM' AND action IN('CREATE_VERSION','ACTIVATE_VERSION')) OR action IN('RECONCILE','SOURCE_RECONCILIATION'))) AND NOT (planning_access AND action IN('PLAN_DIRECTORY','PLAN_DETAIL','PLAN_SOURCE')) THEN RAISE EXCEPTION 'HF132_ACCESS_DENIED' USING ERRCODE='42501'; END IF;
  IF action='DISPATCH_DRAFT_LIST' THEN
-  IF (SELECT count(*) FROM jsonb_object_keys(p))<>6 OR p->>'query' IS NULL OR length(p->>'query')>80 OR p->>'offset' IS NULL OR p->>'offset'!~'^(0|[1-9][0-9]{0,3})$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
- THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p))<>6 OR p->>'query' IS NULL OR length(p->>'query')>80 OR p->>'offset' IS NULL OR p->>'offset'!~'^(0|[1-9][0-9]{0,3})$' THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.code COLLATE "C"),'[]'::jsonb) INTO rows FROM (
    SELECT d.code,d.record FROM (SELECT DISTINCT ON (o.result->>'code') o.result->>'code' AS code,o.result->'after' AS record
    FROM hft_phase1.operation o WHERE (o.host_entity,o.host_site,o.host_warehouse)=(he,hs,hw) AND o.result->>'kind'='DISPATCH_DOCUMENT' AND o.result->>'action'='DISPATCH_DRAFT_SAVE'
@@ -107,13 +83,7 @@ COMMIT;
   RETURN jsonb_build_object('state','DISPATCH_DRAFTS_VERIFIED','rows',rows);
  END IF;
  IF action='SFG_DIRECTORY' THEN
-  IF (SELECT count(*) FROM jsonb_object_keys(p))<>6 OR p->>'query' IS NULL OR length(p->>'query')>80 OR p->>'offset' IS NULL OR p->>'offset'!~'^(0|[1-9][0-9]{0,3})$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
- THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p))<>6 OR p->>'query' IS NULL OR length(p->>'query')>80 OR p->>'offset' IS NULL OR p->>'offset'!~'^(0|[1-9][0-9]{0,3})$' THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
   SELECT v.document,v.source_revision,v.snapshot_sha256 INTO source_document,source_revision,source_digest FROM hft_phase1.sfg_source_snapshot v WHERE (v.host_entity,v.host_site,v.host_warehouse)=(he,hs,hw) ORDER BY v.source_revision DESC LIMIT 1;
   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.code,x."productVersion"),'[]'::jsonb) INTO sfg_items FROM (
    SELECT i.item_code AS code,i.description,i.uom,i.control_type AS tracking,v.version_code AS "productVersion",
@@ -130,13 +100,7 @@ COMMIT;
  END IF;
  IF action='SOURCE_RECONCILIATION' THEN
   IF (SELECT count(*) FROM jsonb_object_keys(p))<>7 OR p->>'sheet' NOT IN('Candidates','Opening','IN','Out','Current Stock','HFT')
-   OR p->>'query' IS NULL OR length(p->>'query')>80 OR p->>'offset' IS NULL OR p->>'offset'!~'^(0|[1-9][0-9]{0,3})$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
-
+   OR p->>'query' IS NULL OR length(p->>'query')>80 OR p->>'offset' IS NULL OR p->>'offset'!~'^(0|[1-9][0-9]{0,3})$'
   THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
   SELECT v.document,v.source_revision,v.snapshot_sha256 INTO source_document,source_revision,source_digest
   FROM hft_phase1.inventory_source_snapshot v WHERE (v.host_entity,v.host_site,v.host_warehouse)=(he,hs,hw)
@@ -201,20 +165,8 @@ COMMIT;
   RETURN previous.result;
  END IF;
  IF action NOT IN('CREATE','EDIT','DEACTIVATE','CREATE_SHARED','SHARE_ROLE','REVOKE_SHARED','CREATE_VERSION','ACTIVATE_VERSION','RETIRE_VERSION','LOCATION_MOVE','LOCATION_DEACTIVATE','LOCATION_REACTIVATE','DRONE_CREATE','DRONE_EDIT','BOM_CREATE','BOM_REVISE','BOM_ACTIVATE','DISPATCH_DRAFT_SAVE') OR p->>'requestId' IS NULL
- OR p->>'expectedVersion' IS NULL OR p->>'expectedVersion'!~'^(0|[1-9][0-9]{0,15})$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
-
- OR code IS NULL OR code!~'^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
-
+ OR p->>'expectedVersion' IS NULL OR p->>'expectedVersion'!~'^(0|[1-9][0-9]{0,15})$'
+ OR code IS NULL OR code!~'^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$'
  THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
  rid:=(p->>'requestId')::uuid;expected:=(p->>'expectedVersion')::bigint;
  digest:=encode(sha256(convert_to(p::text,'UTF8')),'hex');
@@ -244,24 +196,12 @@ COMMIT;
    FOREACH f IN ARRAY ARRAY['fullName','department','designation','email'] LOOP
     IF jsonb_typeof(p->f) IS DISTINCT FROM 'string' OR length(btrim(p->>f)) NOT BETWEEN 1 AND 254 OR p->>f~'[[:cntrl:]]' THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
    END LOOP;
-   IF p->>'email'<>lower(btrim(p->>'email')) OR p->>'email'!~'^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
- THEN RAISE EXCEPTION 'HF132_EMAIL_DENIED'; END IF;
+   IF p->>'email'<>lower(btrim(p->>'email')) OR p->>'email'!~'^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' THEN RAISE EXCEPTION 'HF132_EMAIL_DENIED'; END IF;
    IF action='CREATE' THEN home:=he;hsite:=hs;
    ELSE
     IF home IS NULL OR hsite IS NULL OR home=he OR requested_roles IS NULL THEN RAISE EXCEPTION 'HF132_SHARED_ROLE_DENIED' USING ERRCODE='42501'; END IF;
     -- The administrative site is explicitly not a physical worksite.
-    IF home!~'^[A-Z0-9][A-Z0-9._-]{1,63}$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
- OR jsonb_typeof(p->'homeLegalName') IS DISTINCT FROM 'string' OR length(btrim(p->>'homeLegalName')) NOT BETWEEN 1 AND 254 OR p->>'homeLegalName'~'[[:cntrl:]]' THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
+    IF home!~'^[A-Z0-9][A-Z0-9._-]{1,63}$' OR jsonb_typeof(p->'homeLegalName') IS DISTINCT FROM 'string' OR length(btrim(p->>'homeLegalName')) NOT BETWEEN 1 AND 254 OR p->>'homeLegalName'~'[[:cntrl:]]' THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
     IF NOT EXISTS(SELECT 1 FROM hft.legal_entity le WHERE le.id=home) THEN
      IF hsite<>'EMPLOYMENT-ADMIN' THEN RAISE EXCEPTION 'HF132_HOME_EMPLOYER_SITE_REQUIRED'; END IF;
      INSERT INTO hft.legal_entity(id,name) VALUES(home,btrim(p->>'homeLegalName'));
@@ -350,40 +290,16 @@ COMMIT;
    OR draft_doc->>'documentType' NOT IN('DELIVERY_CHALLAN','TAX_INVOICE','OTHER')
    OR draft_doc->>'transportMode' NOT IN('ROAD','RAIL','AIR','SHIP','NOT_DECIDED')
    OR (draft_doc->>'documentType'='DELIVERY_CHALLAN' AND length(draft_doc->>'documentNumber')>16)
-   OR (draft_doc->>'consignorGstin'<>'' AND draft_doc->>'consignorGstin'!~'^[0-9A-Z]{15}$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
-)
-   OR (draft_doc->>'consigneeGstin'<>'' AND draft_doc->>'consigneeGstin'!~'^[0-9A-Z]{15}$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
-)
-   OR (draft_doc->>'ewayBillNo'<>'' AND (draft_doc->>'ewayBillNo'!~'^[0-9]{12}$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
- OR draft_doc->>'ewayBillDate'=''))
+   OR (draft_doc->>'consignorGstin'<>'' AND draft_doc->>'consignorGstin'!~'^[0-9A-Z]{15}$')
+   OR (draft_doc->>'consigneeGstin'<>'' AND draft_doc->>'consigneeGstin'!~'^[0-9A-Z]{15}$')
+   OR (draft_doc->>'ewayBillNo'<>'' AND (draft_doc->>'ewayBillNo'!~'^[0-9]{12}$' OR draft_doc->>'ewayBillDate'=''))
    OR jsonb_typeof(draft_doc->'lines') IS DISTINCT FROM 'array'
   THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
   IF jsonb_array_length(draft_doc->'lines') NOT BETWEEN 1 AND 12 THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
   FOREACH f IN ARRAY ARRAY['documentDate','transportDocumentDate','ewayBillDate','ewayBillValidUntil'] LOOP
    IF draft_doc->>f<>'' THEN
     BEGIN
-     IF draft_doc->>f!~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
- OR to_char((draft_doc->>f)::date,'YYYY-MM-DD')<>draft_doc->>f THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
+     IF draft_doc->>f!~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$' OR to_char((draft_doc->>f)::date,'YYYY-MM-DD')<>draft_doc->>f THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
     EXCEPTION WHEN datetime_field_overflow OR invalid_datetime_format THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END;
    END IF;
   END LOOP;
@@ -401,27 +317,9 @@ COMMIT;
  OR jsonb_typeof(draft_line->'taxDetails') IS DISTINCT FROM 'string' OR length(draft_line->>'taxDetails')>100 OR draft_line->>'taxDetails'~'[[:cntrl:]]'
  OR jsonb_typeof(draft_line->'batch') IS DISTINCT FROM 'string' OR length(draft_line->>'batch')>128 OR draft_line->>'batch'~'[[:cntrl:]]'
  OR jsonb_typeof(draft_line->'serial') IS DISTINCT FROM 'string' OR length(draft_line->>'serial')>128 OR draft_line->>'serial'~'[[:cntrl:]]'
-    OR draft_line->>'quantity'!~'^(0|[1-9][0-9]{0,12})(\.[0-9]{1,6})?$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
-
-    OR (draft_line->>'hsn'<>'' AND draft_line->>'hsn'!~'^[0-9]{4,8}$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
-)
-    OR (draft_line->>'taxableValue'<>'' AND draft_line->>'taxableValue'!~'^(0|[1-9][0-9]{0,14})(\.[0-9]{1,2})?$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
-)
+    OR draft_line->>'quantity'!~'^(0|[1-9][0-9]{0,12})(\.[0-9]{1,6})?$'
+    OR (draft_line->>'hsn'<>'' AND draft_line->>'hsn'!~'^[0-9]{4,8}$')
+    OR (draft_line->>'taxableValue'<>'' AND draft_line->>'taxableValue'!~'^(0|[1-9][0-9]{0,14})(\.[0-9]{1,2})?$')
    THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
    IF (draft_line->>'quantity')::numeric<=0 OR (draft_line->>'quantity')::numeric*1000000>9223372036854775807 THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
    SELECT i.description,i.control_type INTO draft_item_name,draft_tracking FROM hft.item i JOIN hft.item_version_catalog v USING(legal_entity_id,item_code)
@@ -437,13 +335,7 @@ COMMIT;
   after_row:=hft_phase1.plan_write_v1(p,he,hs,hw,sub,emp,person,rid);
  ELSIF kind='ITEM' AND action IN('CREATE_VERSION','ACTIVATE_VERSION','RETIRE_VERSION') THEN
   selected_version:=p->>'productVersion';
-  IF selected_version IS NULL OR selected_version!~'^[A-Z0-9][A-Z0-9._-]{0,63}$hf157$;
-DO $postflight$
-BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
-END $postflight$;
-COMMIT;
-
+  IF selected_version IS NULL OR selected_version!~'^[A-Z0-9][A-Z0-9._-]{0,63}$'
   OR NOT EXISTS(SELECT 1 FROM hft.item i WHERE (i.legal_entity_id,i.item_code)=(he,code) AND i.active AND i.version=expected)
   THEN RAISE EXCEPTION 'HF138_ITEM_VERSION_DENIED' USING ERRCODE='23505'; END IF;
   IF action='CREATE_VERSION' THEN
@@ -535,6 +427,6 @@ COMMIT;
 END $hf157$;
 DO $postflight$
 BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='849e5a5939db297d271e988b04d7190bcc03476320d1219bb9d08c4487b2145f' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='ce04d0da5691e1d57bc1e79d911a0af3bb0e31a76ea22caee40628b2e87a541e' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
 END $postflight$;
 COMMIT;
