@@ -25,6 +25,7 @@ CREATE TABLE hft_phase1.inventory_source_snapshot(
  CHECK(jsonb_typeof(document)='object' AND jsonb_typeof(document->'rows')='array' AND jsonb_typeof(document->'summary')='object' AND jsonb_typeof(document->'sourceTitle')='string' AND jsonb_array_length(document->'rows') BETWEEN 1 AND 10000),
  CHECK(snapshot_sha256=encode(sha256(convert_to(document::text,'UTF8')),'hex'))
 );
+ALTER TABLE hft_phase1.inventory_source_snapshot OWNER TO hft_r1_phase1_owner;
 REVOKE ALL ON hft_phase1.inventory_source_snapshot FROM PUBLIC,hft_r1_phase1_np_login;
 CREATE TRIGGER hf152_source_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON hft_phase1.inventory_source_snapshot FOR EACH STATEMENT EXECUTE FUNCTION hft_phase1.deny_audit_change_v1();
 ALTER TABLE hft_phase1.inventory_source_snapshot ENABLE ALWAYS TRIGGER hf152_source_immutable;
