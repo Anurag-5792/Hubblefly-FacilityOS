@@ -17,10 +17,10 @@ DECLARE
  rid uuid; digest text; previous hft_phase1.operation%ROWTYPE; target hft.employee%ROWTYPE;
  before_row jsonb; after_row jsonb; result jsonb; rows jsonb; now_at timestamptz:=clock_timestamp();
  expected bigint; binding text; person_key text; owner_access boolean; shared_access boolean; stores_master_access boolean; planning_access boolean; f text; requested_roles text[]; role_json jsonb;
- source_document jsonb; source_columns jsonb; source_revision timestamptz; source_digest text; sfg_access boolean; sfg_items jsonb; dispatch_access boolean; draft_doc jsonb; draft_line jsonb; draft_lines jsonb; draft_item_name text; draft_tracking text; selected_version text; identity_kind_input text; version_state_input text; parent_location text; name_input text;
+ source_document jsonb; source_columns jsonb; register_count bigint; source_revision timestamptz; source_digest text; sfg_access boolean; sfg_items jsonb; dispatch_access boolean; draft_doc jsonb; draft_line jsonb; draft_lines jsonb; draft_item_name text; draft_tracking text; selected_version text; identity_kind_input text; version_state_input text; parent_location text; name_input text;
 BEGIN
  IF session_user<>'hft_r1_phase1_np_login' OR current_setting('session_replication_role')<>'origin'
- OR NOT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND classid=1212568624::oid AND objid=77::oid AND objsubid=2 AND granted AND mode=CASE WHEN action IN('CONTEXT','LIST','RECONCILE','PLAN_DIRECTORY','PLAN_DETAIL','PLAN_SOURCE','SOURCE_RECONCILIATION','SFG_DIRECTORY','DISPATCH_DRAFT_LIST') THEN 'ShareLock' ELSE 'ExclusiveLock' END)
+ OR NOT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND classid=1212568624::oid AND objid=77::oid AND objsubid=2 AND granted AND mode=CASE WHEN action IN('CONTEXT','LIST','RECONCILE','PLAN_DIRECTORY','PLAN_DETAIL','PLAN_SOURCE','SOURCE_RECONCILIATION','INVENTORY_REGISTER','SFG_DIRECTORY','DISPATCH_DRAFT_LIST') THEN 'ShareLock' ELSE 'ExclusiveLock' END)
  OR jsonb_typeof(a) IS DISTINCT FROM 'object' OR jsonb_typeof(p) IS DISTINCT FROM 'object'
  OR (SELECT count(*) FROM jsonb_object_keys(a))<>9
  THEN RAISE EXCEPTION 'HF132_TRANSPORT_DENIED' USING ERRCODE='42501'; END IF;
@@ -31,7 +31,7 @@ BEGIN
  OR (a->>'expiresAt')::bigint>extract(epoch FROM clock_timestamp())+630
  OR a->>'employeeVersion'!~'^[1-9][0-9]{0,15}$' OR a->>'loginVersion'!~'^[1-9][0-9]{0,15}$'
  THEN RAISE EXCEPTION 'HF132_SESSION_EXPIRED' USING ERRCODE='42501'; END IF;
- IF action IN('CONTEXT','LIST','RECONCILE','PLAN_DIRECTORY','PLAN_DETAIL','PLAN_SOURCE','SOURCE_RECONCILIATION','SFG_DIRECTORY','DISPATCH_DRAFT_LIST') THEN
+ IF action IN('CONTEXT','LIST','RECONCILE','PLAN_DIRECTORY','PLAN_DETAIL','PLAN_SOURCE','SOURCE_RECONCILIATION','INVENTORY_REGISTER','SFG_DIRECTORY','DISPATCH_DRAFT_LIST') THEN
   IF current_setting('transaction_read_only')<>'on' OR current_setting('transaction_isolation')<>'repeatable read' THEN RAISE EXCEPTION 'HF132_READ_TRANSACTION_DENIED'; END IF;
   PERFORM pg_advisory_xact_lock_shared(1212568624,77);
  ELSE
@@ -71,7 +71,7 @@ BEGIN
   OR EXISTS(SELECT 1 FROM hft_phase1.host_assignment x WHERE (x.home_entity,x.employee_id,x.host_entity,x.host_site,x.host_warehouse)=(e,emp,he,hs,hw) AND x.active AND x.ordinary_roles&&ARRAY['STORES_IN_CHARGE','STORES_OPERATOR','INVENTORY_AUDITOR','VIEWER','PROCUREMENT','QC_INSPECTOR']);
  dispatch_access:=owner_access OR stores_master_access OR
  (e=he AND site=hs AND EXISTS(SELECT 1 FROM jsonb_array_elements(ctx->'assignments') ass CROSS JOIN LATERAL jsonb_array_elements(ass->'periods') period WHERE (ass->'scope'->>'legalEntityId',ass->'scope'->>'siteId',ass->'scope'->>'warehouseId')=(he,hs,hw) AND (period->>'from')::timestamptz<=now_at AND (period->>'to' IS NULL OR (period->>'to')::timestamptz>now_at) AND period->'roles' ? 'STORES_IN_CHARGE'));
- IF NOT owner_access AND NOT (dispatch_access AND action IN('DISPATCH_DRAFT_LIST','DISPATCH_DRAFT_SAVE','RECONCILE','SOURCE_RECONCILIATION')) AND NOT (sfg_access AND action='SFG_DIRECTORY') AND NOT (shared_access AND action='LIST' AND kind IN('ITEM','SUPPLIER','LOCATION')) AND NOT (stores_master_access AND ((kind IN('ITEM','SUPPLIER') AND action IN('CREATE','EDIT')) OR (kind='ITEM' AND action IN('CREATE_VERSION','ACTIVATE_VERSION')) OR action IN('RECONCILE','SOURCE_RECONCILIATION'))) AND NOT (planning_access AND action IN('PLAN_DIRECTORY','PLAN_DETAIL','PLAN_SOURCE')) THEN RAISE EXCEPTION 'HF132_ACCESS_DENIED' USING ERRCODE='42501'; END IF;
+ IF NOT owner_access AND NOT (dispatch_access AND action IN('DISPATCH_DRAFT_LIST','DISPATCH_DRAFT_SAVE','RECONCILE','SOURCE_RECONCILIATION','INVENTORY_REGISTER')) AND NOT (sfg_access AND action='SFG_DIRECTORY') AND NOT (shared_access AND action='LIST' AND kind IN('ITEM','SUPPLIER','LOCATION')) AND NOT (stores_master_access AND ((kind IN('ITEM','SUPPLIER') AND action IN('CREATE','EDIT')) OR (kind='ITEM' AND action IN('CREATE_VERSION','ACTIVATE_VERSION')) OR action IN('RECONCILE','SOURCE_RECONCILIATION'))) AND NOT (planning_access AND action IN('PLAN_DIRECTORY','PLAN_DETAIL','PLAN_SOURCE')) THEN RAISE EXCEPTION 'HF132_ACCESS_DENIED' USING ERRCODE='42501'; END IF;
  IF action='DISPATCH_DRAFT_LIST' THEN
   IF (SELECT count(*) FROM jsonb_object_keys(p))<>6 OR p->>'query' IS NULL OR length(p->>'query')>80 OR p->>'offset' IS NULL OR p->>'offset'!~'^(0|[1-9][0-9]{0,3})$' THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.code COLLATE "C"),'[]'::jsonb) INTO rows FROM (
@@ -97,6 +97,38 @@ BEGIN
     AND position(lower(p->>'query') IN lower(i.item_code||' '||coalesce(i.description,'')))>0
    ORDER BY i.item_code COLLATE "C",v.version_code COLLATE "C" OFFSET (p->>'offset')::int LIMIT 101) x;
   RETURN jsonb_build_object('state','SFG_DIRECTORY_VERIFIED','items',sfg_items,'canEditDefinitions',owner_access,'sourceRevision',source_revision,'sourceSha256',source_digest,'source',source_document);
+ END IF;
+ IF action='INVENTORY_REGISTER' THEN
+  IF (SELECT count(*) FROM jsonb_object_keys(p))<>8 OR p->>'recordType' NOT IN('ALL','ITEM','OPENING','BALANCE','RECEIPT','ISSUE','INTERNAL_ISSUE')
+    OR p->>'query' IS NULL OR length(p->>'query')>80 OR p->>'itemCode' IS NULL OR length(p->>'itemCode')>128
+    OR p->>'offset' IS NULL OR p->>'offset'!~'^(0|[1-9][0-9]{0,3})$'
+  THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
+  SELECT v.document,v.source_revision,v.snapshot_sha256 INTO source_document,source_revision,source_digest
+  FROM hft_phase1.inventory_source_snapshot v WHERE (v.host_entity,v.host_site,v.host_warehouse)=(he,hs,hw)
+  ORDER BY v.source_revision DESC LIMIT 1;
+  IF NOT FOUND THEN RETURN jsonb_build_object('state','REGISTER_EMPTY','rows','[]'::jsonb,'matchedRows',0); END IF;
+  WITH mapped AS MATERIALIZED (
+   SELECT r.value,r.ord,CASE r.value->>'sheet' WHEN 'Candidates' THEN 'ITEM' WHEN 'Opening' THEN 'OPENING' WHEN 'Current Stock' THEN 'BALANCE' WHEN 'IN' THEN 'RECEIPT' WHEN 'Out' THEN 'ISSUE' WHEN 'HFT' THEN 'INTERNAL_ISSUE' END AS record_type
+   FROM jsonb_array_elements(source_document->'rows') WITH ORDINALITY r(value,ord)
+  ), matched AS MATERIALIZED (
+   SELECT * FROM mapped m WHERE m.record_type IS NOT NULL AND (p->>'recordType'='ALL' OR m.record_type=p->>'recordType')
+    AND (p->>'itemCode'='' OR m.value->>'code'=p->>'itemCode')
+    AND position(lower(p->>'query') IN lower(concat_ws(' ',m.value->>'name',m.value->>'code',m.value->>'dimensions',m.value->>'tracking',m.value->>'quantity',m.value->>'location',m.value->>'date',m.value->>'status',m.value->>'detail',CASE WHEN m.record_type<>'ITEM' THEN (m.value->'raw')::text ELSE NULL END)))>0
+  ), page AS (
+   SELECT * FROM matched ORDER BY ord OFFSET (p->>'offset')::int LIMIT 101
+  ), shaped AS (
+   SELECT m.*,CASE WHEN m.record_type='ITEM' THEN '[]'::jsonb WHEN m.record_type='BALANCE' THEN source_document->'sourceHeaders'->'Current Stock'->5 ELSE source_document->'sourceHeaders'->(m.value->>'sheet') END AS headers,
+     CASE WHEN m.record_type<>'ITEM' AND jsonb_typeof(m.value->'raw')='array' THEN m.value->'raw' ELSE '[]'::jsonb END AS vals
+   FROM page m
+  ), projected AS (
+   SELECT m.ord,(m.value-'raw'-'sheet'-'row')||jsonb_build_object('recordKey',m.ord::text,'recordType',m.record_type,'masterPresent',i.item_code IS NOT NULL,'masterUom',i.uom,'masterTracking',i.control_type,
+    'activeStockIdentity',EXISTS(SELECT 1 FROM hft.item_version_catalog v WHERE v.legal_entity_id=he AND v.item_code=i.item_code AND v.state='ACTIVE'),
+    'attributes',COALESCE((SELECT jsonb_agg(jsonb_build_object('position',a.idx+1,'label',m.headers->a.idx,'value',m.vals->a.idx) ORDER BY a.idx)
+     FROM generate_series(0,greatest(CASE WHEN jsonb_typeof(m.headers)='array' THEN jsonb_array_length(m.headers) ELSE 0 END,jsonb_array_length(m.vals))-1) a(idx)),'[]'::jsonb)) AS value
+   FROM shaped m LEFT JOIN hft.item i ON i.legal_entity_id=he AND i.item_code=m.value->>'code' AND i.active
+  )
+  SELECT (SELECT count(*) FROM matched),coalesce((SELECT jsonb_agg(value ORDER BY ord) FROM projected),'[]'::jsonb) INTO register_count,rows;
+  RETURN jsonb_build_object('state','REGISTER_VERIFIED','capturedAt',source_revision,'revision',source_digest,'counts',source_document->'summary'->'counts','matchedRows',register_count,'rows',rows);
  END IF;
  IF action='SOURCE_RECONCILIATION' THEN
   IF (SELECT count(*) FROM jsonb_object_keys(p))<>7 OR p->>'sheet' NOT IN('Candidates','Opening','IN','Out','Current Stock','HFT')
@@ -427,6 +459,6 @@ BEGIN
 END $hf157$;
 DO $postflight$
 BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='ce04d0da5691e1d57bc1e79d911a0af3bb0e31a76ea22caee40628b2e87a541e' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='db9d191c8b763fdb37f755ef52b9af37ddef87341fa95616c81e22e28fd43493' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF157_READBACK_DENIED'; END IF;
 END $postflight$;
 COMMIT;

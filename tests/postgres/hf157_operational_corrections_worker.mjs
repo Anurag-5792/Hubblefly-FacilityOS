@@ -46,7 +46,14 @@ try{
  console.log('HF154_SFG_TRANSPORT=PASS; real scoped owner and Stores directory, read-only source and distinct edit authority');
  const sourceRead={action:'SOURCE_RECONCILIATION',...scope,sheet:'Candidates',query:'',offset:'0'};
  const source=await admin(manager,sourceRead);assert.equal(source.state,'SOURCE_VERIFIED');assert.equal(source.rows.length,1);assert.equal(source.rows[0].code,'HF152-DRAFT');assert.equal(source.rows[0].masterPresent,false);assert.equal(source.rows[0].masterUom,null);assert.equal(Object.hasOwn(source.rows[0],'raw'),false);
- const full=await admin(manager,{...sourceRead,sheet:'Opening'});assert.deepEqual(full.sourceColumns,['Item Name','Position','Position','Item Status','Qty']);assert.deepEqual(full.rows[0].sourceValues,['Synthetic pending identity','A','B','Damaged',2]);assert.equal(Object.hasOwn(full.rows[0],'raw'),false);
+ const full=await admin(manager,{...sourceRead,sheet:'Opening'});assert.deepEqual(full.sourceColumns,['Item Name','Position','Position','Item Status','Qty']);assert.deepEqual(full.rows[0].sourceValues,['Synthetic pending identity','A','B','Damaged',2,'Extra attribute',0]);assert.equal(Object.hasOwn(full.rows[0],'raw'),false);
+ const reg={action:'INVENTORY_REGISTER',...scope,recordType:'ALL',query:'',itemCode:'HF152-DRAFT',offset:'0'};
+ const register=await admin(manager,reg);assert.equal(register.state,'REGISTER_VERIFIED');assert.equal(register.matchedRows,2);assert.equal(register.rows.length,2);
+ const observation=register.rows.find(x=>x.recordType==='OPENING');assert.equal(observation.attributes.length,7);assert.equal(observation.attributes[1].label,'Position');assert.equal(observation.attributes[2].label,'Position');assert.equal(observation.attributes[5].value,'Extra attribute');assert.equal(observation.attributes[6].value,0);assert.equal(observation.attributes[6].label,null);assert.equal(Object.hasOwn(observation,'raw'),false);assert.equal(Object.hasOwn(observation,'sheet'),false);
+ assert.equal((await admin(manager,{...reg,recordType:'OPENING',query:'Extra attribute'})).matchedRows,1);
+ assert.equal((await admin(manager,{...reg,itemCode:'HF152-DRA'})).matchedRows,0);
+ await assert.rejects(()=>admin(counter,reg),/HF132_ACCESS_DENIED/);await assert.rejects(()=>admin(manager,{...reg,hostWarehouse:'HF136-WH'}),/HF132_ACCESS_DENIED/);
+ console.log('HF157_COMMON_INVENTORY_REGISTER=PASS; exact linked records, duplicate and trailing attributes, zero values, search and scope');
  console.log('HF155_SOURCE_ATTRIBUTES_TRANSPORT=PASS; exact authorized sheet headers and positional values, duplicate headings preserved');
  assert.equal((await admin(owner,{...sourceRead,query:'not found'})).rows.length,0);
  await assert.rejects(()=>admin(counter,sourceRead),/HF132_ACCESS_DENIED/);

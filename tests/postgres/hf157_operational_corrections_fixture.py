@@ -62,7 +62,7 @@ test=r'''
         q("ALTER ROLE hft_r1_phase1_np_login LOGIN; ALTER ROLE hft_r1_phase1_inventory_np_login LOGIN;")
         source={"sourceTitle":"Synthetic fixture source","summary":{"counts":{"Opening":1,"IN":0,"Out":0,"Current Stock":0,"HFT":0},"candidateCodes":1,"existingCandidateCodes":0,"missingCandidateCodes":1,"blankCodeRows":0,"negativeRows":0,"unmatchedMovements":0},"rows":[{"sheet":"Candidates","row":2,"code":"HF152-DRAFT","name":"Synthetic pending identity","dimensions":"","tracking":"Batch","quantity":"","date":"","location":"","status":"DRAFT — UOM required","detail":"Synthetic candidate","raw":["private fixture"]}]}
         source["sourceHeaders"]={"Opening":["Item Name","Position","Position","Item Status","Qty"]}
-        source["rows"].append({"sheet":"Opening","row":2,"code":"HF152-DRAFT","name":"Synthetic pending identity","dimensions":"","tracking":"Batch","quantity":"2","date":"","location":"","status":"DRAFT","detail":"Synthetic source","raw":["Synthetic pending identity","A","B","Damaged",2]})
+        source["rows"].append({"sheet":"Opening","row":2,"code":"HF152-DRAFT","name":"Synthetic pending identity","dimensions":"","tracking":"Batch","quantity":"2","date":"","location":"","status":"DRAFT","detail":"Synthetic source","raw":["Synthetic pending identity","A","B","Damaged",2,"Extra attribute",0]})
         q("WITH v AS (SELECT '"+json.dumps(source)+"'::jsonb d) INSERT INTO hft_phase1.inventory_source_snapshot(host_entity,host_site,host_warehouse,source_revision,source_id,snapshot_sha256,captured_by,document) SELECT 'HF101-HFT','HF101-SITE','HF101-WH','2026-12-14T00:00:00Z','fixture',encode(sha256(convert_to(d::text,'UTF8')),'hex'),'fixture',d FROM v;")
         sfg={"sourceTitle":"Synthetic assembly reference","designs":[{"row":6,"status":"DESIGN MASTER","code":"SFG-HF154","name":"Fixture assembly","family":"Fixture","stage":"DESIGN DEFINED","note":"Fixture only"}],"components":[]}
         q("WITH v AS (SELECT '"+json.dumps(sfg)+"'::jsonb d) INSERT INTO hft_phase1.sfg_source_snapshot(host_entity,host_site,host_warehouse,source_revision,source_id,snapshot_sha256,captured_by,document) SELECT 'HF101-HFT','HF101-SITE','HF101-WH','2026-12-14T00:00:00Z','fixture',encode(sha256(convert_to(d::text,'UTF8')),'hex'),'fixture',d FROM v;")
@@ -189,8 +189,8 @@ test=r'''
         denied=q("SELECT * FROM hft_phase1.sfg_source_snapshot;",user="hft_r1_phase1_np_login",check=False)
         assert denied.returncode and "permission denied" in denied.stderr
         print("HF154_SFG_READBACK=PASS",flush=True)
-        assert q("SELECT count(*) FROM hft_phase1.operation WHERE result->>'kind'='DISPATCH_DOCUMENT' AND result->>'action'='DISPATCH_DRAFT_SAVE';").stdout.strip()=="2"
-        assert q("SELECT count(*) FROM hft_phase1.operation WHERE result->>'kind'='DISPATCH_DOCUMENT' AND result->'after'->>'stockChanged'='false';").stdout.strip()=="2"
+        assert q("SELECT count(*) FROM hft_phase1.operation WHERE result->>'kind'='DISPATCH_DOCUMENT' AND result->>'action'='DISPATCH_DRAFT_SAVE';").stdout.strip()=="3"
+        assert q("SELECT count(*) FROM hft_phase1.operation WHERE result->>'kind'='DISPATCH_DOCUMENT' AND result->'after'->>'stockChanged'='false';").stdout.strip()=="3"
         print("HF156_DISPATCH_DOCUMENT_READBACK=PASS",flush=True)
         return
 '''

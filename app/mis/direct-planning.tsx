@@ -42,7 +42,7 @@ export default function DirectPlanning({sfgOnly=false,initialSfgCode='',initialS
    for(const a of direct.sharedScopes)if((a.roles??[a.role]).includes('PLANNING_VIEWER')&&![...scopes].some(s=>scopeKey(s)===scopeKey(a)))scopes.push({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId:a.warehouseId,owner:false});
    if(!scopes.length)throw Error('No authorized planning workspace. Ask your administrator for Planning Viewer access.');
    if(!c.signal.aborted){setCtx(x);setPlanningScopes(scopes);const chosen=initialScope?scopes.find(s=>scopeKey(s)===initialScope):scopes[0];if(!chosen){setWarehouse('');throw Error('Requested warehouse is not authorized for planning. Return to SFG management.');}setWarehouse(scopeKey(chosen));}}).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{c.abort();work.current?.abort();};
- },[]);
+ },[initialScope]);
  useEffect(()=>{if(!ctx)return;const t=setTimeout(()=>{work.current?.abort();setCtx(null);setPlanningScopes([]);setDir(null);setCatalog(null);setReport(null);setEditor(null);setMessage('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[ctx]);
  useEffect(()=>{const selectedScope=planningScopes.find(x=>scopeKey(x)===warehouse);if(!ctx||!selectedScope)return;const c=new AbortController(),p={hostEntity:selectedScope.legalEntityId,hostSite:selectedScope.siteId,hostWarehouse:selectedScope.warehouseId};setDir(null);setCatalog(null);setReport(null);
   (async()=>{const d=await post({action:'PLAN_DIRECTORY',...p,query:itemSearch},c.signal);if(d.state!=='PLANNING_DIRECTORY'||![d.models,d.revisions,d.items].every(Array.isArray))throw Error('Planning directory unavailable.');
