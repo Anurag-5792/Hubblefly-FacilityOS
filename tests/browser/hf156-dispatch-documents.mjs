@@ -164,7 +164,7 @@ try{
  await wait(()=>run("window.__calls.some(c=>c.action==='INVENTORY_REGISTER'&&c.recordType==='ALL')"),'COMMON_REGISTER_READ');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='View attributes').click()");
  await wait(()=>has('Damaged'),'REGISTER_ITEM_STATUS');
- assert.equal(await has('Position (B)'),true);assert.equal(await has('Position (C)'),true);assert.equal(await has('Trailing value'),true);
+ assert.equal(await has('Position (B)'),true);assert.equal(await has('Position (C)'),true);assert.equal(await has('Trailing value'),true);assert.equal(await has('Resolve item master'),true);
  assert.equal(await run("Boolean(document.querySelector('[aria-label=\"Inventory source sheets\"]'))"),false);
  console.log('HF157_COMMON_INVENTORY_REGISTER_UI=PASS; attributes under records, no worksheet viewer');
  const issueRedirect=await fetch(base+'/stores/issue',{redirect:'manual'});assert.equal(issueRedirect.status,307);assert.equal(new URL(issueRedirect.headers.get('location'),base).searchParams.get('view'),'issue');
