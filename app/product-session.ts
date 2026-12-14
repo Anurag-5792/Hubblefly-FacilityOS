@@ -1,5 +1,5 @@
 /** Presentation context only. All protected operations recheck server authority. */
-export type SharedOperationalScope={legalEntityId:string;siteId:string;warehouseId:string;role:string};
+export type SharedOperationalScope={legalEntityId:string;siteId:string;warehouseId:string;role:string;roles?:string[]};
 export type ProductContext={employeeId:string;fullName?:string;email?:string;legalEntityId:string;siteId:string;expiresAt:number;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[];masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;qrMediaEnabled?:boolean;grnWorkflowAvailable?:boolean;stockReadEnabled?:boolean;employeeCountEnabled?:boolean;manufacturingVersionsEnabled?:boolean;phase1DirectEnabled?:boolean;phase1InventoryEnabled?:boolean;planningReadEnabled?:boolean;sharedScopes?:SharedOperationalScope[];state?:string};
 async function fetchProductContext():Promise<ProductContext|null>{
  const r=await fetch('/api/hft/employee-account',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'})});
@@ -7,10 +7,10 @@ async function fetchProductContext():Promise<ProductContext|null>{
  if(!r.ok)throw Error('Workspace unavailable');
  const a=await r.json() as ProductContext;
  if(!a||typeof a.employeeId!=='string'||typeof a.legalEntityId!=='string'||typeof a.siteId!=='string'||!Number.isFinite(a.expiresAt)||a.expiresAt<=Date.now()/1000||!Array.isArray(a.registrationWarehouses)||!Array.isArray(a.scopes)||a.scopes.some(s=>typeof s.warehouseId!=='string'||!Array.isArray(s.permissions)))throw Error('Workspace unavailable');
- if(a.phase1DirectEnabled&&!a.registrationWarehouses.length){
+ if(a.phase1DirectEnabled){
   try{const p=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'})});if(p.ok){const c=await p.json();
-   if(c.state==='CONTEXT_VERIFIED'&&Array.isArray(c.sharedScopes)&&c.sharedScopes.every((x:Partial<SharedOperationalScope>)=>x&&typeof x.legalEntityId==='string'&&typeof x.siteId==='string'&&typeof x.warehouseId==='string'&&typeof x.role==='string')){
-    a.sharedScopes=c.sharedScopes as SharedOperationalScope[];a.planningReadEnabled=a.sharedScopes.some(x=>x.role==='PLANNING_VIEWER');
+   if(c.state==='CONTEXT_VERIFIED'&&Array.isArray(c.sharedScopes)&&c.sharedScopes.every((x:Partial<SharedOperationalScope>)=>x&&typeof x.legalEntityId==='string'&&typeof x.siteId==='string'&&typeof x.warehouseId==='string'&&typeof x.role==='string'&&(x.roles===undefined||Array.isArray(x.roles)&&x.roles.length>0&&x.roles.every(r=>typeof r==='string')&&x.roles.includes(x.role)))){
+    a.sharedScopes=c.sharedScopes as SharedOperationalScope[];a.planningReadEnabled=a.sharedScopes.some(x=>(x.roles??[x.role]).includes('PLANNING_VIEWER'));
    }
   }}catch{/* no inferred authority; undefined means not verified */}
  }

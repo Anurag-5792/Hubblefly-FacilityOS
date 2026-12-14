@@ -37,8 +37,8 @@ export default function DirectPlanning(){
   loadProductContext(c.signal).then(async x=>{if(!x||!x.phase1DirectEnabled)throw Error('No authorized planning workspace.');
    const scopes:PlanningScope[]=x.registrationWarehouses.map(w=>({legalEntityId:x.legalEntityId,siteId:x.siteId,warehouseId:w,owner:true}));
    for(const a of x.scopes)if(a.permissions.includes('planning.read')&&!scopes.some(s=>s.warehouseId===a.warehouseId))scopes.push({legalEntityId:x.legalEntityId,siteId:x.siteId,warehouseId:a.warehouseId,owner:false});
-   const direct=await post({action:'CONTEXT'},c.signal);if(direct.state!=='CONTEXT_VERIFIED'||!Array.isArray(direct.sharedScopes))throw Error('Planning access unavailable.');
-   for(const a of direct.sharedScopes)if(a.role==='PLANNING_VIEWER'&&![...scopes].some(s=>scopeKey(s)===scopeKey(a)))scopes.push({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId:a.warehouseId,owner:false});
+   const direct=x.sharedScopes!==undefined?{state:'CONTEXT_VERIFIED',sharedScopes:x.sharedScopes}:await post({action:'CONTEXT'},c.signal);if(direct.state!=='CONTEXT_VERIFIED'||!Array.isArray(direct.sharedScopes))throw Error('Planning access unavailable.');
+   for(const a of direct.sharedScopes)if((a.roles??[a.role]).includes('PLANNING_VIEWER')&&![...scopes].some(s=>scopeKey(s)===scopeKey(a)))scopes.push({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId:a.warehouseId,owner:false});
    if(!scopes.length)throw Error('No authorized planning workspace. Ask your administrator for Planning Viewer access.');
    if(!c.signal.aborted){setCtx(x);setPlanningScopes(scopes);setWarehouse(scopeKey(scopes[0]));}}).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{c.abort();work.current?.abort();};
  },[]);

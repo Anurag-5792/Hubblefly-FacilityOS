@@ -1,6 +1,6 @@
 /** Exact installed native function SHA-256 pins. */
 export const PHASE1_INVENTORY_PINS={
-  "dispatch": "470cb1069c2fe5ea850014fb0870f4b083d6a2617fb73da209771bd496f99adf",
+  "dispatch": "791d9f0ad44060978dcf661fb892ac3401debee3adf0855556d4001fd664833c",
   "seal": "06dc7f46d96e096756294a667b8eac4ef207806be083d211bcbd5281d8c2da87",
   "account": "3a21dce5e1bb9eebe272531e8a046443f268f397b289814b549dbb715fd0966a",
   "leaf": "e7cf38d128d298a29b6365be65a57d8e6fc0608975322a9bc819e46058beb117",
