@@ -2,6 +2,7 @@ import {object,exactKeys,identifier} from '../roles/role-assignment.ts';
 import {parseQuantity} from '../domain/quantity.ts';
 import {literalUom} from '../domain/uom.ts';
 import {parsePortfolioSelection} from '../planning/portfolio-demand.ts';
+import {parseDispatchDocument} from '../stores/dispatch-document.ts';
 export const ordinaryRoles=['STORES_OPERATOR','STORES_IN_CHARGE','VIEWER','PROCUREMENT','QC_INSPECTOR','INVENTORY_AUDITOR','PLANNING_VIEWER'] as const;
 export type OrdinaryRole=typeof ordinaryRoles[number];
 /** Canonical shared-company role sets. No administrative role is admissible. */
@@ -39,6 +40,8 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
  const scope={hostEntity:identifier(p.hostEntity),hostSite:identifier(p.hostSite),hostWarehouse:identifier(p.hostWarehouse)};
  const common=['action','hostEntity','hostSite','hostWarehouse'];
  if(action==='RECONCILE'){exactKeys(p,[...common,'requestId']);if(typeof p.requestId!=='string'||!uuid.test(p.requestId))throw Error('HF132_INPUT_DENIED');return {action,...scope,requestId:p.requestId};}
+ if(action==='DISPATCH_DRAFT_LIST'){exactKeys(p,[...common,'query','offset']);if(typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,query:text(p.query,80,true),offset:p.offset};}
+ if(action==='DISPATCH_DRAFT_SAVE'){exactKeys(p,[...common,'kind','code','requestId','expectedVersion','payload']);if(p.kind!=='DISPATCH_DOCUMENT'||typeof p.requestId!=='string'||!uuid.test(p.requestId)||typeof p.expectedVersion!=='string'||!/^(0|[1-9][0-9]{0,6})$/.test(p.expectedVersion)||Number(p.expectedVersion)>1000000||typeof p.payload!=='string'||p.payload.length>6500)throw Error('HF132_INPUT_DENIED');const payload=JSON.stringify(parseDispatchDocument(JSON.parse(p.payload)));if(payload.length>6500)throw Error('HF132_INPUT_DENIED');return {action,...scope,kind:'DISPATCH_DOCUMENT',code:identifier(p.code),requestId:p.requestId,expectedVersion:p.expectedVersion,payload};}
  if(action==='SFG_DIRECTORY'){exactKeys(p,[...common,'query','offset']);if(typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,query:text(p.query,80,true),offset:p.offset};}
  if(action==='SOURCE_RECONCILIATION'){exactKeys(p,[...common,'sheet','query','offset']);if(!['Candidates','Opening','IN','Out','Current Stock','HFT'].includes(String(p.sheet))||typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,sheet:p.sheet as string,query:text(p.query,80,true),offset:p.offset};}
  if(action==='PLAN_DIRECTORY'){exactKeys(p,[...common,'query']);return {action,...scope,query:text(p.query,80,true)};}
