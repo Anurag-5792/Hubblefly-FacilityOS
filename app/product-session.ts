@@ -14,7 +14,7 @@ async function fetchProductContext():Promise<ProductContext|null>{
   if(a.sharedScopeState==='VERIFIED'&&isSharedList(a.sharedScopes))a.planningReadEnabled=a.sharedScopes.some(x=>(x.roles??[x.role]).includes('PLANNING_VIEWER'));
   else{
    delete a.sharedScopes;delete a.planningReadEnabled;
-   if(a.sharedScopeState===undefined)try{const p=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'})});if(p.ok){const c=await p.json();if(c.state==='CONTEXT_VERIFIED'&&isSharedList(c.sharedScopes)){a.sharedScopes=c.sharedScopes;a.planningReadEnabled=a.sharedScopes.some(x=>(x.roles??[x.role]).includes('PLANNING_VIEWER'));}}}catch{/* no inferred authority */}
+   if(a.sharedScopeState===undefined)try{const p=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'})});if(p.ok){const c=await p.json();if(c.state==='CONTEXT_VERIFIED'&&isSharedList(c.sharedScopes)){const verified=c.sharedScopes as SharedOperationalScope[];a.sharedScopes=verified;a.planningReadEnabled=verified.some(x=>(x.roles??[x.role]).includes('PLANNING_VIEWER'));}}}catch{/* no inferred authority */}
   }
  }
  return a;
