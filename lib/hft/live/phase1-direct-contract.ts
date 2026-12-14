@@ -4,6 +4,13 @@ import {literalUom} from '../domain/uom.ts';
 import {parsePortfolioSelection} from '../planning/portfolio-demand.ts';
 export const ordinaryRoles=['STORES_OPERATOR','STORES_IN_CHARGE','VIEWER','PROCUREMENT','QC_INSPECTOR','INVENTORY_AUDITOR','PLANNING_VIEWER'] as const;
 export type OrdinaryRole=typeof ordinaryRoles[number];
+/** Canonical shared-company role sets. No administrative role is admissible. */
+export function ordinaryRoleSet(value:unknown):OrdinaryRole[]{
+ if(!Array.isArray(value)||value.length<1||value.length>ordinaryRoles.length||value.some(x=>typeof x!=='string'||!ordinaryRoles.includes(x as OrdinaryRole))||new Set(value).size!==value.length)throw Error('HF149_ROLE_SET_DENIED');
+ const roles=[...value].sort() as OrdinaryRole[];
+ if(roles.includes('QC_INSPECTOR')&&(roles.includes('STORES_IN_CHARGE')||roles.includes('STORES_OPERATOR')))throw Error('HF149_ROLE_SET_DENIED');
+ return roles;
+}
 export type DirectKind='EMPLOYEE'|'ITEM'|'SUPPLIER'|'LOCATION'|'WAREHOUSE';
 export type DirectCommand=Record<string,string>;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -67,7 +74,12 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
   if(['CREATE','CREATE_SHARED'].includes(action)){add('email',254);if(r.email!==r.email.toLowerCase().trim()||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email))throw Error('HF132_EMAIL_DENIED');}
   if(['CREATE_SHARED','SHARE_ROLE','REVOKE_SHARED'].includes(action)){keys.push('homeEntity');r.homeEntity=identifier(p.homeEntity);if(r.homeEntity===scope.hostEntity)throw Error('HF132_SHARED_ROLE_DENIED');}
   if(action==='CREATE_SHARED'){keys.push('homeSite');r.homeSite=identifier(p.homeSite);add('homeLegalName',254);}
-  if(action==='CREATE_SHARED'||action==='SHARE_ROLE'){keys.push('ordinaryRole');if(!ordinaryRoles.includes(p.ordinaryRole as OrdinaryRole))throw Error('HF132_SHARED_ROLE_DENIED');r.ordinaryRole=p.ordinaryRole as string;}
+  if(action==='CREATE_SHARED'||action==='SHARE_ROLE'){
+   if(Object.hasOwn(p,'ordinaryRoles')){
+    keys.push('ordinaryRoles');if(typeof p.ordinaryRoles!=='string'||p.ordinaryRoles.length>512)throw Error('HF149_ROLE_SET_DENIED');
+    r.ordinaryRoles=JSON.stringify(ordinaryRoleSet(JSON.parse(p.ordinaryRoles)));
+   }else{keys.push('ordinaryRole');if(!ordinaryRoles.includes(p.ordinaryRole as OrdinaryRole))throw Error('HF132_SHARED_ROLE_DENIED');r.ordinaryRole=p.ordinaryRole as string;}
+  }
  }else{
   if(!['CREATE','EDIT'].includes(action))throw Error('HF132_ACTION_DENIED');
   if(kind==='ITEM'){add('description',500);if(action==='CREATE'){add('uom',40);keys.push('tracking');if(!['NONE','BATCH','SERIAL','BATCH_SERIAL'].includes(String(p.tracking))||r.uom!==r.uom.trim())throw Error('HF132_INPUT_DENIED');r.tracking=p.tracking as string;}}
