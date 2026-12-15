@@ -11,12 +11,13 @@ export function SourceFacts({reading:r}:{reading:Reading}){
   {r.warnings.map(w=><p key={w} className={ui.alert}>{w}</p>)}
  </div>;
 }
-type Props={inward?:boolean;disabled:boolean;onRead:(r:Reading,file?:Original)=>Promise<void>;lookup?:(r:Reading)=>Promise<boolean>};
-export function InvoiceIntake({inward=false,disabled,onRead,lookup}:Props){
+type Props={inward?:boolean;onPending?:(pending:boolean)=>void;disabled:boolean;onRead:(r:Reading,file?:Original)=>Promise<void>;lookup?:(r:Reading)=>Promise<boolean>};
+export function InvoiceIntake({inward=false,disabled,onRead,lookup,onPending}:Props){
  const file=useRef<HTMLInputElement>(null),video=useRef<HTMLVideoElement>(null),alive=useRef(true),guard=useRef(false);
  const [scan,setScan]=useState<Scan|null>(null),[summary,setSummary]=useState<Scan|null>(null);
  const [camera,setCamera]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[text,setText]=useState('');
  const blocked=busy||disabled;
+ useEffect(()=>{onPending?.(!!(busy||summary||scan||camera));},[busy,summary,scan,camera,onPending]);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  async function perform(fn:()=>Promise<void>){
   if(guard.current||disabled)return;
@@ -34,7 +35,7 @@ export function InvoiceIntake({inward=false,disabled,onRead,lookup}:Props){
   if(!inward&&(r.lines.length>12||+r.facts.count>12))throw Error('This dispatch supports up to 12 lines. Do not split the same invoice.');
   if(!manual&&r.facts.number&&lookup&&await lookup(r)){setSummary(null);setScan(null);setMessage('Existing invoice found. Use the saved row below.');return;}
   if(!alive.current)return;
-  if(!manual&&r.structured&&!r.lines.length&&!inward){setSummary(next);setScan(null);return;}
+  if(!manual&&r.structured&&!r.lines.length){setSummary(next);setScan(null);return;}
   const source=inward?undefined:await original(next,r);
   if(!alive.current)return;
   await onRead(r,source);setScan(null);setSummary(null);
@@ -91,9 +92,10 @@ export function InvoiceIntake({inward=false,disabled,onRead,lookup}:Props){
   {busy&&<p role="status">Reading invoice…</p>}
   {message&&<p role="alert" className={ui.alert}>{message}</p>}
   {summary&&<><SourceFacts reading={summary.pages[0]}/><div className={ui.bar}>
-   <button type="button" disabled={blocked} onClick={()=>file.current?.click()}>Add matching PDF or JSON</button>
+   <button type="button" disabled={blocked} onClick={()=>file.current?.click()}>{inward?'Add matching purchase PDF or JSON':'Add matching PDF or JSON'}</button>
    <button type="button" disabled={blocked} onClick={()=>void perform(()=>choose(summary,summary.pages[0],true))}>Complete from paper</button>
    <button type="button" disabled={blocked} onClick={()=>{setSummary(null);setMessage('');}}>Clear scan</button></div></>}
+  {scan&&<button type="button" disabled={blocked} onClick={()=>{setScan(null);setMessage('');}}>Clear pages</button>}
   {scan&&scan.pages.map(r=><div key={r.page} className={ui.preview}>
    <div><b>Page {r.page}</b><SourceFacts reading={r}/></div>
    <button type="button" disabled={blocked} onClick={()=>void perform(()=>choose(scan,r))}>Use page {r.page}</button>

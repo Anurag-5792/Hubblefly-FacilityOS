@@ -117,7 +117,7 @@ const mock='('+(()=>{
  lines:[{line:1,code:'PART-A',name:'Fixture part',productVersion:'V1',uom:'Nos',quantityMicro:'1250000',options:[{accountId:'12345678-1234-4234-8234-123456789abc',version:'1',locationId:'BIN2',batch:'LOT-165',serial:'',freeMicro:'2000000'}]}]});
  if(path.endsWith('/phase1-inventory')&&['SHIP','BUILD'].includes(p.action))return Response.json({state:'COMMITTED',durable:true,code:p.code,requestId:p.requestId,action:p.action,reference:p.reference||'DC-165',lines:[{name:'Fixture part',code:'PART-A',requestId:p.requestId,stockKind:p.action==='BUILD'?'CONSUME':'DISPATCH',locationId:'BIN2',batch:'LOT-165',quantityMicro:'1250000',uom:'Nos'}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='CONTEXT')return Response.json({state:'CONTEXT_VERIFIED',scopes:[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1',roles:['OWNER_ADMIN']}]});
- if(path.endsWith('/phase1-inventory')&&p.action==='CATALOG')return Response.json({state:'CATALOG_VERIFIED',items:[{code:'ITEM-A',description:'Synthetic tracked item',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'},{code:'SFG-FIXTURE',description:'Synthetic assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'}].filter(i=>!p.query||i.code.includes(p.query)),locations:[{locationId:'BIN1',parentId:null},{locationId:'BIN2',parentId:null}],suppliers:[],recipients:[{code:'EMP-A',name:'Synthetic Recipient',homeEntity:'FIX111'}]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='CATALOG')return Response.json({state:'CATALOG_VERIFIED',items:[{code:'ITEM-A',description:'Synthetic tracked item',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'},{code:'SFG-FIXTURE',description:'Synthetic assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'}].filter(i=>!p.query||i.code.includes(p.query)),locations:[{locationId:'BIN1',parentId:null},{locationId:'BIN2',parentId:null}],suppliers:location.search.includes('qa177')?[{code:'HF147-SUP',name:'Synthetic origin'}]:[],recipients:[{code:'EMP-A',name:'Synthetic Recipient',homeEntity:'FIX111'}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES'&&p.query==='ITEM-A')return Response.json({state:'BALANCES_VERIFIED',rows:[]});
  if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES'&&p.query==='SFG-FIXTURE')return Response.json({state:'BALANCES_VERIFIED',rows:[{accountId:'12345678-1234-4234-8234-123456789abc',code:'SFG-FIXTURE',productVersion:'STOCK',uom:'Nos',locationId:'BIN1',batch:'LOT-SFG',serial:'SER-SFG',bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',quantityMicro:'1000000',reservedMicro:'0',accountVersion:'2',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialBatchNo:'LOT-SFG'}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='ISSUE')return Response.json({state:'COMMITTED',durable:true,requestId:p.requestId,stockChanged:true});
@@ -127,6 +127,7 @@ const mock='('+(()=>{
   return Response.json({state:'RECEIPTS_VERIFIED',rows:[{operatorId:'QA166',recordedAt:'2026-10-24',batch:'LOT-176',serial:'',locationId:'BIN1',requestId:'RECEIPT-A',result:{
    action:'RECEIVE',state:'COMMITTED',requestId:'RECEIPT-A',stockChanged:false,invoiceLineId:'12345678-1234-4234-8234-123456789abc',code:'ITEM-A',productVersion:'STOCK',uom:'Nos',
    quantityMicro:'0',deliveredMicro:'1000000',rejectedMicro:'1000000',receiptId:null,grnId:'QA-GRN-176',physicalReceiptId:'DEL-176',qcNote:'Damaged packaging'}}]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES'&&location.search.includes('qa177'))return Response.json({state:'INVOICES_VERIFIED',rows:[{invoiceLineId:'12345678-1234-4234-8234-123456789abc',invoiceId:'QA177',supplierId:'HF147-SUP',supplierName:'Synthetic origin',invoiceNumber:'INV/168/001',invoiceDate:'2026-12-14',status:'VERIFIED',lineNumber:1,code:'ITEM-A',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',orderedMicro:'1000000',receivedMicro:'0',remainingMicro:'1000000'}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES'&&location.search.includes('qa166'))return Response.json({state:'INVOICES_VERIFIED',rows:[{invoiceLineId:'12345678-1234-4234-8234-123456789abc',invoiceId:'QA166',supplierId:'HF147-SUP',supplierName:'Test Supplier',invoiceNumber:'IN-166',invoiceDate:'2026-10-23',status:'VERIFIED',lineNumber:1,code:'ITEM-A',productVersion:'STOCK',uom:'Nos',tracking:'BATCH',orderedMicro:'7000000',receivedMicro:'0',remainingMicro:'7000000'}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES')return Response.json({state:'INVOICES_VERIFIED',rows:[]});
  if(path.endsWith('/phase1-inventory')&&p.action==='CUSTODY')return Response.json({state:'CUSTODY_VERIFIED',rows:[]});
@@ -596,6 +597,30 @@ try{
  console.log('HF165_ASSEMBLY_DISPATCH_UI=PASS; assembly, stock issue and receipt');
  console.log('HF168_INVOICE_TO_DISPATCH_UI=PASS; frozen invoice, exact serial entry and invoice on all copies');
  console.log('HF167_PRINT_UI=PASS; draft, review, issue, A4 PDF three copies, individual copy, reprint without posting');
+ await send('Page.navigate',{url:base+'/stores/direct?view=invoices&start=inward&qa177=1'});
+ await wait(()=>dispatchButton('Upload invoice'),'HF177_READY');
+ await wait(()=>run("[...document.querySelectorAll('option')].some(o=>o.value==='HF147-SUP')"),'HF177_SUPPLIER');
+ const buy={...gst,BuyerDtls:{...gst.BuyerDtls,LglNm:'Hubblefly Technologies'},ItemList:[...gst.ItemList,{...gst.ItemList[0],PrdDesc:'Second component',Qty:2,Unit:'PACK'}],ValDtls:{TotInvVal:236}};
+ const buyingCode='e30.'+Buffer.from(JSON.stringify({data:JSON.stringify({...fields,ItemCnt:2,TotInvVal:236})})).toString('base64url')+'.Zml4dHVyZQ';
+ await attach(await QRCode.toBuffer(buyingCode,{width:850}),'buy.png');
+ await wait(()=>dispatchButton('Add matching purchase PDF or JSON'),'HF177_QR');
+ await attach(Buffer.from(JSON.stringify(gst)),'wrong-buy.json');
+ await wait(()=>has('do not match'),'HF177_MISMATCH');
+ await attach(Buffer.from(JSON.stringify(buy)),'buy.json');
+ await wait(()=>has('Line 1 already saved'),'HF177_DUPLICATE');
+ assert.equal(await dispatchButton('Save invoice line'),false);
+ await verifyExport(byCaption('Export purchase review'));
+ await activate('Go to missing line 2');
+ await wait(()=>has('1 of 2 lines already registered'),'HF177_MISSING');
+ await pickField('Item / version',JSON.stringify(['ITEM-A','STOCK']));
+ await wait(()=>has('Source unit PACK differs from Nos'),'HF177_UOM');
+ await run("[...document.querySelectorAll('label')].find(l=>l.innerText.includes('I confirmed this reference')).querySelector('input').click()");
+ await wait(()=>dispatchButton('Save invoice line'),'HF177_CHECK');
+ await setField('Invoice quantity','4');
+ await wait(()=>has('Source quantity is 2'),'HF177_CHANGED');
+ assert.equal(await dispatchButton('Save invoice line'),false);
+ assert.equal(await run("window.__calls.some(c=>['INVOICE_LINE','RECEIVE'].includes(c.action))"),false);
+ console.log('HF177_PURCHASE_UI=PASS purchase QR, mismatched file, duplicate line, missing line, unit and quantity changes, confirmation, Excel and zero writes');
  await send('Page.navigate',{url:base+'/settings/users-roles'});
  await wait(()=>has('Role source connected'),'ROLE_CONSOLE');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Shared-company roles').click()");
