@@ -30,7 +30,7 @@ BEGIN
  $new$concat_ws(' ',op.payload->>'code',op.payload->>'batch',op.payload->>'serial',op.payload->>'locationId',op.payload->>'groupRequestId',op.employee_id,op.action,op.result->>'code',op.result->>'productVersion',op.result->>'reference',op.result->>'batch',op.result->>'serial',op.result->>'groupRequestId',op.result->>'entryMethod',op.result->>'movementDate')$new$);
  IF definition=before_definition OR position('op.action NOT IN(''BUILD'',''SHIP'')' IN definition)>0 OR position('op.payload->>''groupRequestId''' IN definition)=0 THEN RAISE EXCEPTION 'HF183_PATCH_DENIED'; END IF;
  EXECUTE definition;
- IF EXISTS(SELECT FROM pg_proc WHERE oid=fn AND (position('op.action NOT IN(''BUILD'',''SHIP'')' IN prosrc)>0 OR position('op.payload->>''groupRequestId''' IN prosrc)=0)) THEN RAISE EXCEPTION 'HF183_READBACK_DENIED'; END IF;
+ IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=fn AND pg_get_userbyid(proowner)=current_user AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='6b16193f76fe89c47e590189f8ec83be35b34e971db30d512a23ba6055f0d379' AND position('op.action NOT IN(''BUILD'',''SHIP'')' IN prosrc)=0 AND position('op.payload->>''groupRequestId''' IN prosrc)>0) THEN RAISE EXCEPTION 'HF183_READBACK_DENIED'; END IF;
 END $patch$;
 RESET ROLE;
 DO $cleanup$ BEGIN

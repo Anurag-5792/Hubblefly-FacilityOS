@@ -17,6 +17,7 @@ SET LOCAL ROLE hft_r1_phase1_inventory_owner;
 DO $patch$
 DECLARE fn regprocedure:='hft_phase1_inventory.dispatch_v1(jsonb,jsonb)'::regprocedure;definition text;before_definition text;
 BEGIN
+ IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=fn AND pg_get_userbyid(proowner)=current_user AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='6b16193f76fe89c47e590189f8ec83be35b34e971db30d512a23ba6055f0d379') THEN RAISE EXCEPTION 'HF183_BASELINE_DENIED'; END IF;
  before_definition:=pg_get_functiondef(fn);definition:=before_definition;
  definition:=replace(definition,$old$FROM hft_phase1_inventory.operation op WHERE ((op.host_entity,op.host_site,op.host_warehouse)=(he,hs,hw)$old$,
  $new$FROM hft_phase1_inventory.operation op WHERE op.action NOT IN('BUILD','SHIP') AND ((op.host_entity,op.host_site,op.host_warehouse)=(he,hs,hw)$new$);
