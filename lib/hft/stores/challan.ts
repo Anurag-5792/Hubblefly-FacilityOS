@@ -2,8 +2,9 @@ import type {DispatchDocument,DispatchLine} from './dispatch-document.ts';
 import type {PostedLine} from './completion.ts';
 import {matchesShipment} from './operations-review.ts';
 
-export type IssuedChallan={number:string;date:string;releaseId:string;revision:string;issuer:string;employer:string;entity:string;site:string;warehouse:string;code:string};
-export const purposes=['Job work','Other than supply','Notified supply'] as const;
+export type InvoiceLink={code:string;number:string;date:string;revision:string;lockId:string;lockedAt:string;lockedBy:string;employer:string;entity:string;site:string;warehouse:string};
+export type IssuedChallan={invoiceNumber:string;invoiceDate:string;invoiceRevision:string;invoiceLockId:string;challanId:string;number:string;date:string;releaseId:string;revision:string;issuer:string;employer:string;entity:string;site:string;warehouse:string;code:string};
+
 const taxSpec=/^(IGST|SGST|UTGST):((?:0|[1-9][0-9]?|100)(?:\.[0-9]{1,3})?):((?:0|[1-9][0-9]?|100)(?:\.[0-9]{1,3})?)$/;
 function fixed(value:string,places:number){
  const [whole,part='']=value.split('.');
@@ -29,25 +30,30 @@ export function valueLine(line:DispatchLine,supply:boolean){
 }
 export function challanCheck(d:DispatchDocument):string{
  if(/^TDC\//i.test(d.documentNumber.trim()))return 'TDC is reserved for generated test challans.';
- if(d.documentType!=='ISSUE_CHALLAN')return '';
- if(d.documentNumber||d.documentDate)return 'The server assigns the number and date at dispatch.';
- if(!purposes.some(x=>x===d.movementReason))return 'Select an eligible reason for movement.';
+ if(d.documentType==='ISSUE_CHALLAN')return 'Create a challan from a locked outward invoice.';
+ if(d.documentType!=='TAX_INVOICE')return '';
+ if(!/^[A-Za-z0-9][A-Za-z0-9/-]{0,15}$/.test(d.documentNumber)||!d.documentDate)return 'Enter an invoice number of up to 16 letters, digits, slashes or hyphens and an invoice date.';
  if(!d.placeOfSupply.trim()||d.transportMode==='NOT_DECIDED')return 'Complete the place of supply and transport mode.';
- if(d.movementReason==='Other than supply'&&!d.remarks.trim())return 'Describe the reason for movement in Remarks.';
- if(d.movementReason==='Notified supply'&&!d.movementReference.trim())return 'Enter the applicable notification reference.';
  if(!d.ewayBillNo&&(d.ewayBillDate||d.ewayBillValidUntil))return 'Include the existing e-way bill number or clear its dates.';
  if(!d.lines.length||d.lines.length>12)return 'Use 1 to 12 goods lines.';
  for(const [i,l] of d.lines.entries()){
   if(!/^(\d{4}|\d{6}|\d{8})$/.test(l.hsn))return 'Line '+(i+1)+' needs a 4, 6 or 8 digit HSN code.';
-  try{valueLine(l,d.movementReason==='Notified supply');}catch(e){return 'Line '+(i+1)+' · '+(e as Error).message;}
+  if(l.batch||l.serial)return 'Select batches and serials when issuing stock.';
+  try{valueLine(l,true);}catch(e){return 'Line '+(i+1)+' · '+(e as Error).message;}
  }
  return '';
 }
 type BoundPick=PostedLine&{reference?:string;revision?:string;groupRequestId?:string;challan?:IssuedChallan};
-type RecordInfo={document:DispatchDocument;revision:number;state:string;stockChanged:boolean;releaseId?:string;picks?:BoundPick[];challan?:IssuedChallan};
+type RecordInfo={invoice?:InvoiceLink;challanId?:string;document:DispatchDocument;revision:number;state:string;stockChanged:boolean;releaseId?:string;picks?:BoundPick[];challan?:IssuedChallan};
 export function verifiedChallan(record:RecordInfo,code:string,scope:{legalEntityId:string;siteId:string;warehouseId:string}){
  const {document:d,picks:p,challan:c}=record;
- if(!c||d.documentType!=='ISSUE_CHALLAN'||record.state!=='DISPATCHED'||!record.stockChanged||!record.releaseId||
+ const inv=record.invoice;
+ if(!c||d.documentType!=='TAX_INVOICE'||!inv?.lockId||!record.challanId||inv.code!==code||
+  inv.number!==d.documentNumber||inv.date!==d.documentDate||inv.revision!==String(record.revision-1)||
+  inv.entity!==scope.legalEntityId||inv.site!==scope.siteId||inv.warehouse!==scope.warehouseId||
+  c.invoiceNumber!==inv.number||c.invoiceDate!==inv.date||c.invoiceLockId!==inv.lockId||
+  c.invoiceRevision!==inv.revision||c.challanId!==record.challanId||c.date<inv.date||
+  record.state!=='DISPATCHED'||!record.stockChanged||!record.releaseId||
   c.releaseId!==record.releaseId||c.code!==code||c.revision!==String(record.revision)||!c.issuer||!c.employer||
   c.entity!==scope.legalEntityId||c.site!==scope.siteId||c.warehouse!==scope.warehouseId||
   !/^TDC\/\d{4}\/\d{6}$/.test(c.number)||!/^20\d\d-\d\d-\d\d$/.test(c.date)||

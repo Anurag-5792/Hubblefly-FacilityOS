@@ -46,11 +46,44 @@ try{
  await assert.rejects(()=>call(owner,{...build,serial:'OTHER'}),/HF133_REQUEST_CONFLICT/);
  await assert.rejects(()=>call(owner,{...build,requestId:randomUUID(),serial:'OTHER'}),/HF165_ALREADY_POSTED/);
  assert.equal((await call(owner,q)).lines[0].options[0].freeMicro,'500000');
- const line={itemCode:item.code,productVersion:item.productVersion,uom:item.uom,quantity:'1',hsn:'',taxableValue:'',taxDetails:'',batch:'',serial:build.serial};
- const order={...hf156Doc,documentDate:'2026-10-01',documentNumber:'DC-165',lines:[line,{...line,itemCode:'HF138-STOCK',productVersion:'STOCK',quantity:'0.25',batch:'LOT-138',serial:''}]};
+ const line={itemCode:item.code,productVersion:item.productVersion,uom:item.uom,quantity:'1',hsn:'8534',taxableValue:'100.75',taxDetails:'IGST:18:0',batch:'',serial:''};
+ const order={...hf156Doc,documentType:'TAX_INVOICE',placeOfSupply:'Fixture site',documentDate:'2026-10-01',documentNumber:'INV-165',lines:[line,{...line,itemCode:'HF138-STOCK',productVersion:'STOCK',quantity:'0.25',batch:'',serial:''}]};
  const save=(doc,rev='0')=>({kind:'DISPATCH_DOCUMENT',action:'DISPATCH_DRAFT_SAVE',code:'SHIP-165',expectedVersion:rev,...scope,requestId:randomUUID(),payload:JSON.stringify(doc)});
- await admin(owner,save(order));
- const review={action:'SHIP_PLAN',code:'SHIP-165',...scope,revision:'1'};
+ const review={action:'SHIP_PLAN',code:'SHIP-165',...scope,revision:'3'};
+ const prepare=async (doc,code)=>{
+  const before=await balances(owner);
+  const saved=await admin(owner,{...save(doc),code});
+  const plan={...review,code};
+  const lock={...save({transition:'LOCK_INVOICE'},'1'),code};
+  const ready={...save({transition:'CREATE_CHALLAN'},'2'),code};
+  await assert.rejects(()=>call(owner,{...plan,revision:'1'}),/HF168_LOCK_REQUIRED/);
+  await assert.rejects(()=>admin(owner,{...ready,expectedVersion:'1'}),/HF168_INVOICE_STATE/);
+  assert.throws(()=>admin(owner,{...lock,payload:JSON.stringify({transition:'LOCK_INVOICE',lines:[]})}),/ROLE_INVALID_FIELDS/);
+  const locked=await admin(owner,lock);
+  assert.equal(locked.after.state,'LOCKED');
+  assert.equal(locked.after.invoice.number,doc.documentNumber);
+  assert.equal(locked.after.invoice.lockId,lock.requestId);
+  assert.deepEqual(locked.after.document,saved.after.document);
+  assert.deepEqual(await admin(owner,lock),locked);
+  await assert.rejects(()=>admin(owner,{...save({...doc,consigneeName:'Changed'},'2'),code}),/HF168_INVOICE_STATE/);
+  await assert.rejects(()=>call(owner,{...plan,revision:'2'}),/HF168_LOCK_REQUIRED/);
+  const made=await admin(owner,ready);
+  assert.equal(made.after.state,'CHALLAN_READY');
+  assert.equal(made.after.challanId,ready.requestId);
+  assert.deepEqual(made.after.document,saved.after.document);
+  assert.deepEqual(made.after.invoice,locked.after.invoice);
+  assert.deepEqual(await admin(owner,ready),made);
+  await assert.rejects(()=>admin(owner,{...ready,requestId:randomUUID(),expectedVersion:'3'}),/HF168_INVOICE_STATE/);
+  await assert.rejects(()=>admin(owner,{...save(doc,'3'),code}),/HF168_INVOICE_STATE/);
+  assert.deepEqual(await balances(owner),before);
+  const planned=await call(owner,plan);
+  assert.deepEqual(planned.invoice,locked.after.invoice);
+  assert.equal(planned.challanId,made.after.challanId);
+  return locked.after.invoice;
+ };
+ const sourceInvoice=await prepare(order,review.code);
+ await admin(owner,{...save({...order,documentNumber:'inv-165'}),code:'DUPE-168'});
+ await assert.rejects(()=>admin(owner,{...save({transition:'LOCK_INVOICE'},'1'),code:'DUPE-168'}),/HF168_INVOICE_DUPLICATE/);
  const draft=await call(owner,review);assert.equal(draft.lines.length,2);
  const serial=draft.lines[0].options[0],batch=draft.lines[1].options[0];
  assert.equal(serial.serial,'SFG-165');assert.equal(batch.batch,'LOT-138');
@@ -61,6 +94,9 @@ try{
  assert.equal((await call(owner,review)).lines[0].options[0].freeMicro,'1000000');
  const done=await call(owner,ship);assert.equal(done.durable,true);
  assert.equal(done.lines.length,2);
+ assert.equal(done.challan.invoiceLockId,sourceInvoice.lockId);
+ assert.equal(done.challan.invoiceNumber,order.documentNumber);
+ assert.equal(done.lines[0].serial,'SFG-165');
  assert.deepEqual(await call(owner,ship),done);
  await assert.rejects(()=>call(owner,{...ship,requestId:randomUUID()}),/HF165_ALREADY_POSTED/);
  await assert.rejects(()=>admin(owner,save(order,'1')),/HF165_ALREADY_POSTED/);
@@ -74,22 +110,19 @@ try{
  assert.equal(balancesNow.find(x=>x.serial==='SFG-165').serialState,'DISPATCHED');
  assert.equal(balancesNow.find(x=>x.batch==='LOT-138').quantityMicro,'250000');
  assert.deepEqual(await call(owner,build),first);
- const hist=await call(owner,{action:'HISTORY',...scope,query:'DC-165',after:''});
+ const hist=await call(owner,{action:'HISTORY',...scope,query:done.reference,after:''});
  assert.equal(hist.rows.length,2);
  assert.ok(hist.rows.every(x=>x.action==='DISPATCH'));
  console.log('HF165_TRANSPORT=PASS; signed scope, actual BOM, picks, serial output, multi-line shipment, immutable draft, replay, stale and duplicate denial');
- // Two generated challans and one existing external reference use separate paths.
- const {verifiedChallan}=await import('../../lib/hft/stores/challan.ts');
- const auto={...hf156Doc,documentType:'ISSUE_CHALLAN',movementReason:'Job work',placeOfSupply:'Fixture address',
-  lines:[{...order.lines[1],quantity:'0.1',hsn:'8534',taxableValue:'38.25',taxDetails:'NONE'}]};
+ // The invoice and challan resolve to the same immutable record, including on reprint.
  const nativeScope={legalEntityId:scope.hostEntity,siteId:scope.hostSite,warehouseId:scope.hostWarehouse};
+ const {verifiedChallan}=await import('../../lib/hft/stores/challan.ts');
+ assert.deepEqual(verifiedChallan(dispatched,review.code,{legalEntityId:scope.hostEntity,siteId:scope.hostSite,warehouseId:scope.hostWarehouse}),done.challan);
+ const auto={...order,lines:[{...order.lines[1],quantity:'0.1',hsn:'8534',taxableValue:'38.25',taxDetails:'IGST:18:0'}]};
  for(const index of [1,2]){
   const code='AUTO-167-'+index;
-  const payload=index===1?auto:{...auto,movementReason:'Notified supply',movementReference:'Synthetic notification',
-    lines:[{...auto.lines[0],taxDetails:'SGST:9:0'}]};
-  const request={...save(payload),code};
-  const saved=await admin(owner,request);
-  assert.equal(saved.after.document.documentNumber,'');
+  const payload={...auto,documentNumber:'HFT/168/'+index,lines:[{...auto.lines[0],taxDetails:index===1?'UTGST:9:0':'SGST:9:0'}]};
+  await prepare(payload,code);
   const planRequest={...review,code};
   const plan=await call(owner,planRequest);
   assert.equal(plan.reference,'Number on posting');
@@ -98,7 +131,7 @@ try{
   await assert.rejects(()=>call(owner,{...posting,picks:JSON.stringify([picks({...pick,version:'7777'},'0.1')])}),/HF165_STALE/);
   const posted=await call(owner,posting);
   assert.equal(posted.durable,true);
-  assert.equal(posted.reference.endsWith('/00000'+index),true);
+  assert.equal(posted.reference.endsWith('/00000'+(index+1)),true);
   assert.equal(posted.challan.date,posted.movementDate);
   assert.equal(posted.challan.issuer,owner.employeeId);
   assert.deepEqual(await call(owner,posting),posted);
@@ -108,6 +141,9 @@ try{
   assert.equal(byNumber.rows.length,1);
   const receipt=byNumber.rows[0].record;
   assert.deepEqual(receipt.challan,posted.challan);
+  assert.equal(receipt.invoice.number,payload.documentNumber);
+  assert.deepEqual((await admin(owner,{...lookup,query:payload.documentNumber})).rows,byNumber.rows);
+  assert.equal(verifiedChallan({...receipt,invoice:{...receipt.invoice,lockId:'other'}},code,nativeScope),null);
   assert.deepEqual(verifiedChallan(receipt,code,nativeScope),posted.challan);
   assert.equal(verifiedChallan(receipt,code,{...nativeScope,warehouseId:'OTHER'}),null);
   assert.equal(verifiedChallan({...receipt,revision:2},code,nativeScope),null);
@@ -119,5 +155,6 @@ try{
  }
  assert.equal((await balances(owner)).find(x=>x.batch==='LOT-138').quantityMicro,'50000');
  console.log('HF167_CHALLAN_ISSUE_READBACK=PASS');
+ console.log('HF168_LOCK_AND_ISSUE=PASS; scoped frozen invoice, duplicate and bypass rejection, linked challan, serial and batch, no stock before issue, replay and dual lookup');
 
 }finally{await pool.end();await adminPool.end();await identity.end();}

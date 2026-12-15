@@ -43,3 +43,11 @@ table.goods{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;f
  .goods th,.goods td{padding:5px 4px}
  .sheet header{break-inside:avoid}
 }
+
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;padding:0;counter-reset:step}
+.steps li{display:flex;align-items:center;gap:8px;background:#eff5f8;padding:10px;border-radius:7px;color:#19394d;font-size:13px;font-weight:600}
+.steps li:before{counter-increment:step;content:counter(step);border-radius:50%;display:grid;place-items:center;background:#15475f;color:white;width:24px;height:24px;flex:none}
+.invoiceDialog{position:fixed;inset:0;margin:auto;width:min(890px,95vw);border:1px solid #c4d5df;background:white;color:#162e3e;max-height:89dvh;overflow:auto;padding:22px;border-radius:12px}
+.invoiceDialog::backdrop{background:#142d3d88}
+.invoiceDialog h2{margin:0 0 8px}
+.invoiceDialog>div:last-child{margin-top:14px}

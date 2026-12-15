@@ -1,8 +1,8 @@
 import {formatQuantity,parseQuantity} from '../domain/quantity.ts';
 
 export type PickOption={accountId:string;version:string;locationId:string;batch:string;serial:string;freeMicro:string};
-export type RequiredLine={line:number;code:string;name:string;productVersion:string;uom:string;quantityMicro:string;held:boolean;options:PickOption[];batch:string;serial:string};
-export type CompletionPlan={scope:string[];revision:string;code:string;reference:string;consignee:string;lines:RequiredLine[];locations:string[];output?:{tracking:string;name:string;productVersion:string;quantityMicro:string;uom:string;revisionNo:number}};
+export type RequiredLine={tracking?:string;line:number;code:string;name:string;productVersion:string;uom:string;quantityMicro:string;held:boolean;options:PickOption[];batch:string;serial:string};
+export type CompletionPlan={invoice?:{lockId:string;number:string;revision:string};challanId?:string;scope:string[];revision:string;code:string;reference:string;consignee:string;lines:RequiredLine[];locations:string[];output?:{tracking:string;name:string;productVersion:string;quantityMicro:string;uom:string;revisionNo:number}};
 export type PostedLine={code:string;name:string;productVersion:string;locationId:string;batch:string;serial:string;uom:string;quantityMicro:string;requestId:string;stockKind:string;line:number};
 export const selectionKey=(line:number,id:string)=>line+'-'+id;
 export const humanQty=(q:string)=>formatQuantity(BigInt(q));
@@ -47,4 +47,18 @@ export function reviewPicks(lines:RequiredLine[],input:Record<string,string>){
   else if(!errors[line.line]&&sum!==required)errors[line.line]=sum>required?'Over the required quantity.':'Select '+formatQuantity(required-sum)+' '+line.uom+' more.';
  }
  return {picks,errors,ready:lines.length>0&&picks.length>0&&picks.length<=512&&!Object.keys(errors).length};
+}
+
+// Dispatch requires deliberate selection of every tracked identity, even with one candidate.
+export function dispatchInputs(lines:RequiredLine[]){
+ return suggestedPicks(lines.filter(l=>!l.tracking?.includes('BATCH')&&!l.tracking?.includes('SERIAL')&&!l.options.some(o=>o.serial||o.batch)));
+}
+export function captureSerial(line:RequiredLine,input:Record<string,string>,raw:string){
+ const serial=raw.trim(),matches=line.options.filter(o=>serial&&o.serial===serial&&BigInt(o.freeMicro)>=1000000n);
+ if(line.held||matches.length!==1)return {error:'Serial unavailable for this line. Check the item, version, stock and warehouse.'};
+ const account=matches[0].accountId;
+ if(Object.entries(input).some(([key,q])=>key.endsWith('-'+account)&&q==='1'))return {error:'This serial has already been selected.'};
+ const count=line.options.filter(o=>input[selectionKey(line.line,o.accountId)]==='1').length;
+ if(BigInt(count)*1000000n>=BigInt(line.quantityMicro))return {error:'All serials for this line are already selected.'};
+ return {error:'',key:selectionKey(line.line,account)};
 }

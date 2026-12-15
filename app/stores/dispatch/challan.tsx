@@ -20,7 +20,7 @@ export function TaxInputs({line,disabled,change}:{line:DispatchLine;disabled:boo
 function Totals({doc}:{doc:DispatchDocument}){
  let base=0n,tax=0n;
  try{
-  for(const l of doc.lines){const v=valueLine(l,doc.movementReason==='Notified supply');base+=v.base;tax+=v.tax;}
+  for(const l of doc.lines){const v=valueLine(l,doc.documentType==='TAX_INVOICE');base+=v.base;tax+=v.tax;}
  }catch{return <p>Enter the full taxable value for each line and any applicable tax rates to see totals.</p>;}
  return <div className={css.total}>
   <span>Taxable value <b>₹{money(base)}</b></span><span>Tax <b>₹{money(tax)}</b></span><strong>Total ₹{money(base+tax)}</strong>
@@ -30,7 +30,7 @@ function Goods({doc,picks}:{doc:DispatchDocument;picks?:PostedLine[]}){
  return <>
  <table className={css.goods}><thead><tr><th>#</th><th>Description and identity</th><th>HSN</th><th>Qty / unit</th><th>Value (₹)</th><th>Tax rate / amount (₹)</th></tr></thead>
  <tbody>{doc.lines.map((line,i)=>{
-  const v=valueLine(line,doc.movementReason==='Notified supply');
+  const v=valueLine(line,doc.documentType==='TAX_INVOICE');
   const lots=picks?.filter(p=>p.line===i+1);
   return <tr key={i}><td>{i+1}</td>
    <td><b>{('itemName' in line&&String(line.itemName))||lots?.[0]?.name||line.itemCode}</b>
@@ -55,8 +55,8 @@ function Parties({doc:d}:{doc:DispatchDocument}){
  {d.remarks&&<p><b>Remarks</b> {d.remarks}</p>}
  </>;
 }
-export function ChallanReview({doc}:{doc:DispatchDocument}){
- return <div className={css.review}><b>Delivery challan · Singapore test</b><Parties doc={doc}/><Goods doc={doc}/></div>;
+export function ChallanReview({doc,invoiceView=false}:{doc:DispatchDocument;invoiceView?:boolean}){
+ return <div className={css.review}><b>{invoiceView?'Invoice review':'Delivery challan'} · Singapore test</b><p>Invoice {doc.documentNumber} · {doc.documentDate}</p><Parties doc={doc}/><Goods doc={doc}/></div>;
 }
 export function DraftTotals({doc}:{doc:DispatchDocument}){
  return <Totals doc={doc}/>;
@@ -81,6 +81,7 @@ export function ChallanPrint({record,code,scope}:{record:Info[0];code:string;sco
     <div className={css.strip}><b>SINGAPORE TEST · NOT FOR TRANSPORT</b><strong>{copy}</strong></div>
     <header><div><small>HFT-OS · {c.entity} / {c.site} / {c.warehouse}</small><h1>Delivery challan</h1></div>
      <div><b>{c.number}</b><div>{c.date.split('-').reverse().join(' / ')}</div></div></header>
+    <p><b>Outward invoice</b> {c.invoiceNumber} · {c.invoiceDate} · Locked revision {c.invoiceRevision}</p>
     <Parties doc={record.document}/>
     <Goods doc={record.document} picks={record.picks}/>
     <footer>

@@ -1,17 +1,20 @@
 'use client';
+import type {InvoiceLink} from '../../lib/hft/stores/challan';
 import {ChallanReview} from './dispatch/challan';
 import type {DispatchDocument} from '../../lib/hft/stores/dispatch-document';
 import {assemblyCoverage} from '../../lib/hft/stores/operations-review';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {humanQty,reviewPicks,selectionKey,suggestedPicks,type CompletionPlan,type PostedLine} from '../../lib/hft/stores/completion';
+import {captureSerial,dispatchInputs,humanQty,reviewPicks,selectionKey,suggestedPicks,type CompletionPlan,type PostedLine} from '../../lib/hft/stores/completion';
 import styles from './stock-completion.module.css';
 
 type Scope={legalEntityId:string;siteId:string;warehouseId:string};
-type Props={scope:Scope;challan?:DispatchDocument;actor:string;code:string;revision:string;mode:'BUILD'|'SHIP';disabled?:boolean;onPosted:()=>void};
+type Props={scope:Scope;challan?:DispatchDocument;invoice?:InvoiceLink;challanId?:string;actor:string;code:string;revision:string;mode:'BUILD'|'SHIP';disabled?:boolean;onPosted:()=>void};
 type Command=Record<string,string>;
 type Result={state:string;requestId:string;reference:string;code:string;durable?:boolean;action:string;lines:PostedLine[]};
 const messages:Record<string,string>={
+ HF168_LOCK_REQUIRED:'Open the linked challan from a locked invoice.',
+ HF168_INVOICE_ITEM:'The item tracking method changed. Review the invoice and stock before dispatch.',
  HF167_SERIES_FULL:'The test challan series is full. Contact the administrator.',
  HF165_BOM:'Select the latest released bill of materials.',
  HF165_ALREADY_POSTED:'This completion reference or dispatch has already been posted. Check movement history.',
@@ -51,10 +54,10 @@ function KitSummary({lines,units}:{lines:CompletionPlan['lines'];units:string}){
 }
 export function StockCompletion(props:Props){
  const [opened,setOpened]=useState(false);
- return <><button type="button" disabled={props.disabled} onClick={()=>setOpened(true)}>{props.mode==='BUILD'?'Complete assembly':props.challan?'Review challan':'Review dispatch'}</button>
+ return <><button type="button" disabled={props.disabled} onClick={()=>setOpened(true)}>{props.mode==='BUILD'?'Complete assembly':props.challan?'Issue stock for dispatch':'Review dispatch'}</button>
  {opened&&createPortal(<Panel {...props} dismiss={()=>setOpened(false)}/>,document.body)}</>;
 }
-function Panel({scope,challan,actor,mode,revision,code,dismiss,onPosted}:Props&{dismiss:()=>void}){
+function Panel({scope,challan,invoice,challanId,actor,mode,revision,code,dismiss,onPosted}:Props&{dismiss:()=>void}){
  const building=mode==='BUILD',dialog=useRef<HTMLDialogElement>(null),sending=useRef(false);
  const {legalEntityId:hostEntity,siteId:hostSite,warehouseId:hostWarehouse}=scope;
  const warehouse={hostEntity,hostSite,hostWarehouse};
@@ -62,6 +65,7 @@ function Panel({scope,challan,actor,mode,revision,code,dismiss,onPosted}:Props&{
  const [units,setUnits]=useState('1'),[ref,setRef]=useState(''),[batch,setBatch]=useState(''),[serial,setSerial]=useState(''),[location,setLocation]=useState('');
  const [plan,setPlan]=useState<CompletionPlan|null>(null),[inputs,setInputs]=useState<Record<string,string>>({});
  const [message,setMessage]=useState(''),[refresh,setRefresh]=useState(0),[busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState(false);
+ const [scans,setScans]=useState<Record<number,string>>({}),[scanErrors,setScanErrors]=useState<Record<number,string>>({});
  const [pending,setPending]=useState<Command|null>(null),[posted,setPosted]=useState<Result|null>(null);
  useEffect(()=>{const d=dialog.current;d?.showModal();return()=>d?.close();},[]);
  useEffect(()=>{
@@ -77,13 +81,23 @@ function Panel({scope,challan,actor,mode,revision,code,dismiss,onPosted}:Props&{
   const t=setTimeout(()=>call({hostEntity,hostSite,hostWarehouse,code,revision,action:mode+'_PLAN',...(building?{units}:{})},c.signal).then(v=>{
    if(c.signal.aborted)return;
    if(v.state!=='PLAN_VERIFIED'||v.code!==code||v.revision!==revision||JSON.stringify(v.scope)!==JSON.stringify([hostEntity,hostSite,hostWarehouse])||!v.lines?.length||building!==!!v.output)throw Error('Unexpected warehouse response.');
-   setInputs(suggestedPicks(v.lines));setPlan(v);setMessage('');
+   if(!building&&(!invoice||!challanId||v.challanId!==challanId||v.invoice?.lockId!==invoice.lockId||
+    v.invoice?.number!==invoice.number||v.invoice?.revision!==invoice.revision))throw Error('This invoice link changed. Refresh the register.');
+   setInputs(building?suggestedPicks(v.lines):dispatchInputs(v.lines));setScans({});setScanErrors({});setPlan(v);setMessage('');
   }).catch(e=>{if(!c.signal.aborted)setMessage(e.message);}),200);
   return()=>{clearTimeout(t);c.abort();};
- },[hostEntity,hostSite,hostWarehouse,code,revision,units,building,mode,refresh,storage]);
+ },[hostEntity,hostSite,hostWarehouse,code,revision,units,building,mode,refresh,storage,invoice,challanId]);
  const review=reviewPicks(plan?.lines??[],inputs),tracking=plan?.output?.tracking;
  const close=()=>{if(sending.current)return;dismiss();if(posted)onPosted();};
  const controlsLocked=!!pending||busy;
+ const unfinishedScan=Object.values(scans).some(value=>value.trim());
+ const selectSerial=(line:CompletionPlan['lines'][number])=>{
+  if(controlsLocked)return;
+  setConfirmed(false);
+  const result=captureSerial(line,inputs,scans[line.line]??'');
+  setScanErrors(prev=>({...prev,[line.line]:result.error}));
+  if(result.key){setInputs(prev=>({...prev,[result.key]:'1'}));setScans(prev=>({...prev,[line.line]:''}));}
+ };
  const send=async(cmd:Command,recover:boolean)=>{
   if(sending.current)return;
   sending.current=true;setBusy(true);setMessage('');
@@ -105,7 +119,7 @@ function Panel({scope,challan,actor,mode,revision,code,dismiss,onPosted}:Props&{
   }finally{sending.current=false;setBusy(false);}
  };
  const submit=()=>{
-  if(!plan||!confirmed||controlsLocked||!review.ready)return;
+  if(!plan||!confirmed||unfinishedScan||controlsLocked||!review.ready)return;
   void send({...warehouse,action:mode,kind:'INVENTORY',revision,code,requestId:crypto.randomUUID(),picks:JSON.stringify(review.picks),
    ...(building?{units,locationId:location,batch,serial,reference:ref.trim()}:{})},false);
  };
@@ -136,7 +150,22 @@ function Panel({scope,challan,actor,mode,revision,code,dismiss,onPosted}:Props&{
      {plan.lines.map(line=><section className={styles.line} key={line.line}>
       <div className={styles.title}><strong>{line.line}. {line.name||line.code}</strong><b>{humanQty(line.quantityMicro)} {line.uom}</b></div>
       <small>{[line.code,line.productVersion,line.batch,line.serial].filter(Boolean).join(' · ')}</small>
+      {!building&&(line.tracking?.includes('SERIAL')||line.options.some(o=>o.serial))&&<>
+       <div className={styles.row}>
+        <label>Scan or enter serial number · line {line.line}
+         <input autoComplete="off" maxLength={128} disabled={controlsLocked||line.held} value={scans[line.line]??''}
+          onChange={e=>{setScans({...scans,[line.line]:e.target.value});setScanErrors({...scanErrors,[line.line]:''});}}
+          onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();selectSerial(line);}}}/>
+        </label>
+        <button type="button" disabled={controlsLocked||line.held||!scans[line.line]?.trim()} onClick={()=>selectSerial(line)}>Add serial</button>
+       </div>
+       {scanErrors[line.line]&&<p role="alert" className={styles.warn}>{scanErrors[line.line]}</p>}
+       <small>Enter the exact stock serial. Its original batch and bin will appear below.</small>
+      </>}
       {line.options.map(o=>{const k=selectionKey(line.line,o.accountId);
+       if(!building&&o.serial)return inputs[k]==='1'?<div key={k} className={styles.pick}>
+        <b>Serial {o.serial}</b><span>{o.batch&&'Batch '+o.batch+' · '}{o.locationId}</span>
+        <button disabled={controlsLocked} type="button" onClick={()=>{setInputs({...inputs,[k]:''});setConfirmed(false);}}>Remove serial</button></div>:null;
        return <label className={styles.pick} key={k}><span>{o.locationId}{o.batch&&' · Batch '+o.batch}{o.serial&&' · Serial '+o.serial}</span>
         <small>{humanQty(o.freeMicro)} free</small>
         {o.serial?<input type="checkbox" checked={inputs[k]==='1'} onChange={e=>setInputs({...inputs,[k]:e.target.checked?'1':''})}/>:
@@ -146,9 +175,10 @@ function Panel({scope,challan,actor,mode,revision,code,dismiss,onPosted}:Props&{
      {review.picks.length>512&&<p className={styles.warn}>This transaction exceeds the limit of 512 stock selections.</p>}
     </>}
    </div>
-   {plan&&<footer><label className={styles.confirm}><input type="checkbox" disabled={!review.ready||controlsLocked} checked={confirmed} onChange={e=>{e.stopPropagation();setConfirmed(e.target.checked);}}/>
+   {unfinishedScan&&<p className={styles.warn}>Add or clear the serial before confirming.</p>}
+   {plan&&<footer><label className={styles.confirm}><input type="checkbox" disabled={unfinishedScan||!review.ready||controlsLocked} checked={confirmed} onChange={e=>{e.stopPropagation();setConfirmed(e.target.checked);}}/>
     {building?'I checked the parts used and the completed output.':challan?'I checked the parties, values and goods. Issue this test challan and deduct the selected stock.':'I checked these goods and the handover document.'}</label>
-    <button className={styles.primary} type="submit" disabled={!confirmed||!review.ready||controlsLocked}>{busy?'Confirming…':building?'Consume parts and add output':challan?'Issue challan and post dispatch':'Post dispatch'}</button></footer>}
+    <button className={styles.primary} type="submit" disabled={unfinishedScan||!confirmed||!review.ready||controlsLocked}>{busy?'Confirming…':building?'Consume parts and add output':challan?'Issue challan and post dispatch':'Post dispatch'}</button></footer>}
    </form>}
  </dialog>;
 }

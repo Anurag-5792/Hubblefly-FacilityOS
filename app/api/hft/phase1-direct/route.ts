@@ -19,6 +19,7 @@ export async function POST(req:Request){
  catch(error){const e=error as {code?:string;message?:string};
   if(e.message==='HF132_COMMIT_UNCONFIRMED_NO_RETRY')return fail(409,'HF132_COMMIT_UNCONFIRMED_NO_RETRY');
   if(e.code==='42501')return fail(403,'HF132_ACCESS_DENIED');
+  if(e.message&&['HF168_INVOICE_STATE','HF168_INVOICE_ITEM','HF168_INVOICE_DATE','HF168_INVOICE_DUPLICATE'].includes(e.message))return fail(422,e.message);
   if(e.message==='HF158_SUPPLIER_DUPLICATE'||e.message==='HF158_CONTACT_DENIED')return fail(422,e.message);
    if(e.code==='23505')return fail(409,'HF132_REVISION_OR_DUPLICATE');
   if(e.message?.includes('HF132_HOME_EMPLOYER_SITE_REQUIRED'))return fail(422,'HF132_HOME_EMPLOYER_SITE_REQUIRED');

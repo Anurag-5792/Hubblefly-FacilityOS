@@ -33,26 +33,36 @@ const mock='('+(()=>{
  if(path.endsWith('employee-account')&&p.action==='DIRECTORY'){const rows=[{employeeId:'EMP-A',fullName:'Synthetic Colleague',department:'QA',designation:'Operator',active:true,email:null,registrationStatus:'UNREGISTERED'}];return Response.json({state:'DIRECTORY_VERIFIED',employees:rows.filter(x=>x.employeeId.toLowerCase().includes(p.query.toLowerCase())||x.fullName.toLowerCase().includes(p.query.toLowerCase())),limit:30});}
  if(path.endsWith('/phase1-direct')&&p.kind==='SUPPLIER'&&['CREATE','EDIT'].includes(p.action)){const rows=JSON.parse(sessionStorage.getItem('hf162.fixture.suppliers')??'[]'),previous=rows.find(x=>x.code===p.code),contact=p.supplierContact?JSON.parse(p.supplierContact):previous?.contact??{contactPerson:'',mobile:'',email:'',address:'',gstNumber:''},version=String(Number(previous?.version??0)+1);const row={code:p.code,legalName:p.legalName,active:true,version,contact};sessionStorage.setItem('hf162.fixture.suppliers',JSON.stringify([...rows.filter(x=>x.code!==p.code),row]));return Response.json({state:'COMMITTED',requestId:p.requestId,kind:p.kind,code:p.code,action:p.action,durable:true,after:{legal_entity_id:p.hostEntity,supplier_id:p.code,legal_name:p.legalName,active:true,version:Number(version),contact}});}
  if(path.endsWith('/phase1-direct')&&p.action==='OPERATIONAL_MIS')return Response.json({state:'OPERATIONAL_MIS_VERIFIED',asOf:new Date().toISOString(),scope:{legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.hostWarehouse},metrics:{activeItems:180,activeIdentities:179,suppliers:1,employees:2,availableItems:1,positiveAccounts:1,serials:0,movements:3,recentMovements:3,models:1,bomRevisions:0,bomActivations:0},stockByUom:[{uom:'Nos',availableMicro:'1000000',custodyMicro:'0',exceptionMicro:'0'}],movementCounts:[{kind:'OPENING',total:1,recent:1},{kind:'ISSUE',total:1,recent:1},{kind:'RETURN',total:1,recent:1}],sourceRevision:'2026-12-14T15:34:09.610Z',sourceBaselineVerified:true,sourceCounts:{Opening:777,IN:1,Out:164,'Current Stock':616,HFT:139,SERIAL_REFERENCE:9537,BATCH_REFERENCE:462,LEGACY_STICKER:9997},unresolvedCandidates:541});
- if(location.search==='?qa167'){
+ if(location.search==='?qa168'){
+  const number='TDC/2627/000001',releaseId='release-167';
   if(p.action==='DISPATCH_DRAFT_SAVE'){
-   window.__doc=JSON.parse(p.payload);
-   window.__number=p.code;
-   return Response.json({state:'COMMITTED',requestId:p.requestId,durable:true,kind:p.kind,code:p.code,after:{revision:1,state:'DRAFT',stockChanged:false}});
+   const value=JSON.parse(p.payload),r=window.__outward;
+   if(!value.transition){
+    window.__number=p.code;
+    window.__outward={state:'DRAFT',stockChanged:false,revision:1,externalEwayBillStatus:'NOT_RECORDED',document:value};
+   }else if(value.transition==='LOCK_INVOICE'&&r.state==='DRAFT'){
+    r.state='LOCKED';r.revision=2;
+    r.invoice={code:p.code,revision:'2',lockId:p.requestId,lockedBy:'OWNER-A',employer:'FIX111',lockedAt:'2026-12-15',number:r.document.documentNumber,date:r.document.documentDate,entity:p.hostEntity,site:p.hostSite,warehouse:p.hostWarehouse};
+   }else if(value.transition==='CREATE_CHALLAN'&&r.state==='LOCKED'){
+    r.state='CHALLAN_READY';r.revision=3;r.challanId=p.requestId;
+   }else throw Error('WRONG_TRANSITION');
+   return Response.json({state:'COMMITTED',requestId:p.requestId,durable:true,kind:p.kind,code:p.code,after:window.__outward});
   }
-  const code=window.__number,number='TDC/2627/000001',releaseId='release-167';
+  const code=window.__number,record=window.__outward;
   if(p.action==='DISPATCH_DRAFT_LIST'){
-   const posted=window.__calls.some(c=>c.action==='SHIP');
-   const record={state:posted?'DISPATCHED':'DRAFT',stockChanged:posted,revision:1,externalEwayBillStatus:'NOT_RECORDED',document:window.__doc};
-   if(posted){
-    const challan={entity:p.hostEntity,site:p.hostSite,warehouse:p.hostWarehouse,code,number,date:'2026-12-15',revision:'1',issuer:'OWNER-A',employer:'FIX111',releaseId};
-    Object.assign(record,{releaseId,challan,picks:[{line:1,reference:number,revision:'1',groupRequestId:releaseId,challan,name:'Fixture part',code:'PART-A',requestId:'test-line-167',productVersion:'V1',stockKind:'DISPATCH',locationId:'BIN2',batch:'LOT-165',serial:'',quantityMicro:'1250000',uom:'Nos'}]});
+   if(window.__calls.some(c=>c.action==='SHIP')){
+    const inv=record.invoice;
+    const challan={entity:p.hostEntity,site:p.hostSite,warehouse:p.hostWarehouse,code,number,date:'2026-12-15',revision:'3',issuer:'OWNER-A',employer:'FIX111',releaseId,invoiceNumber:inv.number,invoiceDate:inv.date,invoiceLockId:inv.lockId,invoiceRevision:'2',challanId:record.challanId};
+    Object.assign(record,{state:'DISPATCHED',stockChanged:true,releaseId,challan,picks:[{line:1,reference:number,revision:'3',groupRequestId:releaseId,challan,name:'Fixture part',code:'PART-A',requestId:'test-line-167',productVersion:'V1',stockKind:'DISPATCH',locationId:'BIN2',batch:'LOT-165',serial:'SN-168',quantityMicro:'1000000',uom:'Nos'}]});
    }
    return Response.json({state:'DISPATCH_DRAFTS_VERIFIED',canPost:true,rows:code?[{code,record}]:[]});
   }
-  if(p.action==='CATALOG')return Response.json({state:'CATALOG_VERIFIED',items:[{code:'PART-A',productVersion:'V1',uom:'Nos',description:'Fixture part',tracking:'BATCH'}]});
-  if(p.action==='SHIP')return Response.json({state:'COMMITTED',durable:true,code,requestId:p.requestId,action:p.action,reference:number,lines:[{name:'Fixture part',code:'PART-A',requestId:p.requestId,stockKind:'DISPATCH',locationId:'BIN2',batch:'LOT-165',quantityMicro:'1250000',uom:'Nos'}]});
+  if(p.action==='CATALOG')return Response.json({state:'CATALOG_VERIFIED',items:[{code:'PART-A',productVersion:'V1',uom:'Nos',description:'Fixture part',tracking:'BATCH_SERIAL'}]});
+  if(p.action==='SHIP_PLAN')return Response.json({state:'PLAN_VERIFIED',revision:p.revision,code,scope:[p.hostEntity,p.hostSite,p.hostWarehouse],locations:['BIN2'],consignee:'Fixture buyer',reference:'Number on posting',invoice:record.invoice,challanId:record.challanId,
+    lines:[{line:1,code:'PART-A',name:'Fixture part',productVersion:'V1',uom:'Nos',tracking:'BATCH_SERIAL',quantityMicro:'1000000',options:[{accountId:'12345678-1234-4234-8234-123456789abc',version:'1',locationId:'BIN2',batch:'LOT-165',serial:'SN-168',freeMicro:'1000000'}]}]});
+  if(p.action==='SHIP')return Response.json({state:'COMMITTED',durable:true,code,requestId:p.requestId,action:p.action,reference:number,lines:[{name:'Fixture part',code:'PART-A',requestId:p.requestId,stockKind:'DISPATCH',locationId:'BIN2',batch:'LOT-165',serial:'SN-168',quantityMicro:'1000000',uom:'Nos'}]});
  }
- if(path.endsWith('/phase1-direct')&&p.action==='DISPATCH_DRAFT_LIST'&&window.__calls.some(c=>c.action==='SHIP'))return Response.json({state:'DISPATCH_DRAFTS_VERIFIED',canPost:true,rows:[{code:'DRAFT-165',record:{state:'DISPATCHED',stockChanged:true,revision:1,releaseId:'release-166',releasedAt:'2026-12-14T10:30:00Z',externalEwayBillStatus:'NOT_RECORDED',document:{consigneeName:'Fixture buyer',documentType:'DELIVERY_CHALLAN',documentNumber:'DC-165',movementReason:'Dispatch',lines:[{itemCode:'PART-A',productVersion:'V1',uom:'Nos',quantity:'1.25',batch:'LOT-165',serial:''}]},picks:[{line:1,name:'Fixture part',code:'PART-A',requestId:'test-release-line',productVersion:'V1',stockKind:'DISPATCH',locationId:'BIN2',batch:'LOT-165',serial:'',quantityMicro:'1250000',uom:'Nos'}]}}]});
+ if(path.endsWith('/phase1-direct')&&p.action==='DISPATCH_DRAFT_LIST'&&location.search==='?legacy')return Response.json({state:'DISPATCH_DRAFTS_VERIFIED',canPost:true,rows:[{code:'DRAFT-165',record:{state:'DISPATCHED',stockChanged:true,revision:1,releaseId:'release-166',releasedAt:'2026-12-14T10:30:00Z',externalEwayBillStatus:'NOT_RECORDED',document:{consigneeName:'Fixture buyer',documentType:'DELIVERY_CHALLAN',documentNumber:'DC-165',movementReason:'Dispatch',lines:[{itemCode:'PART-A',productVersion:'V1',uom:'Nos',quantity:'1.25',batch:'LOT-165',serial:''}]},picks:[{line:1,name:'Fixture part',code:'PART-A',requestId:'test-release-line',productVersion:'V1',stockKind:'DISPATCH',locationId:'BIN2',batch:'LOT-165',serial:'',quantityMicro:'1250000',uom:'Nos'}]}}]});
  if(path.endsWith('/phase1-direct')&&p.action==='DISPATCH_DRAFT_LIST')return Response.json({state:'DISPATCH_DRAFTS_VERIFIED',canPost:true,rows:[{code:'DRAFT-165',record:{state:'DRAFT',revision:1,externalEwayBillStatus:'NOT_RECORDED',document:{consigneeName:'Fixture buyer',documentType:'DELIVERY_CHALLAN',documentNumber:'DC-165',movementReason:'Dispatch',lines:[]}}}]});
  if(path.endsWith('/phase1-direct')&&p.action==='SFG_DIRECTORY')return Response.json({state:'SFG_DIRECTORY_VERIFIED',canEditDefinitions:true,canPost:true,sourceRevision:'2026-12-14T00:00:00Z',sourceSha256:'a'.repeat(64),items:[{code:'SFG-FIXTURE',description:'Synthetic assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',goodMicro:'0',availableMicro:'0',custodyMicro:'0',revisions:[]},{code:'SFG-BUILD',description:'Test assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',goodMicro:'0',availableMicro:'0',custodyMicro:'0',revisions:[{revision:1,revisionId:'12345678-1234-4234-8234-123456789abc',activated:true,latest:true}]}],source:{sourceTitle:'Synthetic design source',designs:[{row:6,status:'DESIGN MASTER',code:'SFG-FIXTURE',name:'Synthetic assembly',family:'Fixture',stage:'DESIGN DEFINED',note:''}],components:[{row:6,status:'DESIGN MASTER',parentCode:'SFG-FIXTURE',parentName:'Synthetic assembly',name:'Synthetic component',quantity:'',uom:'Nos',childCode:'',definitionStatus:'QTY TO VERIFY',itemReference:'',note:'Fixture only'}]}});
  if(path.endsWith('/phase1-direct')&&p.action==='INVENTORY_REGISTER')return Response.json({state:'REGISTER_VERIFIED',capturedAt:'2026-12-14T00:00:00Z',revision:'a'.repeat(64),counts:{Opening:1,IN:0,Out:0,'Current Stock':0,HFT:0,Candidates:1},matchedRows:1,rows:[{recordKey:'1',recordType:p.recordType==='ALL'?'OPENING':p.recordType,code:'DRAFT-A',name:'Synthetic pending source item',dimensions:'',tracking:'Batch',quantity:'2',date:'',location:'',status:'DRAFT — UOM required',detail:'Fixture only',masterPresent:false,masterUom:null,masterTracking:null,activeStockIdentity:false,attributes:[{position:1,label:'Item Name',value:'Synthetic pending source item'},{position:2,label:'Position',value:'A'},{position:3,label:'Position',value:'B'},{position:4,label:'Item Status',value:'Damaged'},{position:5,label:'Qty',value:2},{position:6,label:null,value:'Trailing value'}]}]});
@@ -314,55 +324,57 @@ try{
  await wait(()=>has('Assembly recorded'),'BUILD_RESULT');
  assert.equal(await run("window.__calls.filter(c=>c.action==='BUILD'&&c.serial==='S165'&&c.batch==='BATCH-165'&&c.locationId==='BIN1'&&JSON.parse(c.picks)[0].quantity==='1.25').length"),1);
  await activate('Done');
- await send('Page.navigate',{url:base+'/stores/dispatch'});
- await wait(()=>has('New dispatch preparation'),'DISPATCH_DOCUMENT_WORKSPACE');
- await wait(()=>has('Review dispatch'),'SHIP_DRAFT');
- await activate('Review dispatch');
- await wait(()=>has('Batch LOT-165'),'SHIP_PREVIEW');
- await run("document.querySelector('dialog footer input').click()");
- await activate('Post dispatch');
- await wait(()=>has('Dispatch recorded'),'SHIP_RESULT');
- assert.equal(await run("window.__calls.filter(c=>c.action==='SHIP'&&c.code==='DRAFT-165'&&c.revision==='1').length"),1);
- await activate('Done');
+ await send('Page.navigate',{url:base+'/stores/dispatch?legacy'});
  await wait(()=>has('Print handover'),'HANDOVER_AVAILABLE');
  await activate('Print handover');await wait(()=>has('Stock release release-166'),'HANDOVER_POSTED');
  assert.equal(await run("document.querySelector('dialog[open]').innerText.includes('LOT-165')"),true);
  await run("document.querySelector('dialog[open] nav button').click()");
  await wait(()=>run("!document.querySelector('dialog[open]')"),'HANDOVER_CLOSED');
  console.log('HF166_HANDOVER_VISIBLE=PASS');
- console.log('HF165_ASSEMBLY_DISPATCH_UI=PASS; input selection, output tracking, confirmation and posted receipts');
- await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='New dispatch preparation').click()");
- await wait(()=>has('Existing e-way bill number'),'DISPATCH_EWAY_FIELDS');
- assert.equal(await has('Actual challan / invoice number'),true);assert.equal(await has('Consignor GSTIN'),true);assert.equal(await has('Save dispatch draft'),true);
- assert.deepEqual(await run(navPaths),menu);
- console.log('HF156_DISPATCH_DOCUMENT_UI=PASS; mounted document register and challan, transport and external EWB draft fields');
- await send('Page.navigate',{url:base+'/stores/dispatch?qa167'});
- await wait(()=>has('Create delivery challan'),'CREATE_CHALLAN');
- await activate('Create delivery challan');
- await wait(()=>has('Delivery challan draft'),'CHALLAN_DRAFT');
- assert.equal(await has('Actual challan / invoice number'),false);
+ await send('Page.navigate',{url:base+'/stores/dispatch?qa168'});
+ const dispatchButton=name=>run("[...document.querySelectorAll('button')].some(b=>b.innerText==="+JSON.stringify(name)+"&&!b.disabled)");
+ await wait(()=>dispatchButton('New outward invoice'),'INVOICE_REGISTER');
+ assert.equal(await dispatchButton('Create delivery challan'),false);
+ await activate('New outward invoice');
+ await wait(()=>has('Outward tax invoice draft'),'INVOICE_DRAFT');
+ assert.equal(await has('Outward invoice number'),true);
+ assert.equal(await has('Existing e-way bill number'),true);
+ assert.equal(await has('Consignor GSTIN'),true);
  assert.equal(await has('Print challan'),false);
+ assert.deepEqual(await run(navPaths),menu);
+ console.log('HF156_DISPATCH_DOCUMENT_UI=PASS; mounted document register, linked invoice, transport and external EWB draft fields');
  const pickField=(label,value)=>run("(()=>{const el=[...document.querySelectorAll('label')].find(l=>l.textContent.trim().startsWith("+JSON.stringify(label)+")).querySelector('select');el.value="+JSON.stringify(value)+";el.dispatchEvent(new Event('change',{bubbles:true}));})()");
- await pickField('Reason for movement','Notified supply');await pickField('Transport mode','ROAD');
- await wait(()=>has('Notification reference'),'NOTIFIED_SUPPLY');
+ await pickField('Transport mode','ROAD');
+ await setField('Outward invoice number','INV/168/001');await setField('Invoice date','2026-12-14');
  await pickField('Tax treatment','SGST');
  await wait(()=>has('Rate for each half'),'TAX_SPLIT');
- await wait(()=>has('Fixture part'),'CATALOG_READY');
+ await wait(()=>run("[...document.querySelectorAll('option')].some(o=>o.textContent.includes('Fixture part'))"),'CATALOG_READY');
  await pickField('Item name / identity',JSON.stringify(['PART-A','V1']));
- for(const [label,value] of [['Consignor legal name','Synthetic origin'],['Consignor address','Fixture workshop'],['Consignee legal name','Fixture buyer'],['Delivery address','Fixture premises'],['Place of supply','Fixture destination'],['Notification reference','Test notification'],['HSN code','8534'],['Planned quantity','1.25'],['Taxable line value','100'],['Rate for each half','9']])await setField(label,value);
+ for(const [label,value] of [['Consignor legal name','Synthetic origin'],['Consignor address','Fixture workshop'],['Consignee legal name','Fixture buyer'],['Delivery address','Fixture premises'],['Place of supply','Fixture destination'],['HSN code','8534'],['Invoice quantity','1'],['Taxable line value','100'],['Rate for each half','9']])await setField(label,value);
  await wait(()=>has('118.00'),'DRAFT_TOTAL');
- await activate('Save dispatch draft');await wait(()=>has('Review challan'),'SAVED_CHALLAN');
- assert.equal(await run("window.__doc.documentNumber+window.__doc.documentDate"),'');
+ await activate('Save invoice draft');await wait(()=>dispatchButton('Review and lock'),'SAVED_INVOICE');
+ assert.equal(await dispatchButton('Create delivery challan'),false);assert.equal(await dispatchButton('Issue stock for dispatch'),false);
+ await activate('Review and lock');await wait(()=>dispatchButton('Lock invoice'),'LOCK_REVIEW');
+ assert.equal(await run("document.querySelector('dialog[open]').innerText.includes('INV/168/001')"),true);
+ await activate('Lock invoice');await wait(()=>dispatchButton('Create delivery challan'),'LOCKED');
+ assert.equal(await dispatchButton('Edit invoice'),false);assert.equal(await dispatchButton('Issue stock for dispatch'),false);
+ await activate('Create delivery challan');await wait(()=>dispatchButton('Issue stock for dispatch'),'CREATED');
  assert.equal(await run("window.__calls.some(c=>c.action==='SHIP')"),false);
- await activate('Review challan');await wait(()=>has('Issue challan and post dispatch'),'ISSUE_READY');
- assert.equal(await run("document.querySelector('dialog footer button').disabled"),true);
+ assert.deepEqual(await run("window.__calls.filter(c=>c.action==='DISPATCH_DRAFT_SAVE').slice(1).map(c=>JSON.parse(c.payload))"),[{transition:'LOCK_INVOICE'},{transition:'CREATE_CHALLAN'}]);
+ await activate('Issue stock for dispatch');await wait(()=>has('Issue challan and post dispatch'),'ISSUE_READY');
+ assert.equal(await run("document.querySelector('dialog footer input').disabled"),true);
+ assert.equal(await run("document.querySelector('dialog[open]').innerText.includes('INV/168/001')"),true);
+ await setField('Scan or enter serial','BAD');await activate('Add serial');await wait(()=>has('Serial unavailable'),'BAD_SERIAL');
+ assert.equal(await run("document.querySelector('dialog footer input').disabled"),true);
+ await setField('Scan or enter serial','SN-168');await activate('Add serial');await wait(()=>has('Serial SN-168'),'SERIAL_CAPTURED');
+ assert.equal(await run("document.querySelector('dialog footer input').disabled"),false);
  await run("document.querySelector('dialog footer input').click()");
  await activate('Issue challan and post dispatch');await wait(()=>has('Challan issued'),'ISSUED');
  await activate('Done');await wait(()=>has('Print challan'),'PRINT_AVAILABLE');
  await activate('Print challan');await wait(()=>has('ORIGINAL FOR CONSIGNEE'),'PRINT_OPEN');
  const checkCopies=async count=>{
   assert.equal(await run("document.querySelectorAll('dialog[open] article').length"),count);
-  assert.equal(await run("[...document.querySelectorAll('dialog[open] article')].every(el=>['NOT FOR TRANSPORT','TDC/2627/000001','LOT-165','118.00','CGST 9%','SGST 9%'].every(t=>el.innerText.includes(t)))"),true);
+  assert.equal(await run("[...document.querySelectorAll('dialog[open] article')].every(el=>['NOT FOR TRANSPORT','TDC/2627/000001','INV/168/001','SN-168','LOT-165','118.00','CGST 9%','SGST 9%'].every(t=>el.innerText.includes(t)))"),true);
   const pdf=await send('Page.printToPDF',{printBackground:true,paperWidth:8.27,paperHeight:11.69});
   const bytes=Buffer.from(pdf.data,'base64').toString('latin1');
   assert.equal(bytes.startsWith('%PDF-'),true);
@@ -375,7 +387,10 @@ try{
  await run("document.querySelector('dialog nav button:last-child').click()");
  await activate('Print challan');await wait(()=>has('TRIPLICATE FOR CONSIGNER'),'CHALLAN_REPRINT');
  assert.equal(await run("window.__calls.filter(c=>c.action==='SHIP').length"),1);
- assert.equal(await run("window.__calls.filter(c=>c.action==='DISPATCH_DRAFT_SAVE').length"),1);
+ assert.equal(await run("window.__calls.filter(c=>c.action==='DISPATCH_DRAFT_SAVE').length"),3);
+ assert.equal(await run("window.__calls.filter(c=>c.action==='SHIP'&&c.revision==='3'&&JSON.parse(c.picks)[0].quantity==='1').length"),1);
+ console.log('HF165_ASSEMBLY_DISPATCH_UI=PASS; assembly, stock issue and receipt');
+ console.log('HF168_INVOICE_TO_DISPATCH_UI=PASS; frozen invoice, exact serial entry and invoice on all copies');
  console.log('HF167_PRINT_UI=PASS; draft, review, issue, A4 PDF three copies, individual copy, reprint without posting');
  await send('Page.navigate',{url:base+'/settings/users-roles'});
  await wait(()=>has('Role source connected'),'ROLE_CONSOLE');
