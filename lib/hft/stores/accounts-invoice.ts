@@ -35,6 +35,13 @@ function sync(r:Reading){
 const invalid=()=>{throw Error('Use an invoice QR or GST invoice JSON. Payment codes, links and unrelated QR codes cannot start an invoice.');};
 function unwrap(raw:string):Record<string,unknown>{
  let s=raw.trim();
+ const identifiers:Record<string,string>={};
+ const collect=(name:string,input:unknown)=>{
+  if(input==null||input==='')return;
+  const value=name==='Irn'?txt(input).toLowerCase():txt(input);
+  if(!value||identifiers[name]&&identifiers[name]!==value)throw Error('Conflicting identifiers in the Accounts file. Check the original.');
+  identifiers[name]=value;
+ };
  for(let n=0;n<6;n++){
   const jws=/^[\w-]+={0,2}\.([\w-]+={0,2})\.[\w-]+={0,2}$/.exec(s);
   let v;
@@ -44,7 +51,10 @@ function unwrap(raw:string):Record<string,unknown>{
   }catch{return invalid();}
   if(Array.isArray(v)){if(v.length!==1)throw Error('Choose one invoice JSON at a time.');v=v[0];}
   const o=obj(v);
-  if(o.DocDtls||o.DocNo)return o;
+  // Some responses carry the IRN and e-way details outside SignedInvoice.
+  collect('Irn',o.Irn);collect('Irn',o.IRN);
+  for(const key of ['EwbNo','EwbDt','EwbValidTill'])collect(key,o[key]);
+  if(o.DocDtls||o.DocNo)return {...o,...identifiers};
   const next=o.SignedInvoice??o.data??o.SignedQRCode;
   if(!next)return invalid();
   s=typeof next==='string'?next:JSON.stringify(next);
@@ -69,6 +79,13 @@ export function readStructured(raw:string):Reading{
  d.transportMode=['NOT_DECIDED','ROAD','RAIL','AIR','SHIP'][Number(road.TransMode)]??'NOT_DECIDED';
  d.vehicleNo=txt(road.VehNo);d.transporterName=txt(road.TransName);d.transporterId=txt(road.TransId);
  d.transportDocumentNo=txt(road.TransDocNo);d.transportDocumentDate=date(road.TransDocDt);
+ if(v.EwbNo){
+  const number=txt(v.EwbNo),issued=date(txt(v.EwbDt).split(/[T ]/)[0]),end=date(txt(v.EwbValidTill).split(/[T ]/)[0]);
+  if(!/^[1-9]\d{11}$/.test(number)||!issued||issued<f.date||(v.EwbValidTill&&(!end||end<issued)))
+   throw Error('Check the existing e-way bill number and dates in the Accounts response.');
+  d.ewayBillNo=number;d.ewayBillDate=issued;d.ewayBillValidUntil=end;
+  r.warnings.push('Existing e-way bill found. Verify the number and dates against Accounts.');
+ }
  for(const entry of items??[]){
   const l=obj(entry),rate=txt(l.GstRt),split=Number(l.CgstAmt)>0||Number(l.SgstAmt)>0;
   if(txt(l.IsServ)==='Y')throw Error('Service lines need Accounts review. They cannot be issued from stock.');
@@ -98,7 +115,12 @@ export function combine(summary:Reading,full:Reading){
   const key=k as keyof InvoiceFacts;
   return a[key]&&b[key]&&a[key].toUpperCase()!==b[key].toUpperCase();
  })||+a.count!==full.lines.length)throw Error('Invoice and QR do not match or details are incomplete. Check the invoice number, date, GSTIN, total and lines.');
- return sync({...full,structured:true,warnings:[...full.warnings,...summary.warnings.filter(w=>!w.startsWith('Summary'))],facts:{...b,...a,irn:a.irn||b.irn,buyer:a.buyer||b.buyer}});
+ const doc={...full.doc};
+ for(const field of ['ewayBillNo','ewayBillDate','ewayBillValidUntil'] as const){
+  if(summary.doc[field]&&doc[field]&&summary.doc[field]!==doc[field])throw Error('The e-way bill details on the invoice and QR differ.');
+  doc[field]||=summary.doc[field];
+ }
+ return sync({...full,doc,structured:true,warnings:[...full.warnings,...summary.warnings.filter(w=>!w.startsWith('Summary'))],facts:{...b,...a,irn:a.irn||b.irn,buyer:a.buyer||b.buyer}});
 }
 
 // Cluster the PDF text layer by baseline before reading columns. Never infer a catalogue identity.

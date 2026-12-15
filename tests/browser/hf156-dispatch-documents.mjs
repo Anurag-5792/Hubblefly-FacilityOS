@@ -62,6 +62,14 @@ const mock='('+(()=>{
    return Response.json({state:'COMMITTED',requestId:p.requestId,durable:true,kind:p.kind,code:p.code,after:window.__outward});
   }
   const code=window.__number,record=window.__outward;
+  if(p.action==='DISPATCH_EWAY_LINK'){
+   if(!record.invoice||record.invoice.lockId!==p.lockId||p.irn!==record.source.irn||record.eway||record.state!=='LOCKED'||p.expectedVersion!=='2')throw Error('BAD_LINK');
+   const after={number:p.number,issuedAt:p.issuedAt,validUntil:p.validUntil,method:p.method,invoiceNumber:p.invoiceNumber,invoiceDate:p.invoiceDate,irn:p.irn,lockId:p.lockId,requestId:p.requestId,status:'EXTERNAL_UNVERIFIED',recordedAt:'2026-12-15',recordedBy:'OWNER-A',employer:'FIX111'};
+   record.eway=after;
+   window.__linked={state:'COMMITTED',action:p.action,kind:p.kind,requestId:p.requestId,code,after};
+   return Response.json({state:'UNAVAILABLE'},{status:503});
+  }
+  if(p.action==='RECONCILE'&&p.requestId===window.__linked?.requestId)return Response.json(window.__linked);
   if(p.action==='DISPATCH_DRAFT_LIST'){
    if(window.__calls.some(c=>c.action==='SHIP')){
     const inv=record.invoice;
@@ -84,6 +92,7 @@ const mock='('+(()=>{
   const reviewHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(document))),n=>n.toString(16).padStart(2,'0')).join('');
   return Response.json({state:'OPENING_REVIEW_VERIFIED',revision:'2026-12-15T00:00:00Z',scope:[p.hostEntity,p.hostSite,p.hostWarehouse],workbookHash:'a'.repeat(64),reviewHash,document});
  }
+ if(location.search==='?view=bom-review'&&p.action==='LIST'&&p.kind==='ITEM')return Response.json({state:'LIST_VERIFIED',kind:'ITEM',rows:[{code:'ALT-87',description:'Sample 87',active:true,uom:'Nos',versions:[{state:'ACTIVE',version_code:'STOCK'}]}]});
  if(path.endsWith('/phase1-direct')&&p.action==='LIST'&&p.kind==='ITEM'&&p.query==='T Motor 40A ESC'){
   const specification={componentType:'ESC',properties:[],make:'T-Motor',model:'Example',partNumber:'PN-123',dimensions:[{parameter:'Length',value:'35',unit:'mm'}],ratings:[{parameter:'Current',value:'40',unit:'A'},{parameter:'Voltage',value:'24',unit:'V'},{parameter:'Power',value:'500',unit:'W'}]};
   return Response.json({state:'LIST_VERIFIED',kind:'ITEM',rows:[{code:'HF170-FIXTURE',description:'Fixture ESC',specification,active:true,version:'1',tracking:'NONE',uom:'Nos'}]});
@@ -289,6 +298,8 @@ try{
  await wait(()=>has('Sample 87'),'HF173_FILTER');
  await run("document.querySelector('[aria-label^=\"Check E87 \"]').click()");
  await wait(()=>has('E87 needs a positive quantity'),'HF173_DETAILS');
+ await wait(()=>has('Possible items · review only'),'HF174_SUGGEST');
+ assert.match(await run("document.querySelector('dialog[open] a')?.getAttribute('href')"),/^\/masters\/direct\?item=ALT-87&scope=/);
  await run("document.querySelector('dialog[open]').close()");
  assert.equal(await run(byCaption('Save model draft')+'.disabled'),true);
  assert.equal(await run("window.__calls.some(x=>x.action?.startsWith('BOM_'))"),false);
@@ -471,6 +482,26 @@ try{
  assert.equal(await run("document.querySelector('dialog[open]').innerText.includes('INV/168/001')"),true);
  await activate('Lock invoice');await wait(()=>dispatchButton('Create delivery challan'),'LOCKED');
  assert.equal(await dispatchButton('Edit invoice'),false);assert.equal(await dispatchButton('Issue stock for dispatch'),false);
+ await activate('E-way bill');await wait(()=>has('Prepare request'),'EWAY_PREPARE');
+ await setField('Distance (km)','45');await setField('Vehicle number','HR26AB1234');await pickField('Vehicle type','R');
+ await run("document.querySelector('dialog[open] input[type=checkbox]').click()");
+ const exported=await run("(async()=>{const make=URL.createObjectURL,press=HTMLAnchorElement.prototype.click;let blob,filename;try{URL.createObjectURL=b=>{blob=b;return make.call(URL,b)};HTMLAnchorElement.prototype.click=function(){filename=this.download};("+byCaption('Download test JSON')+").click();return [filename,JSON.parse(await blob.text())]}finally{URL.createObjectURL=make;HTMLAnchorElement.prototype.click=press}})()");
+ assert.match(exported[0],/^HFT-TEST-EWB-/);
+ assert.deepEqual(exported[1],{Irn:fields.Irn,Distance:45,TransMode:'1',VehNo:'HR26AB1234',VehType:'R'});
+ await activate('Record existing bill');await wait(()=>has('Issued at (IST)'),'EWAY_INPUT');
+ const readResponse=async irn=>run("(()=>{const el=document.querySelector('dialog[open] input[type=file]'),dt=new DataTransfer();dt.items.add(new File([JSON.stringify({Irn:"+JSON.stringify(irn)+",EwbNo:123456789012,EwbDt:'2026-12-14 10:30:00',EwbValidTill:'2026-12-15 23:59:00'})],'response.json'));el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await readResponse('e'.repeat(64));await wait(()=>has('different invoice'),'EWAY_MISMATCH');
+ assert.equal(await run("window.__calls.filter(c=>c.action==='DISPATCH_EWAY_LINK').length"),0);
+ await readResponse(fields.Irn);await wait(()=>has('Invoice identity matched'),'EWAY_RESPONSE');
+ await run("document.querySelector('dialog[open] input[type=checkbox]').click()");
+ await activate('Link to invoice');await wait(()=>has('EWB 123456789012'),'EWAY_SAVED');
+ assert.equal(await run("window.__calls.filter(c=>c.action==='DISPATCH_EWAY_LINK').length"),1);
+ assert.equal(await run("window.__calls.filter(c=>c.action==='RECONCILE'&&c.requestId===window.__linked.requestId).length"),1);
+ assert.equal(await run("window.__calls.some(c=>c.action==='SHIP')"),false);
+ await verifyExport(byCaption('Export e-way register'));
+ await activate('E-way bill');await wait(()=>has('EXTERNAL REFERENCE'),'EWAY_VIEW');
+ await run("document.querySelector('dialog[open] header button').click()");
+ console.log('HF174_EWAY_UI=PASS request, wrong IRN, response, lost acknowledgment, single link and export');
  await activate('Create delivery challan');await wait(()=>dispatchButton('Issue stock for dispatch'),'CREATED');
  assert.equal(await run("window.__calls.some(c=>c.action==='SHIP')"),false);
  assert.deepEqual(await run("window.__calls.filter(c=>c.action==='DISPATCH_DRAFT_SAVE').slice(1).map(c=>JSON.parse(c.payload))"),[{transition:'LOCK_INVOICE'},{transition:'CREATE_CHALLAN'}]);
@@ -487,7 +518,7 @@ try{
  await activate('Print challan');await wait(()=>has('ORIGINAL FOR CONSIGNEE'),'PRINT_OPEN');
  const checkCopies=async count=>{
   assert.equal(await run("document.querySelectorAll('dialog[open] article').length"),count);
-  assert.equal(await run("[...document.querySelectorAll('dialog[open] article')].every(el=>['NOT FOR TRANSPORT','TDC/2627/000001','INV/168/001','SN-168','LOT-165','118.00','CGST 9%','SGST 9%'].every(t=>el.innerText.includes(t)))"),true);
+  assert.equal(await run("[...document.querySelectorAll('dialog[open] article')].every(el=>['NOT FOR TRANSPORT','TDC/2627/000001','INV/168/001','SN-168','LOT-165','123456789012','118.00','CGST 9%','SGST 9%'].every(t=>el.innerText.includes(t)))"),true);
   const pdf=await send('Page.printToPDF',{printBackground:true,paperWidth:8.27,paperHeight:11.69});
   const bytes=Buffer.from(pdf.data,'base64').toString('latin1');
   assert.equal(bytes.startsWith('%PDF-'),true);

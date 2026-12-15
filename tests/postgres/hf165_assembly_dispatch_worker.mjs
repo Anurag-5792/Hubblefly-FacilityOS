@@ -103,6 +103,8 @@ try{
  const order={...hf156Doc,documentType:'TAX_INVOICE',placeOfSupply:'Fixture site',documentDate:'2026-10-01',documentNumber:'INV-165',lines:[line,{...line,itemCode:'HF138-STOCK',productVersion:'STOCK',quantity:'0.25',batch:'',serial:''}]};
  const save=(doc,rev='0')=>({kind:'DISPATCH_DOCUMENT',action:'DISPATCH_DRAFT_SAVE',code:'SHIP-165',expectedVersion:rev,...scope,requestId:randomUUID(),payload:JSON.stringify(doc)});
  const review={action:'SHIP_PLAN',code:'SHIP-165',...scope,revision:'3'};
+ const linkEway=(code,inv,irn='',rev='3')=>({...scope,action:'DISPATCH_EWAY_LINK',kind:'DISPATCH_EWAY',code,requestId:randomUUID(),expectedVersion:rev,
+  lockId:inv.lockId,invoiceNumber:inv.number,invoiceDate:inv.date,irn,method:'ENTRY',number:'123456789012',issuedAt:'2026-10-02T10:20:00',validUntil:'2026-10-03T23:59:00'});
  const prepare=async (doc,code)=>{
   const before=await balances(owner);
   const uploaded=code==='SHIP-165';
@@ -131,7 +133,28 @@ try{
   await assert.rejects(()=>call(owner,{...plan,revision:'1'}),/HF168_LOCK_REQUIRED/);
   await assert.rejects(()=>admin(owner,{...ready,expectedVersion:'1'}),/HF168_INVOICE_STATE/);
   assert.throws(()=>admin(owner,{...lock,payload:JSON.stringify({transition:'LOCK_INVOICE',lines:[]})}),/ROLE_INVALID_FIELDS/);
+  const proposed=linkEway(code,{lockId:lock.requestId,number:doc.documentNumber,date:doc.documentDate},uploaded?source.irn:'','1');
+  await assert.rejects(()=>admin(owner,proposed),/HF174_EWAY_BINDING/);
   const locked=await admin(owner,lock);
+  if(uploaded){
+   const link={...proposed,expectedVersion:'2',method:'JSON'};
+   assert.throws(()=>admin(owner,{...link,lines:[]}));
+   await assert.rejects(()=>admin(other,{...link,hostWarehouse:'HF141-WH'}),/HF132_ACCESS_DENIED/);
+   for(const bad of [{expectedVersion:'3'},{lockId:randomUUID()},{irn:'2'.repeat(64)},{hostWarehouse:'HF136-WH'},{invoiceNumber:'INV-999'}])
+    await assert.rejects(()=>admin(owner,{...link,...bad}),/HF174_EWAY_BINDING|DENIED/);
+   for(const issuedAt of ['2026-09-30T10:20:00','2026-10-04T10:20:00','2026-02-31T10:00:00'])
+    await assert.rejects(()=>admin(owner,{...link,issuedAt}),/HF174_EWAY_TIME/);
+   const result=await admin(owner,link);
+   assert.equal(result.after.status,'EXTERNAL_UNVERIFIED');
+   assert.equal(result.after.lockId,locked.after.invoice.lockId);
+   assert.deepEqual(await admin(owner,link),result);
+   await assert.rejects(()=>admin(owner,{...link,number:'223456789012'}),/HF132_REQUEST_CONFLICT/);
+   await assert.rejects(()=>admin(owner,{...link,number:'223456789012',requestId:randomUUID()}),/HF174_EWAY_DUPLICATE/);
+   const found=(await admin(owner,{action:'DISPATCH_DRAFT_LIST',...scope,query:link.number,offset:'0'})).rows;
+   assert.equal(found.length,1);assert.deepEqual(found[0].record.eway,result.after);
+   assert.deepEqual(found[0].record.document,saved.after.document);
+   assert.deepEqual(await balances(owner),before);
+  }
   assert.equal(locked.after.state,'LOCKED');
   assert.equal(locked.after.invoice.number,doc.documentNumber);
   assert.equal(locked.after.invoice.lockId,lock.requestId);
@@ -176,6 +199,9 @@ try{
  const dispatched=(await admin(owner,{action:'DISPATCH_DRAFT_LIST',...scope,query:'SHIP-165',offset:'0'})).rows[0].record;
  assert.equal(dispatched.state,'DISPATCHED');assert.equal(dispatched.releaseId,ship.requestId);
  assert.deepEqual(dispatched.picks,done.lines);
+ assert.equal(dispatched.eway.number,'123456789012');assert.equal(dispatched.document.ewayBillNo,'');
+ assert.equal(dispatched.eway.lockId,sourceInvoice.lockId);
+ console.log('HF174_EWAY=PASS invoice binding, immutable lock, scope, unverified status, replay, search and single stock release');
  const byIrn=await admin(owner,{action:'DISPATCH_DRAFT_LIST',...scope,query:dispatched.source.irn,offset:'0'});
  assert.equal(byIrn.rows.length,1);assert.equal(byIrn.rows[0].record.invoice.number,'INV-165');
  assert.equal((await admin(owner,{action:'DISPATCH_SOURCE',...scope,code:'SHIP-165',requestId:dispatched.source.requestId})).source.sha256,dispatched.source.sha256);
@@ -218,6 +244,16 @@ try{
   assert.equal(byNumber.rows.length,1);
   const receipt=byNumber.rows[0].record;
   assert.deepEqual(receipt.challan,posted.challan);
+  const extra=linkEway(code,receipt.invoice);
+  await assert.rejects(()=>admin(owner,extra),/HF174_EWAY_DUPLICATE/);
+  const snapshot=await balances(owner);
+  const external={...extra,number:'93345678901'+index};
+  assert.deepEqual(await admin(other,external),await admin(other,external));
+  assert.deepEqual(await balances(owner),snapshot);
+  const fresh=(await admin(owner,{...lookup,query:external.number})).rows[0].record;
+  assert.equal(fresh.eway.number,external.number);
+  assert.deepEqual(fresh.challan,posted.challan);assert.deepEqual(fresh.picks,receipt.picks);
+  byNumber.rows[0].record=fresh;
   assert.equal(receipt.invoice.number,payload.documentNumber);
   assert.deepEqual((await admin(owner,{...lookup,query:payload.documentNumber})).rows,byNumber.rows);
   assert.equal(verifiedChallan({...receipt,invoice:{...receipt.invoice,lockId:'other'}},code,nativeScope),null);

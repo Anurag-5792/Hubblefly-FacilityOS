@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {MAX_XLSX_INPUT} from '../../lib/hft/masters/p3-xlsx-transfer';
 import {reviewFromXlsx} from '../../lib/hft/planning/bom-workbook';
 import {catalogueGaps,reviewColumns,reviewExport,validateReview,type ReviewSheet,type Selection,type ReviewDirectory,type DraftLine,type ReviewRevision} from '../../lib/hft/planning/bom-review';
+import {compareCatalogue,readCatalogue,matchesCatalogueSearch} from '../../lib/hft/planning/catalogue-match';
 import {formatQuantity} from '../../lib/hft/domain/quantity';
 import {downloadWorkbook} from '../masters/direct/workbook-download';
 import s from '../administration.module.css';
@@ -57,6 +58,15 @@ export default function BomReview({scope,canEdit,disabled,read,submit}:Props){
    if(d.state!=='PLANNING_DIRECTORY'||![d.items,d.revisions,d.models].every(Array.isArray)||
       d.items.some(i=>!sheet.codes.includes(i.itemCode)||typeof i.tracking!=='string')||
       d.revisions.some(x=>!Array.isArray(x.modelIds)))throw Error('Unable to verify catalogue versions. Refresh and try again.');
+   if(canEdit){
+    try{
+     const items=await readCatalogue(read,scope,controller.signal);
+     d.comparisons=compareCatalogue(sheet,items,new Set(d.items.map(x=>x.itemCode)));
+    }catch{
+     if(controller.signal.aborted)return;
+     throw Error('Item specifications could not be checked. Reload the workbook to retry.');
+    }
+   }
    if(!controller.signal.aborted)setData({sheet,dir:d,file:file.name});
   }catch(e){
    if(!controller.signal.aborted)setProblem(e instanceof Error&&!e.message.startsWith('XLSX_')?e.message:'Cannot read this workbook. Download a fresh copy in Excel format.');
@@ -77,7 +87,7 @@ export default function BomReview({scope,canEdit,disabled,read,submit}:Props){
  const delta=prior&&report?.ready?changes(prior.lines,report.lines):null;
  const canSave=canEdit&&report?.ready&&!frozen&&(!report.previous||report.previous.revisionId===prior?.id)&&(!delta||!!(delta.added.length+delta.removed.length+delta.changed.length));
  const needle=search.trim().toLowerCase();
- const visible=report?.rows.filter(r=>(!onlyChecks||r.issues.length)&&[r.cell,r.code,r.name,r.size,r.spec,r.opening,r.notes,r.item?.description,...r.issues].join(' ').toLowerCase().includes(needle))??[];
+ const visible=report?.rows.filter(r=>(!onlyChecks||r.issues.length)&&matchesCatalogueSearch(needle,[String(r.row),r.cell,r.code,r.name,r.size,r.spec,r.opening,r.notes,r.item?.description,...r.suggestions.flatMap(x=>[x.code,x.description,x.details]),...r.issues].join(' ')))??[];
  const gaps=data?catalogueGaps(data.sheet,data.dir):null;
  const first=Math.min(page,Math.max(0,Math.ceil(visible.length/size)-1))*size;
  const current=report?.rows.find(r=>r.row===detail);
@@ -123,7 +133,7 @@ export default function BomReview({scope,canEdit,disabled,read,submit}:Props){
      <span><b>{r.cell}</b><small>{r.decision||'Undecided'}</small></span>
      <span><b>{r.name||'Name missing'}</b><small>{r.size}</small></span>
      <span><b>{r.q||'—'}</b> {r.uom}</span>
-     <span><b>{r.code||'Missing code'}</b><small>{r.item?.versionCode??'Check version'}</small></span>
+     <span><b>{r.code||'Missing code'}</b><small>{r.suggestions.length?'Compare '+r.suggestions.length+' possible':r.item?.versionCode??'Check version'}</small></span>
      <span className={r.issues.length?css.issue:css.ok}>{r.issues.length?r.issues.length+' to check':'Matched'} ›<small>{r.issues[0]??r.item?.description}</small></span>
     </button>)}
    </div>
@@ -137,6 +147,18 @@ export default function BomReview({scope,canEdit,disabled,read,submit}:Props){
      <p>{current.size} · {current.q||'No quantity'} {current.uom} · {current.decision||'Undecided'}</p>
      <p>Item {current.code} · {current.item?.description??'Check catalogue version'} {current.item?.versionCode}</p>
      {current.spec&&<p>{current.spec}</p>}
+     {!!current.suggestions.length&&<section className={css.candidates}>
+      <b>Possible items · review only</b>
+      <p>Compare the unit and variant before correcting column B. No code has been substituted.</p>
+      {current.suggestions.map(x=><article key={x.code}>
+       <a href={'/masters/direct?item='+encodeURIComponent(x.code.slice(0,80))+'&scope='+encodeURIComponent(JSON.stringify([scope.hostEntity,scope.hostSite,scope.hostWarehouse]))} target="_blank" rel="noreferrer">{x.code} ↗</a>
+       <strong>{x.description}</strong><small>{current.uom} · {x.versions.join(', ')} {x.details}</small>
+       <small>In common · {x.shared}</small><small>{x.verify}</small>
+      </article>)}
+     </section>}
+     {canEdit&&!current.versions.length&&data.sheet.codes.includes(current.code)&&<p>
+      <a href={'/masters/direct?candidate='+encodeURIComponent(current.code)+'&scope='+encodeURIComponent(JSON.stringify([scope.hostEntity,scope.hostSite,scope.hostWarehouse]))} target="_blank" rel="noreferrer">Review {current.code} in Item Master ↗</a>
+     </p>}
      {current.opening&&<p>Opening rows {current.opening}</p>}
      {current.notes&&<p>Reviewer notes · {current.notes}</p>}
      {current.versions.length>1&&<label>Stock version <select aria-label={'Stock version row '+current.row} value={choices[current.row]?.version??''} disabled={frozen} onChange={e=>choose(current.row,{version:e.target.value})}><option value="">Select version</option>{current.versions.map(v=><option key={v.versionCode} value={v.versionCode}>{v.versionCode}</option>)}</select></label>}

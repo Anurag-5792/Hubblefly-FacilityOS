@@ -1,4 +1,5 @@
 'use client';
+import {linkedReference,type LinkedWay} from '../../../lib/hft/stores/eway';
 import {useState} from 'react';
 import {createPortal} from 'react-dom';
 import {freightPaise,money,valueLine,verifiedChallan} from '../../../lib/hft/stores/challan';
@@ -44,7 +45,7 @@ function Goods({doc,picks}:{doc:DispatchDocument;picks?:PostedLine[]}){
  <Totals doc={doc}/>
  </>;
 }
-function Parties({doc:d}:{doc:DispatchDocument}){
+function Parties({doc:d,linked=false}:{doc:DispatchDocument;linked?:boolean}){
  return <>
  <div className={css.parties}>
   <div><small>Consignor</small><b>{d.consignorName}</b><div>{d.consignorAddress}</div>GSTIN {d.consignorGstin||'—'}</div>
@@ -52,7 +53,7 @@ function Parties({doc:d}:{doc:DispatchDocument}){
  </div>
  <p><b>Place of supply</b> {d.placeOfSupply} · {d.movementReason} {d.movementReference&&' · '+d.movementReference}</p>
  <p><b>Transport</b> {[d.transportMode,d.transporterName,d.transporterId,d.vehicleNo,d.transportDocumentNo&&'LR / Doc '+d.transportDocumentNo,d.transportDocumentDate].filter(Boolean).join(' · ')}</p>
- {d.ewayBillNo&&<p><b>External e-way bill · unverified</b> {d.ewayBillNo} · {d.ewayBillDate} {d.ewayBillValidUntil&&' · Validity entered '+d.ewayBillValidUntil}</p>}
+ {!linked&&d.ewayBillNo&&<p><b>External e-way bill · unverified</b> {d.ewayBillNo} · {d.ewayBillDate} {d.ewayBillValidUntil&&' · Validity entered '+d.ewayBillValidUntil}</p>}
  {d.remarks&&<p><b>Remarks</b> {d.remarks}</p>}
  </>;
 }
@@ -64,9 +65,9 @@ export function DraftTotals({doc}:{doc:DispatchDocument}){
 }
 const copies=['ORIGINAL FOR CONSIGNEE','DUPLICATE FOR TRANSPORTER','TRIPLICATE FOR CONSIGNER'];
 type Info=Parameters<typeof verifiedChallan>;
-export function ChallanPrint({record,code,scope}:{record:Info[0];code:string;scope:Info[2]}){
+export function ChallanPrint({record,code,scope}:{record:Info[0]&{eway?:LinkedWay;source?:{irn:string}};code:string;scope:Info[2]}){
  const [open,setOpen]=useState(false),[choice,setChoice]=useState('all');
- const c=verifiedChallan(record,code,scope);
+ const c=verifiedChallan(record,code,scope),eway=linkedReference(record);
  if(!c)return <small>Unable to match the challan to the posted goods. Refresh before printing.</small>;
  return <>
   <button type="button" onClick={()=>{setChoice('all');setOpen(true);}}>Print challan</button>
@@ -83,7 +84,8 @@ export function ChallanPrint({record,code,scope}:{record:Info[0];code:string;sco
     <header><div><small>HFT-OS · {c.entity} / {c.site} / {c.warehouse}</small><h1>Delivery challan</h1></div>
      <div><b>{c.number}</b><div>{c.date.split('-').reverse().join(' / ')}</div></div></header>
     <p><b>Outward invoice</b> {c.invoiceNumber} · {c.invoiceDate} · Locked revision {c.invoiceRevision}</p>
-    <Parties doc={record.document}/>
+    <Parties doc={record.document} linked={!!eway}/>
+    {eway&&<p><b>External e-way bill · unverified</b> {eway.number} · Issued {eway.issuedAt.replace('T',' ')} IST · Expiry {eway.validUntil.replace('T',' ')} IST</p>}
     <Goods doc={record.document} picks={record.picks}/>
     <footer>
      <div>Issued by {c.issuer} · {c.employer} · Draft {c.code} r{c.revision}<br/>Stock posting {c.releaseId}</div>
