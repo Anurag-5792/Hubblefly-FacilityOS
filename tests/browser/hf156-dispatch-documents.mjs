@@ -143,7 +143,7 @@ try{
  await send('Emulation.clearDeviceMetricsOverride');
  await run("document.querySelector('[data-inventory-action=inward]').click()");
  await wait(()=>has('Register actual supplier invoice line'),'MANUAL_INWARD_FORM');
- await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Location balances').click()");await wait(()=>!has('Register actual supplier invoice line'),'MANUAL_INWARD_CLOSED');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Location balances').click()");await wait(async()=>!(await has('Register actual supplier invoice line')),'MANUAL_INWARD_CLOSED');
  await run("document.querySelector('[data-inventory-action=inward]').click()");await wait(()=>has('Register actual supplier invoice line'),'MANUAL_INWARD_REOPEN');
  await run("document.querySelector('[data-inventory-action=outward]').click()");await wait(()=>run("Array.from(document.querySelectorAll('h2')).some(h=>h.textContent==='Issue Material / SFG')"),'MANUAL_OUTWARD_FORM');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Location balances').click()");await wait(()=>run("!Array.from(document.querySelectorAll('h2')).some(h=>h.textContent==='Issue Material / SFG')"),'MANUAL_OUTWARD_CLOSED');

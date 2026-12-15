@@ -36,7 +36,7 @@ export function inspectDirectWorkbook(matrix:readonly (readonly string[])[],kind
    const key=JSON.stringify(kind==='ITEM_VERSION'?[fields.code,fields.productVersion]:kind==='OPENING'?[fields.code,fields.productVersion,fields.locationId,fields.batch,fields.serial]:[fields.code]);
    if(seen.has(key))throw Error('Duplicate identity in workbook');seen.add(key);
    if(kind==='OPENING'&&fields.serial){const identity=JSON.stringify([fields.code,fields.serial]);if(serials.has(identity))throw Error('Duplicate serial in workbook');serials.add(identity);}
-   out.push({row:i+1,command,displayValues:kind==='SUPPLIER'?fields:undefined});
+   out.push(kind==='SUPPLIER'?{row:i+1,command,displayValues:fields}:{row:i+1,command});
   }catch(e){errors.push({row:i+1,values:[...values],error:e instanceof Error?e.message:'Invalid data'});}
  }
  if(!out.length&&!errors.length)throw Error('Workbook has no actual data rows');
