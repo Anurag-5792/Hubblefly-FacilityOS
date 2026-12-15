@@ -1,4 +1,4 @@
-import {parseSpecifications,workbookMeasures,specColumns,hasSpecifications} from './item-specification.ts';
+import {workbookSpecifications,specColumns,hasSpecifications} from './item-specification.ts';
 import {parsePhase1Command} from '../live/phase1-direct-contract.ts';
 import {parseInventoryCommand} from '../stores/phase1-inventory-contract.ts';
 export type WorkbookKind='ITEM'|'ITEM_VERSION'|'SUPPLIER'|'LOCATION'|'OPENING';
@@ -31,8 +31,7 @@ export function inspectDirectWorkbook(matrix:readonly (readonly string[])[],kind
    requests.add(requestId);
    const command:Record<string,string>={...scope,requestId,kind:kind==='OPENING'?'INVENTORY':kind==='ITEM_VERSION'?'ITEM':kind,action:kind==='OPENING'?'OPENING':kind==='ITEM_VERSION'?'CREATE_VERSION':'CREATE',...fields};
    if(kind==='ITEM'&&columns.length>4){
-    const specification=parseSpecifications({make:fields.make,model:fields.model,partNumber:fields.partNumber,
-      dimensions:workbookMeasures(fields.dimensions),ratings:workbookMeasures(fields.ratings)});
+    const specification=workbookSpecifications(fields);
     if(hasSpecifications(specification))command.specification=JSON.stringify(specification);
     for(const key of specColumns)delete command[key];
    }

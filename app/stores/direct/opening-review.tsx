@@ -52,7 +52,7 @@ export default function OpeningReview({scope}:{scope:ReviewScope}){
    isVariance?diffs.map(v=>[String(v.row),v.name,v.displayed,v.working,v.notes]):
    counts.map(x=>[String(x.row),x.no,x.name,x.size,x.code,x.qty,x.unit,x.catalogueUnit,x.description,x.condition,x.date,x.location,x.tracking,x.batch,x.label,x.catalogueName,x.notes]);
   if(!isMove&&!isVariance){
-   const fields=['Make (manufacturer)','Manufacturer part number','Model / revision','Confirmed dimensions with units','Continuous current (A)','Peak current (A)','Voltage range (V)','Power (W)','Other ratings with units','Other distinguishing specifications','Label or datasheet reference','Confirmed item code'];
+   const fields=['Make (manufacturer)','Manufacturer part number','Model / revision','Component type','Chemistry','Cell configuration','Capacity','Capacity unit','Continuous C-rating','Burst C-rating','Confirmed dimensions with units','Continuous current (A)','Peak current (A)','Voltage range (V)','Power (W)','Other ratings with units','Other distinguishing specifications','Label or datasheet reference','Confirmed item code'];
    columns.push(...fields);
    for(const line of entries)line.push(...fields.map(()=>''));
   }

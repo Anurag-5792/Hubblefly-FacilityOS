@@ -21,7 +21,7 @@ DECLARE
  definition text;
 BEGIN
  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=fn AND pg_get_userbyid(proowner)=current_user
- AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='2569641d2025f35728533226c1d257b646f0310dfd56698596e8b9d8fd102a29')
+ AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='767c4a2773c7c7e9a462d0c3009747de75ba24988d6088712a2063f5ac88a0fe')
  THEN RAISE EXCEPTION 'HF170_BASELINE_DENIED'; END IF;
  IF EXISTS(SELECT FROM hft_phase1.opening_review) OR EXISTS(SELECT FROM hft_phase1.item_spec_revision) THEN RAISE EXCEPTION 'HF170_HAS_ACTIVITY'; END IF;
  DROP TABLE hft_phase1.opening_review,hft_phase1.item_spec_revision;
@@ -29,16 +29,16 @@ BEGIN
  definition:=replace(definition,$old$(p->>'query'='' OR lower(i.item_code)=lower(p->>'query') OR
      (p->>'query' !~ '[[:alnum:]]' AND (position(lower(p->>'query') IN lower(i.item_code))>0 OR position(lower(p->>'query') IN lower(coalesce(i.description,'')))>0)) OR
      (p->>'query' ~ '[[:alnum:]]' AND NOT EXISTS (
-       SELECT 1 FROM regexp_split_to_table(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(lower(p->>'query'),'[^[:alnum:].]+',' ','g'),'\mt +motor\M','tmotor','g'),'([0-9]) +(a|v|w|kw|ma|mv|mm|cm|m|kg|g|kv|ah|mah|mm2|hz|khz|rpm|amps?|amperes?|amphere|ampher|volts?|watts?)\M','\1\2','g'),'([0-9])(amps?|amperes?|amphere|ampher)\M','\1a','g'),'([0-9])volts?\M','\1v','g'),'([0-9])watts?\M','\1w','g'),' +') terms(token)
-       CROSS JOIN LATERAL (SELECT regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(lower(i.search_text),'[^[:alnum:].]+',' ','g'),'\mt +motor\M','tmotor','g'),'([0-9]) +(a|v|w|kw|ma|mv|mm|cm|m|kg|g|kv|ah|mah|mm2|hz|khz|rpm|amps?|amperes?|amphere|ampher|volts?|watts?)\M','\1\2','g'),'([0-9])(amps?|amperes?|amphere|ampher)\M','\1a','g'),'([0-9])volts?\M','\1v','g'),'([0-9])watts?\M','\1w','g') AS hay OFFSET 0) normal
+       SELECT 1 FROM regexp_split_to_table(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(lower(p->>'query'),'[^[:alnum:].]+',' ','g'),'\mt +motor\M','tmotor','g'),'\mli +ion\M','liion','g'),'\mli +po\M','lipo','g'),'\mbatteries\M','battery','g'),'([0-9]) +(a|v|w|c|s|kw|ma|mv|mm|cm|m|kg|g|kv|ah|mah|mm2|hz|khz|rpm|amps?|amperes?|amphere|ampher|volts?|watts?)\M','\1\2','g'),'([0-9])(amps?|amperes?|amphere|ampher)\M','\1a','g'),'([0-9])volts?\M','\1v','g'),'([0-9])watts?\M','\1w','g'),' +') terms(token)
+       CROSS JOIN LATERAL (SELECT regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(lower(i.search_text),'[^[:alnum:].]+',' ','g'),'\mt +motor\M','tmotor','g'),'\mli +ion\M','liion','g'),'\mli +po\M','lipo','g'),'\mbatteries\M','battery','g'),'([0-9]) +(a|v|w|c|s|kw|ma|mv|mm|cm|m|kg|g|kv|ah|mah|mm2|hz|khz|rpm|amps?|amperes?|amphere|ampher|volts?|watts?)\M','\1\2','g'),'([0-9])(amps?|amperes?|amphere|ampher)\M','\1a','g'),'([0-9])volts?\M','\1v','g'),'([0-9])watts?\M','\1w','g') AS hay OFFSET 0) normal
        WHERE token<>'' AND CASE WHEN token ~ '^[0-9]+([.][0-9]+)?[a-z]+[0-9]*$'
         THEN position(' '||token||' ' IN ' '||normal.hay||' ')=0
         ELSE position(token IN normal.hay)=0 END)))$old$,$new$(position(lower(p->>'query') IN lower(i.item_code))>0 OR position(lower(p->>'query') IN lower(coalesce(i.description,'')))>0)$new$);
  definition:=replace(definition,$old$i.item_groups AS "itemGroups",i.specification,$old$,$new$i.item_groups AS "itemGroups",$new$);
  definition:=replace(definition,$old$SELECT i.*,coalesce(g.item_groups,ARRAY[]::text[]) item_groups,sp.spec AS specification,
-     concat_ws(' ',i.item_code,i.description,sp.make,sp.model,sp.part_number,
+     concat_ws(' ',i.item_code,i.description,sp.make,sp.model,sp.part_number,sp.spec->>'componentType',
        (SELECT string_agg(concat_ws(' ',val->>'parameter',val->>'value',val->>'unit'),' ')
-        FROM jsonb_array_elements((sp.spec->'dimensions')||(sp.spec->'ratings')) j(val))) AS search_text
+        FROM jsonb_array_elements((sp.spec->'dimensions')||(sp.spec->'ratings')||(sp.spec->'properties')) j(val))) AS search_text
     FROM hft.item i LEFT JOIN source_groups g ON g.code=i.item_code
     LEFT JOIN LATERAL (SELECT sr.spec,sr.make,sr.model,sr.part_number FROM hft_phase1.item_spec_revision sr
       WHERE sr.legal_entity_id=i.legal_entity_id AND sr.item_code=i.item_code AND sr.item_version<=i.version
@@ -59,12 +59,21 @@ BEGIN
   IF p ? 'specification' THEN
    IF jsonb_typeof(p->'specification') IS DISTINCT FROM 'string' OR octet_length(p->>'specification')>4600 THEN RAISE EXCEPTION 'HF170_SPEC_DENIED'; END IF;
    current_spec:=(p->>'specification')::jsonb;
-   IF jsonb_typeof(current_spec) IS DISTINCT FROM 'object' OR (SELECT count(*) FROM jsonb_object_keys(current_spec))<>5
-      OR NOT(current_spec ?& ARRAY['make','model','partNumber','dimensions','ratings']) THEN RAISE EXCEPTION 'HF170_SPEC_DENIED'; END IF;
-   FOREACH f IN ARRAY ARRAY['make','model','partNumber'] LOOP
-    IF jsonb_typeof(current_spec->f)<>'string' OR length(current_spec->>f)>(CASE WHEN f='make' THEN 100 ELSE 120 END)
+   IF jsonb_typeof(current_spec) IS DISTINCT FROM 'object' OR (SELECT count(*) FROM jsonb_object_keys(current_spec))<>7
+      OR NOT(current_spec ?& ARRAY['componentType','properties','make','model','partNumber','dimensions','ratings']) THEN RAISE EXCEPTION 'HF170_SPEC_DENIED'; END IF;
+   FOREACH f IN ARRAY ARRAY['make','model','partNumber','componentType'] LOOP
+    IF jsonb_typeof(current_spec->f)<>'string' OR length(current_spec->>f)>(CASE WHEN f='make' THEN 100 WHEN f='componentType' THEN 60 ELSE 120 END)
        OR current_spec->>f<>btrim(current_spec->>f) OR current_spec->>f~'[[:cntrl:]]' THEN RAISE EXCEPTION 'HF170_SPEC_DENIED'; END IF;
    END LOOP;
+   IF jsonb_typeof(current_spec->'properties')<>'array' OR jsonb_array_length(current_spec->'properties')>16 OR EXISTS(
+    SELECT FROM jsonb_array_elements(current_spec->'properties') j(val)
+    WHERE jsonb_typeof(val)<>'object' OR (SELECT count(*) FROM jsonb_object_keys(val))<>2
+      OR NOT(val ?& ARRAY['parameter','value']) OR jsonb_typeof(val->'parameter')<>'string' OR jsonb_typeof(val->'value')<>'string'
+      OR length(btrim(val->>'parameter')) NOT BETWEEN 1 AND 48 OR val->>'parameter'~'[[:cntrl:]|=]'
+      OR length(btrim(val->>'value')) NOT BETWEEN 1 AND 120 OR val->>'value'~'[[:cntrl:]|]'
+   ) OR EXISTS(SELECT FROM jsonb_array_elements(current_spec->'properties') j(val)
+     GROUP BY lower(regexp_replace(btrim(val->>'parameter'),' +',' ','g')) HAVING count(*)>1)
+   THEN RAISE EXCEPTION 'HF170_SPEC_DENIED'; END IF;
    FOREACH f IN ARRAY ARRAY['dimensions','ratings'] LOOP
     IF jsonb_typeof(current_spec->f)<>'array' OR jsonb_array_length(current_spec->f)>16 OR EXISTS(
      SELECT FROM jsonb_array_elements(current_spec->f) j(val)
@@ -78,6 +87,13 @@ BEGIN
       GROUP BY lower(regexp_replace(btrim(val->>'parameter'),' +',' ','g')) HAVING count(*)>1)
     THEN RAISE EXCEPTION 'HF170_SPEC_DENIED'; END IF;
    END LOOP;
+   IF lower(current_spec->>'componentType')='battery' AND EXISTS(
+    SELECT FROM jsonb_array_elements(current_spec->'ratings') j(val)
+    CROSS JOIN LATERAL (SELECT lower(regexp_replace(btrim(val->>'parameter'),' +',' ','g')) AS param) key
+    WHERE key.param IN ('nominal voltage','capacity','continuous c-rating','burst c-rating') AND
+     (CASE WHEN val->>'value'~'^[0-9]+([.][0-9]+)?$' THEN (val->>'value')::numeric<=0 ELSE true END
+      OR CASE key.param WHEN 'capacity' THEN val->>'unit' NOT IN ('mAh','Ah') WHEN 'nominal voltage' THEN val->>'unit'<>'V' ELSE val->>'unit'<>'C' END)
+   ) THEN RAISE EXCEPTION 'HF170_SPEC_DENIED'; END IF;
   END IF;$old$,$new$ ELSIF kind='ITEM' AND action IN('CREATE','EDIT') THEN$new$);
  definition:=replace(definition,$old$prior_contact jsonb; current_spec jsonb; prior_spec jsonb;$old$,$new$prior_contact jsonb;$new$);
  definition:=replace(definition,$old$ IF action='OPENING_REVIEW' THEN

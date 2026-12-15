@@ -48,3 +48,23 @@ test('variable ratings with units and dimensions survive real XLSX transfer and 
  assert.throws(()=>workbookMeasures('Voltage = 12'));
  assert.throws(()=>parsePhase1Command({...rows[0].command,kind:'SUPPLIER'}));
 });
+
+test('battery fields use explicit units, distinct C-ratings and optional chemistry and cell configuration',async()=>{
+ const original=['BAT-1','Fixture battery','Nos','BATCH_SERIAL'];
+ const data=['Example','RX-01','M-01','Battery','Li-ion','6S2P','22.2','4.5','Ah','25','35','Length = 110 mm','Power = 120 W','Connector = Example'];
+ const matrix=await readDirectImportMatrix(directImportTemplate(workbookColumns.ITEM,[[...original,...data]]));
+ const r=inspectDirectWorkbook(matrix,'ITEM',host,randomUUID);
+ assert.deepEqual(r.errors,[]);
+ const s=parseSpecifications(JSON.parse(r.rows[0].command.specification));
+ assert.deepEqual(specCells(s),data);
+ assert.equal(s.ratings.length,5);
+ assert.equal(s.properties.length,3);
+ for(const [k,x] of [['capacityUnit',''],['capacityUnit','A'],['nominalVoltageV','0'],['continuousC','-1'],['componentType','ESC'],['otherProperties','Chemistry = Duplicate']]){
+  const values=[...matrix[1]];values[workbookColumns.ITEM.indexOf(k)]=x;
+  assert.equal(inspectDirectWorkbook([matrix[0],values],'ITEM',host,randomUUID).errors.length,1,k);
+ }
+ const noVoltage=[...matrix[1]];noVoltage[workbookColumns.ITEM.indexOf('nominalVoltageV')]='';
+ const partial=inspectDirectWorkbook([matrix[0],noVoltage],'ITEM',host,randomUUID);
+ assert.equal(partial.errors.length,0);
+ assert.equal(partial.rows[0].command.specification.includes('Nominal voltage'),false);
+});

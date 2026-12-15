@@ -74,7 +74,7 @@ const mock='('+(()=>{
   return Response.json({state:'OPENING_REVIEW_VERIFIED',revision:'2026-12-15T00:00:00Z',scope:[p.hostEntity,p.hostSite,p.hostWarehouse],workbookHash:'a'.repeat(64),reviewHash,document});
  }
  if(path.endsWith('/phase1-direct')&&p.action==='LIST'&&p.kind==='ITEM'&&p.query==='T Motor 40A ESC'){
-  const specification={make:'T-Motor',model:'Example',partNumber:'PN-123',dimensions:[{parameter:'Length',value:'35',unit:'mm'}],ratings:[{parameter:'Current',value:'40',unit:'A'},{parameter:'Voltage',value:'24',unit:'V'},{parameter:'Power',value:'500',unit:'W'}]};
+  const specification={componentType:'ESC',properties:[],make:'T-Motor',model:'Example',partNumber:'PN-123',dimensions:[{parameter:'Length',value:'35',unit:'mm'}],ratings:[{parameter:'Current',value:'40',unit:'A'},{parameter:'Voltage',value:'24',unit:'V'},{parameter:'Power',value:'500',unit:'W'}]};
   return Response.json({state:'LIST_VERIFIED',kind:'ITEM',rows:[{code:'HF170-FIXTURE',description:'Fixture ESC',specification,active:true,version:'1',tracking:'NONE',uom:'Nos'}]});
  }
  if(path.endsWith('/phase1-direct')&&p.action==='INVENTORY_REGISTER')return Response.json({state:'REGISTER_VERIFIED',capturedAt:'2026-12-14T00:00:00Z',revision:'a'.repeat(64),counts:{Opening:1,IN:0,Out:0,'Current Stock':0,HFT:0,Candidates:1},matchedRows:1,rows:[{recordKey:'1',recordType:p.recordType==='ALL'?'OPENING':p.recordType,code:'DRAFT-A',name:'Synthetic pending source item',dimensions:'',tracking:'Batch',quantity:'2',date:'',location:'',status:'DRAFT — UOM required',detail:'Fixture only',masterPresent:false,masterUom:null,masterTracking:null,activeStockIdentity:false,attributes:[{position:1,label:'Item Name',value:'Synthetic pending source item'},{position:2,label:'Position',value:'A'},{position:3,label:'Position',value:'B'},{position:4,label:'Item Status',value:'Damaged'},{position:5,label:'Qty',value:2},{position:6,label:null,value:'Trailing value'}]}]});
@@ -305,11 +305,16 @@ try{
  await wait(async()=>await ratingsCount()===4,'ADD_FOURTH_RATING');
  await run("document.querySelector('[aria-label=\"Remove rating 4\"]').click()");
  await wait(async()=>await ratingsCount()===3,'PRESERVE_RATINGS');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Battery preset').click()");
+ await wait(()=>has('Battery specifications'),'BATTERY_FIELDS');
+ for(const label of ['Chemistry','Cell configuration','Nominal voltage (V)','Capacity','Continuous C-rating (C)','Burst C-rating (C)'])assert.equal(await has(label),true,label);
+ assert.equal(await run("document.querySelector('[aria-label=\"Capacity unit\"]').value"),'');
+ assert.equal(await ratingsCount(),3);
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await wait(()=>run('window.innerWidth===390'),'MOBILE_SPECIFICATIONS');
  assert.equal(await run('document.documentElement.scrollWidth<=390'),true);
  await send('Emulation.clearDeviceMetricsOverride');
- console.log('HF170_UI=PASS; source review, master deep link, four ratings, dimensions and mobile width');
+ console.log('HF170_UI=PASS; source review, master deep link, four ratings, battery preset, dimensions and mobile width');
  const issueRedirect=await fetch(base+'/stores/issue',{redirect:'manual'});assert.equal(issueRedirect.status,307);assert.equal(new URL(issueRedirect.headers.get('location'),base).searchParams.get('view'),'issue');
  await send('Page.navigate',{url:base+'/stores/issue'});
  await wait(()=>has('Post material issue'),'ISSUE_WORKSPACE');

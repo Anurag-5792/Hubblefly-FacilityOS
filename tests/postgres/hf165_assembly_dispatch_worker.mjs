@@ -23,7 +23,7 @@ const balances=async actor=>(await call(actor,{action:'BALANCES',...scope,query:
 try{
  const owner=await claim('owner@example.invalid','10001');
  const other=await claim('hf135-recipient@example.invalid','14101');
- const specs=(amp,unit='A')=>({make:'T-Motor',model:'Sample-9',partNumber:'PN-339',dimensions:[{parameter:'Length',value:'33.5',unit:'mm'}],ratings:[{parameter:'Continuous current',value:amp,unit},{parameter:'Voltage',value:'24',unit:'V'},{parameter:'Power',value:'500',unit:'W'}]});
+ const specs=(amp,unit='A')=>({componentType:'ESC',properties:[],make:'T-Motor',model:'Sample-9',partNumber:'PN-339',dimensions:[{parameter:'Length',value:'33.5',unit:'mm'}],ratings:[{parameter:'Continuous current',value:amp,unit},{parameter:'Voltage',value:'24',unit:'V'},{parameter:'Power',value:'500',unit:'W'}]});
  const master=(code,amp,unit)=>({action:'CREATE',kind:'ITEM',...scope,code,description:'Synthetic ESC',expectedVersion:'0',tracking:'NONE',uom:'Nos',requestId:randomUUID(),specification:JSON.stringify(specs(amp,unit))});
  const lookupItem=async query=>(await admin(owner,{action:'LIST',kind:'ITEM',...scope,query,after:''})).rows;
  const sample=master('HF170-AA','40');
@@ -48,6 +48,17 @@ try{
  assert.deepEqual((await lookupItem('ESC T-Motor 60 A 40A')).map(x=>x.code),[sample.code]);
  await assert.rejects(()=>admin(owner,{...revision,requestId:randomUUID()}));
  assert.throws(()=>parsePhase1Command({...sample,specification:JSON.stringify(specs('','A'))}));
+ const pack={componentType:'Battery',make:'Fixture',model:'M-06',partNumber:'',properties:[{parameter:'Chemistry',value:'Li-Ion'},{parameter:'Cell configuration',value:'6S'}],dimensions:[],ratings:[{parameter:'Nominal voltage',value:'22.2',unit:'V'},{parameter:'Capacity',value:'4500',unit:'mAh'},{parameter:'Continuous C-rating',value:'25',unit:'C'},{parameter:'Burst C-rating',value:'50',unit:'C'}]};
+ const battery={...master('HF170-PACK','1'),description:'Synthetic batteries',specification:JSON.stringify(pack)};
+ const saved=await admin(owner,battery);
+ assert.deepEqual(saved.after.specification,pack);
+ for(const query of ['li ion 6s 25c 4500mAh 22.2V battery','50 C 25 C 6s 4500 mAh liion','M-06 battery 22.2 V']){
+  const hits=await lookupItem(query);
+  assert.deepEqual(hits.map(row=>row.code),[battery.code],query);
+  assert.deepEqual(hits[0].specification,pack);
+ }
+ for(const query of ['LiPo 4500mAh','12.2V 4500mAh','500mAh 6S','5C 4500mAh','6S 4500Ah'])assert.deepEqual(await lookupItem(query),[]);
+ console.log('HF170_BATTERY_NATIVE=PASS; chemistry, configuration, nominal voltage, capacity, continuous and burst ratings');
  console.log('HF170_NATIVE_SPEC=PASS; make, model, dimensions, multiple ratings, order-independent search, replay and revision checks');
  const readReview={action:'OPENING_REVIEW',...scope};
  const unchanged=await balances(owner);
