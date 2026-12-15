@@ -3,6 +3,7 @@ import {parseQuantity} from '../domain/quantity.ts';
 import {literalUom} from '../domain/uom.ts';
 import {parsePortfolioSelection} from '../planning/portfolio-demand.ts';
 import {parseDispatchDocument} from '../stores/dispatch-document.ts';
+import {parseSupplierContact} from '../masters/supplier-contact.ts';
 export const ordinaryRoles=['STORES_OPERATOR','STORES_IN_CHARGE','VIEWER','PROCUREMENT','QC_INSPECTOR','INVENTORY_AUDITOR','PLANNING_VIEWER'] as const;
 export type OrdinaryRole=typeof ordinaryRoles[number];
 /** Canonical shared-company role sets. No administrative role is admissible. */
@@ -39,6 +40,7 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
  if(action==='CONTEXT'){exactKeys(p,['action']);return {action};}
  const scope={hostEntity:identifier(p.hostEntity),hostSite:identifier(p.hostSite),hostWarehouse:identifier(p.hostWarehouse)};
  const common=['action','hostEntity','hostSite','hostWarehouse'];
+ if(action==='OPERATIONAL_MIS'){exactKeys(p,common);return {action,...scope};}
  if(action==='RECONCILE'){exactKeys(p,[...common,'requestId']);if(typeof p.requestId!=='string'||!uuid.test(p.requestId))throw Error('HF132_INPUT_DENIED');return {action,...scope,requestId:p.requestId};}
  if(action==='DISPATCH_DRAFT_LIST'){exactKeys(p,[...common,'query','offset']);if(typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,query:text(p.query,80,true),offset:p.offset};}
  if(action==='DISPATCH_DRAFT_SAVE'){exactKeys(p,[...common,'kind','code','requestId','expectedVersion','payload']);if(p.kind!=='DISPATCH_DOCUMENT'||typeof p.requestId!=='string'||!uuid.test(p.requestId)||typeof p.expectedVersion!=='string'||!/^(0|[1-9][0-9]{0,6})$/.test(p.expectedVersion)||Number(p.expectedVersion)>1000000||typeof p.payload!=='string'||p.payload.length>6500)throw Error('HF132_INPUT_DENIED');const payload=JSON.stringify(parseDispatchDocument(JSON.parse(p.payload)));if(payload.length>6500)throw Error('HF132_INPUT_DENIED');return {action,...scope,kind:'DISPATCH_DOCUMENT',code:identifier(p.code),requestId:p.requestId,expectedVersion:p.expectedVersion,payload};}
@@ -89,7 +91,7 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
  }else{
   if(!['CREATE','EDIT'].includes(action))throw Error('HF132_ACTION_DENIED');
   if(kind==='ITEM'){add('description',500);if(action==='CREATE'){add('uom',40);keys.push('tracking');if(!['NONE','BATCH','SERIAL','BATCH_SERIAL'].includes(String(p.tracking))||r.uom!==r.uom.trim())throw Error('HF132_INPUT_DENIED');r.tracking=p.tracking as string;}}
-  else {add('legalName',500);if(Object.hasOwn(p,'supplierContact')){keys.push('supplierContact');if(typeof p.supplierContact!=='string'||p.supplierContact.length>2000)throw Error('HF158_CONTACT_DENIED');const c=object(JSON.parse(p.supplierContact));exactKeys(c,['contactPerson','mobile','email','address','gstNumber']);const contact={contactPerson:text(c.contactPerson,160,true).trim(),mobile:text(c.mobile,32,true).trim(),email:text(c.email,254,true).trim(),address:text(c.address,500,true).trim(),gstNumber:text(c.gstNumber,15,true).trim().toUpperCase()};if(contact.email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contact.email)||contact.mobile&&!/^[+0-9() .-]{7,32}$/.test(contact.mobile)||contact.gstNumber&&!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(contact.gstNumber))throw Error('HF158_CONTACT_DENIED');r.supplierContact=JSON.stringify(contact);}}
+  else {add('legalName',500);if(Object.hasOwn(p,'supplierContact')){keys.push('supplierContact');if(typeof p.supplierContact!=='string'||p.supplierContact.length>2000)throw Error('HF158_CONTACT_DENIED');r.supplierContact=JSON.stringify(parseSupplierContact(JSON.parse(p.supplierContact)));}}
  }
  exactKeys(p,keys);return r;
 }

@@ -14,7 +14,7 @@ export async function POST(req:Request){
  try{const reader=req.body?.getReader();if(!reader)return fail(400,'HF132_INPUT_DENIED');let n=0;const parts:Uint8Array[]=[];
   try{for(;;){const x=await reader.read();if(x.done)break;n+=x.value.length;if(n>8192){await reader.cancel();return fail(413,'HF132_INPUT_DENIED');}parts.push(x.value);}}finally{reader.releaseLock();}
   input=parsePhase1Command(JSON.parse(Buffer.concat(parts).toString('utf8')));
- }catch{return fail(422,'HF132_INPUT_DENIED');}
+ }catch(e){return fail(422,e instanceof Error&&e.message==='HF158_CONTACT_DENIED'?'HF158_CONTACT_DENIED':'HF132_INPUT_DENIED');}
  try{return Response.json(await phase1Direct(req,process.env,input),{headers});}
  catch(error){const e=error as {code?:string;message?:string};
   if(e.message==='HF132_COMMIT_UNCONFIRMED_NO_RETRY')return fail(409,'HF132_COMMIT_UNCONFIRMED_NO_RETRY');
