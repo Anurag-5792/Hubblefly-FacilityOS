@@ -21,6 +21,10 @@ const mock='('+(()=>{
  const path=typeof input==='string'?input:new URL(input.url).pathname;
  if(!['/api/hft/employee-account','/api/hft/masters/catalog','/api/hft/employee-master','/api/hft/governed-masters','/api/hft/phase1-direct','/api/hft/phase1-inventory','/api/hft/qr-media','/api/hft/settings/roles'].includes(path))return original(input,options);
  const p=JSON.parse(options.body);window.__calls.push({path,...p});
+ if(location.search.includes('qa180')&&path.endsWith('/phase1-inventory')&&p.action==='BALANCES'){
+  const rows=Array.from({length:105},(_,i)=>({accountId:String(1001+i),code:'FIXTURE-'+(i+1),description:'Synthetic stock fixture',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',locationId:'BIN1',batch:'LOT-A',serial:'SN-'+(i+1),bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',custodianHomeEntity:null,quantityMicro:'1000000',reservedMicro:i===0?'1000000':'0',accountVersion:'1',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialRegistryVersion:'1',serialBatchNo:i===100?'WRONG':'LOT-A'}));
+  return Response.json({state:'BALANCES_VERIFIED',rows:rows.filter(x=>x.accountId>p.after).slice(0,101)});
+ }
  if(location.search.includes('qa178')&&path.endsWith('/phase1-inventory')){
   const position={code:'PART-A',productVersion:'V1',uom:'Nos',batch:'LOT-178',serial:'SN-178',locationId:'BIN2',accountVersion:'2',accountId:'B'};
   const employee={employeeId:'E178',employeeHomeEntity:'OTHER'};
@@ -684,6 +688,24 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  await wait(()=>run("!document.querySelector('dialog[open]')&&window.__calls.some(c=>c.action==='CUSTODY'&&c.query==='E178')"),'HF178_JUMP');
  assert.equal(await run("window.__calls.some(c=>['ISSUE','RETURN'].includes(c.action))"),false);
  console.log('HF178_STATEMENT_UI=PASS exact serial, trace, export, mobile width, return lookup and no writes');
+ await send('Page.navigate',{url:base+'/stores/direct?view=balances&qa180=1'});
+ await wait(()=>dispatchButton('Warehouse statement'),'HF180_READY');await activate('Warehouse statement');
+ await wait(()=>has('105 of 105'),'HF180_ALL');
+ assert.equal(await run("window.__calls.filter(x=>x.action==='BALANCES'&&x.after==='1100').length"),2);
+ await verifyExport(byCaption('Export warehouse statement'));
+ await activate('Show checks');await wait(()=>has('1 of 105'),'HF180_CHECKS');
+ await run("document.querySelector('dialog[open] button[aria-expanded]').click()");
+ await wait(()=>has('Original batch differs'),'HF180_IDENTITY');
+ await activate('Clear filters');await pickField('Match by','Serial');await setField('Exact Serial','SN-10');
+ await wait(()=>has('1 of 105'),'HF180_EXACT');
+ await setField('Exact Serial','SN-105');await wait(()=>has('FIXTURE-105'),'HF180_LAST');
+ await verifyExport(byCaption('Export warehouse statement'));
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(180);
+ assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
+ await send('Emulation.clearDeviceMetricsOverride');
+ await activate('Close statement');await wait(()=>run("!document.querySelector('dialog[open]')"),'HF180_CLOSE');
+ assert.equal(await run("window.__calls.some(x=>['ISSUE','RECEIVE','OPENING','RETURN','COUNT','TRANSFER','RECONCILE_COUNT'].includes(x.action))"),false);
+ console.log('HF180_STOCK_UI=PASS 105 accounts, double read, exact serial, excluded batch conflict, Excel, mobile and no writes');
  await send('Page.navigate',{url:base+'/settings/users-roles'});
  await wait(()=>has('Role source connected'),'ROLE_CONSOLE');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Shared-company roles').click()");
