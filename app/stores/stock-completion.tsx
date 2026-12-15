@@ -1,4 +1,6 @@
 'use client';
+import {ChallanReview} from './dispatch/challan';
+import type {DispatchDocument} from '../../lib/hft/stores/dispatch-document';
 import {assemblyCoverage} from '../../lib/hft/stores/operations-review';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
@@ -6,10 +8,11 @@ import {humanQty,reviewPicks,selectionKey,suggestedPicks,type CompletionPlan,typ
 import styles from './stock-completion.module.css';
 
 type Scope={legalEntityId:string;siteId:string;warehouseId:string};
-type Props={scope:Scope;actor:string;code:string;revision:string;mode:'BUILD'|'SHIP';disabled?:boolean;onPosted:()=>void};
+type Props={scope:Scope;challan?:DispatchDocument;actor:string;code:string;revision:string;mode:'BUILD'|'SHIP';disabled?:boolean;onPosted:()=>void};
 type Command=Record<string,string>;
 type Result={state:string;requestId:string;reference:string;code:string;durable?:boolean;action:string;lines:PostedLine[]};
 const messages:Record<string,string>={
+ HF167_SERIES_FULL:'The test challan series is full. Contact the administrator.',
  HF165_BOM:'Select the latest released bill of materials.',
  HF165_ALREADY_POSTED:'This completion reference or dispatch has already been posted. Check movement history.',
  HF165_STALE:'The selected stock changed. Refresh and check the available lots.',
@@ -48,10 +51,10 @@ function KitSummary({lines,units}:{lines:CompletionPlan['lines'];units:string}){
 }
 export function StockCompletion(props:Props){
  const [opened,setOpened]=useState(false);
- return <><button type="button" disabled={props.disabled} onClick={()=>setOpened(true)}>{props.mode==='BUILD'?'Complete assembly':'Review dispatch'}</button>
+ return <><button type="button" disabled={props.disabled} onClick={()=>setOpened(true)}>{props.mode==='BUILD'?'Complete assembly':props.challan?'Review challan':'Review dispatch'}</button>
  {opened&&createPortal(<Panel {...props} dismiss={()=>setOpened(false)}/>,document.body)}</>;
 }
-function Panel({scope,actor,mode,revision,code,dismiss,onPosted}:Props&{dismiss:()=>void}){
+function Panel({scope,challan,actor,mode,revision,code,dismiss,onPosted}:Props&{dismiss:()=>void}){
  const building=mode==='BUILD',dialog=useRef<HTMLDialogElement>(null),sending=useRef(false);
  const {legalEntityId:hostEntity,siteId:hostSite,warehouseId:hostWarehouse}=scope;
  const warehouse={hostEntity,hostSite,hostWarehouse};
@@ -111,8 +114,8 @@ function Panel({scope,actor,mode,revision,code,dismiss,onPosted}:Props&{dismiss:
    <button type="button" disabled={busy} onClick={close}>Close</button></header>
   {message&&<p role="status" className={styles.note}>{message}</p>}
   {pending?<div className={styles.body}><p>Request {pending.requestId}</p><button type="button" disabled={busy} onClick={()=>void send(pending,true)}>Check original request</button></div>:
-   posted?<div className={styles.body}><h3 role="status">{building?'Assembly recorded':'Dispatch recorded'} · {posted.reference}</h3>
-    <p>Stock updated. Request {posted.requestId}</p>
+   posted?<div className={styles.body}><h3 role="status">{building?'Assembly recorded':challan?'Challan issued':'Dispatch recorded'} · {posted.reference}</h3>
+    <p>Stock updated. Request {posted.requestId}</p>{challan&&<p>Select Done, then Print challan in the register.</p>}
     {posted.lines.map(l=><p key={l.requestId}><strong>{l.stockKind} · {l.name||l.code}</strong> · {humanQty(l.quantityMicro)} {l.uom} · {l.locationId} {l.batch} {l.serial}</p>)}
     <button className={styles.primary} type="button" onClick={close}>Done</button></div>:
    <form onSubmit={e=>{e.preventDefault();submit();}} onChange={()=>{if(confirmed)setConfirmed(false);}}>
@@ -127,7 +130,7 @@ function Panel({scope,actor,mode,revision,code,dismiss,onPosted}:Props&{dismiss:
        <label>Store finished units in<select required value={location} onChange={e=>setLocation(e.target.value)}><option value="">Select a bin</option>{plan.locations.map(l=><option key={l}>{l}</option>)}</select></label>
        {tracking?.includes('BATCH')&&<label>Output batch<input required maxLength={128} value={batch} onChange={e=>setBatch(e.target.value.trim())}/></label>}
        {tracking?.includes('SERIAL')&&<label>Output serial<input required maxLength={128} value={serial} onChange={e=>setSerial(e.target.value.trim())}/></label>}
-      </div></div>:<h3>{plan.reference} · {plan.consignee}</h3>}
+      </div></div>:<><h3>{plan.reference} · {plan.consignee}</h3>{challan&&<ChallanReview doc={challan}/>}</>}
      <div><h3>{building?'Components to consume':'Items to send'}</h3><p>Check the bin, batch and serial against the items in hand. Only usable, unreserved stock appears.</p></div>
      {building&&<KitSummary lines={plan.lines} units={units}/>}
      {plan.lines.map(line=><section className={styles.line} key={line.line}>
@@ -144,8 +147,8 @@ function Panel({scope,actor,mode,revision,code,dismiss,onPosted}:Props&{dismiss:
     </>}
    </div>
    {plan&&<footer><label className={styles.confirm}><input type="checkbox" disabled={!review.ready||controlsLocked} checked={confirmed} onChange={e=>{e.stopPropagation();setConfirmed(e.target.checked);}}/>
-    {building?'I checked the parts used and the completed output.':'I checked these goods and the handover document.'}</label>
-    <button className={styles.primary} type="submit" disabled={!confirmed||!review.ready||controlsLocked}>{busy?'Confirming…':building?'Consume parts and add output':'Post dispatch'}</button></footer>}
+    {building?'I checked the parts used and the completed output.':challan?'I checked the parties, values and goods. Issue this test challan and deduct the selected stock.':'I checked these goods and the handover document.'}</label>
+    <button className={styles.primary} type="submit" disabled={!confirmed||!review.ready||controlsLocked}>{busy?'Confirming…':building?'Consume parts and add output':challan?'Issue challan and post dispatch':'Post dispatch'}</button></footer>}
    </form>}
  </dialog>;
 }

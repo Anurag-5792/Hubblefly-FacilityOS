@@ -78,4 +78,46 @@ try{
  assert.equal(hist.rows.length,2);
  assert.ok(hist.rows.every(x=>x.action==='DISPATCH'));
  console.log('HF165_TRANSPORT=PASS; signed scope, actual BOM, picks, serial output, multi-line shipment, immutable draft, replay, stale and duplicate denial');
+ // Two generated challans and one existing external reference use separate paths.
+ const {verifiedChallan}=await import('../../lib/hft/stores/challan.ts');
+ const auto={...hf156Doc,documentType:'ISSUE_CHALLAN',movementReason:'Job work',placeOfSupply:'Fixture address',
+  lines:[{...order.lines[1],quantity:'0.1',hsn:'8534',taxableValue:'38.25',taxDetails:'NONE'}]};
+ const nativeScope={legalEntityId:scope.hostEntity,siteId:scope.hostSite,warehouseId:scope.hostWarehouse};
+ for(const index of [1,2]){
+  const code='AUTO-167-'+index;
+  const payload=index===1?auto:{...auto,movementReason:'Notified supply',movementReference:'Synthetic notification',
+    lines:[{...auto.lines[0],taxDetails:'SGST:9:0'}]};
+  const request={...save(payload),code};
+  const saved=await admin(owner,request);
+  assert.equal(saved.after.document.documentNumber,'');
+  const planRequest={...review,code};
+  const plan=await call(owner,planRequest);
+  assert.equal(plan.reference,'Number on posting');
+  const pick=plan.lines[0].options.find(o=>o.batch==='LOT-138');
+  const posting={...ship,code,requestId:randomUUID(),picks:JSON.stringify([picks(pick,'0.1')])};
+  await assert.rejects(()=>call(owner,{...posting,picks:JSON.stringify([picks({...pick,version:'7777'},'0.1')])}),/HF165_STALE/);
+  const posted=await call(owner,posting);
+  assert.equal(posted.durable,true);
+  assert.equal(posted.reference.endsWith('/00000'+index),true);
+  assert.equal(posted.challan.date,posted.movementDate);
+  assert.equal(posted.challan.issuer,owner.employeeId);
+  assert.deepEqual(await call(owner,posting),posted);
+  await assert.rejects(()=>call(owner,{...posting,requestId:randomUUID()}),/HF165_ALREADY_POSTED/);
+  const lookup={action:'DISPATCH_DRAFT_LIST',...scope,query:posted.reference,offset:'0'};
+  const byNumber=await admin(owner,lookup);
+  assert.equal(byNumber.rows.length,1);
+  const receipt=byNumber.rows[0].record;
+  assert.deepEqual(receipt.challan,posted.challan);
+  assert.deepEqual(verifiedChallan(receipt,code,nativeScope),posted.challan);
+  assert.equal(verifiedChallan(receipt,code,{...nativeScope,warehouseId:'OTHER'}),null);
+  assert.equal(verifiedChallan({...receipt,revision:2},code,nativeScope),null);
+  assert.equal(verifiedChallan({...receipt,picks:receipt.picks.map(x=>({...x,quantityMicro:'1'}))},code,nativeScope),null);
+  assert.equal((await admin(owner,{...lookup,hostWarehouse:'HF136-WH'})).rows.length,0);
+  await assert.rejects(()=>admin(owner,{...save(payload,'1'),code}),/HF165_ALREADY_POSTED/);
+  const recovered=await call(owner,{action:'RECONCILE',...scope,requestId:posting.requestId});
+  assert.equal(recovered.reference,posted.reference);
+ }
+ assert.equal((await balances(owner)).find(x=>x.batch==='LOT-138').quantityMicro,'50000');
+ console.log('HF167_CHALLAN_ISSUE_READBACK=PASS');
+
 }finally{await pool.end();await adminPool.end();await identity.end();}
