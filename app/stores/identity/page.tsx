@@ -6,7 +6,8 @@ import ui from '../../administration.module.css';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {mergeRegisteredScan,QR_KINDS,SCAN_MODES,type QrKind,type ScanMode,type RegisteredDraft} from '../../../lib/hft/stores/registered-scan.ts';
 import styles from './identity.module.css';
-import {loadProductContext,type ProductContext} from '../../product-session';
+import {loadProductContext,inventoryActionScope,type ProductContext} from '../../product-session';
+import InventoryActions from '../inventory-actions';
 type Context=ProductContext;
 type QrScope={legalEntityId:string;siteId:string;warehouseId:string;owner:boolean;canLabel:boolean};
 const scopeKey=(x:QrScope)=>JSON.stringify([x.legalEntityId,x.siteId,x.warehouseId]);
@@ -132,7 +133,7 @@ export default function StoresIdentity(){
  {!ctx&&<a href="/api/hft/live-masters/auth/start?return=employee">Sign in with registered email</a>}
  {ctx&&<section className="panel"><label>Assigned warehouse <select value={warehouse} disabled={busy} onChange={e=>{setWarehouse(e.target.value);reset();}}>{scopes.map(s=><option key={scopeKey(s)} value={scopeKey(s)}>{s.legalEntityId} / {s.siteId} / {s.warehouseId}</option>)}</select></label></section>}
  <div className={ui.notice} role="status" aria-live="polite" aria-busy={busy}>{status}</div>{held&&<section className="panel"><p role="alert">A write was unconfirmed. Reconcile the original operation before further writes.</p><button type="button" disabled={busy||!ctx} onClick={()=>{if(window.confirm('Confirm the original QR or media outcome has been independently reconciled.')){try{sessionStorage.removeItem(pendingKey);setHeld(false);setStatus('Reconciliation acknowledged. Reload the authoritative source.');}catch{setStatus('Tracking storage unavailable.');}}}}>Acknowledge reconciled outcome</button></section>}
- {allowed&&scope&&ctx?.phase1InventoryEnabled&&<section className="panel"><h2>Manual inventory operations</h2><p>No scan required. Complete the actual receipt or assignment in the selected warehouse. The same ledger and permissions apply.</p><div className={ui.actions}><Link href={'/stores/direct?view=invoices&start=inward&scope='+encodeURIComponent(scopeKey(scope))}>Manual Inward</Link><Link href={'/stores/direct?view=issue&scope='+encodeURIComponent(scopeKey(scope))}>Manual Outward / Item Assignment</Link><Link href={'/stores/direct?view=custody&scope='+encodeURIComponent(scopeKey(scope))}>Assigned inventory / returns</Link></div></section>}
+ {allowed&&scope&&ctx&&<section className="panel"><InventoryActions inward={inventoryActionScope(ctx,'inward',scope)} outward={inventoryActionScope(ctx,'outward',scope)} mis={inventoryActionScope(ctx,'mis',scope)} disabled={busy||held}/>{ctx.phase1InventoryEnabled&&<Link href={'/stores/direct?view=custody&scope='+encodeURIComponent(scopeKey(scope))}>Assigned inventory / returns</Link>}</section>}
  {allowed&&<section className="panel"><h2>Universal scan preparation</h2><div className={styles.fields}>
  <label>Operation <select value={mode} disabled={busy} onChange={e=>{setMode(e.target.value as ScanMode);setDraft({});setMovementQr('');setSlot('');}}>{SCAN_MODES.map(x=><option key={x}>{x}</option>)}</select></label>
  {mode==='TRANSFER'&&<label>For a new bin scan, select its purpose <select value={slot} disabled={busy} onChange={e=>setSlot(e.target.value as typeof slot)}><option value="">Choose if ambiguous</option><option value="sourceLeafId">Source</option><option value="destinationLeafId">Destination</option></select></label>}

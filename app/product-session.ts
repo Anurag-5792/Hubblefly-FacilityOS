@@ -41,9 +41,17 @@ export function canOpenModule(a:ProductContext,path:string){
  case '/stores/issue':return a.phase1InventoryEnabled===true&&(admin||permits(a,'stores.issue')||a.sharedScopes?.some(x=>(x.roles??[x.role]).some(r=>['STORES_IN_CHARGE','STORES_OPERATOR'].includes(r)))===true);
  case '/stores/direct':return a.phase1InventoryEnabled===true;
  case '/sfg':return a.phase1DirectEnabled===true&&(admin||permits(a,'planning.read')||permits(a,'stock.read')||a.sharedScopes?.some(x=>(x.roles??[x.role]).some(r=>['STORES_IN_CHARGE','STORES_OPERATOR','INVENTORY_AUDITOR','VIEWER','PROCUREMENT','QC_INSPECTOR','PLANNING_VIEWER'].includes(r)))===true);
- case '/mis':return a.phase1DirectEnabled===true&&(admin||permits(a,'planning.read')||a.planningReadEnabled===true);
+ case '/mis':return a.phase1DirectEnabled===true&&(admin||permits(a,'planning.read')||permits(a,'stores.transfer')||a.sharedScopes?.some(x=>(x.roles??[x.role]).some(r=>['PLANNING_VIEWER','STORES_IN_CHARGE'].includes(r)))===true);
  case '/masters/direct':return a.phase1DirectEnabled===true;
  case '/stores/count':return a.phase1InventoryEnabled===true||a.employeeCountEnabled===true&&permits(a,'stock.read');
  default:return false;
  }
+}
+
+export type OperationalScope={legalEntityId:string;siteId:string;warehouseId:string};
+export function inventoryActionScope(a:ProductContext,action:'inward'|'outward'|'mis',preferred?:OperationalScope):OperationalScope|null{
+ if(action==='mis'?a.phase1DirectEnabled!==true:a.phase1InventoryEnabled!==true)return null;
+ const own=(warehouseId:string):OperationalScope=>({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId});
+ const scopes=[...a.registrationWarehouses.map(own),...a.scopes.filter(s=>action==='inward'?s.permissions.some(p=>['stores.receive','procurement.manage'].includes(p)):action==='outward'?s.permissions.includes('stores.issue'):s.permissions.some(p=>['planning.read','stores.transfer'].includes(p))).map(s=>own(s.warehouseId)),...(a.sharedScopes??[]).filter(s=>(s.roles??[s.role]).some(r=>(action==='inward'?['STORES_IN_CHARGE','STORES_OPERATOR','PROCUREMENT']:action==='outward'?['STORES_IN_CHARGE','STORES_OPERATOR']:['STORES_IN_CHARGE','PLANNING_VIEWER']).includes(r))).map(s=>({legalEntityId:s.legalEntityId,siteId:s.siteId,warehouseId:s.warehouseId}))];
+ return (preferred?scopes.find(s=>s.legalEntityId===preferred.legalEntityId&&s.siteId===preferred.siteId&&s.warehouseId===preferred.warehouseId):scopes[0])??null;
 }
