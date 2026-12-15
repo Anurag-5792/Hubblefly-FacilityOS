@@ -50,6 +50,7 @@ const label=(r:RoleId)=>ROLE_CATALOG.find(c=>c.id===r)?.label??r;
 export default function RoleAssignmentPage(){
  const [assignmentMode,setAssignmentMode]=useState<'LOCAL'|'SHARED'>('LOCAL');
  const [boot,setBoot]=useState<Bootstrap|null>(null),[scope,setScope]=useState<Scope|null>(null);
+ const [emptySearch,setEmptySearch]=useState(false);
  const [query,setQuery]=useState(''),[employees,setEmployees]=useState<Employee[]>([]),[view,setView]=useState<View|null>(null);
  const [message,setMessage]=useState('Checking signed session and role backend…'),[busy,setBusy]=useState(false);
  const [open,setOpen]=useState(false),[roles,setRoles]=useState<RoleId[]>([]),[chosen,setChosen]=useState<RoleId>('VIEWER');
@@ -58,7 +59,7 @@ export default function RoleAssignmentPage(){
  const [pending,setPending]=useState<Pending|null>(null),[preview,setPreview]=useState<RoleId|''>('');
  const epoch=useRef(0),abort=useRef<AbortController|null>(null),dialog=useRef<HTMLDialogElement|null>(null);
  const contextRef=useRef('');const [trackingBlocked,setTrackingBlocked]=useState(false);const mutationBusy=useRef(false);
- function forgetAccess(){epoch.current++;abort.current?.abort();contextRef.current='';setBoot(null);setScope(null);setPending(null);setTrackingBlocked(false);setEmployees([]);setQuery('');setView(null);setOpen(false);setRoles([]);setModuleGrants([]);setDelegateAdmin(false);setReason('');setBusy(false);}
+ function forgetAccess(){epoch.current++;abort.current?.abort();contextRef.current='';setBoot(null);setScope(null);setPending(null);setTrackingBlocked(false);setEmployees([]);setEmptySearch(false);setQuery('');setView(null);setOpen(false);setRoles([]);setModuleGrants([]);setDelegateAdmin(false);setReason('');setBusy(false);}
  async function signOut(){if(busy)return;forgetAccess();try{const response=await fetch('/api/hft/live-masters/signout',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!response.ok||(await response.json()).state!=='SIGNED_OUT')throw Error('SIGNOUT_UNCONFIRMED');setMessage('Signed out. Sign in again to continue.');}catch{setMessage('Sign-out unconfirmed. Close this tab or sign in again.');}}
  function lostAccess(e:unknown,historyRead=false){return e instanceof RoleRequestRejected&&(e.status===401||(historyRead&&e.status===403)||/SESSION_REQUIRED|CONTEXT_CHANGED|IDENTITY_CHANGED_DENIED|ACTOR_OR_SCOPE_DENIED|ROLE_PERMISSION_DENIED|ROLE_MANAGEMENT_DENIED/.test(e.message));}
  function showError(e:unknown,historyRead=false){if(lostAccess(e,historyRead))forgetAccess();setMessage(errorText(e instanceof Error?e.message:''));}
@@ -74,11 +75,12 @@ export default function RoleAssignmentPage(){
  },[]);
  useEffect(()=>{if(open)dialog.current?.showModal();else dialog.current?.close();},[open]);
  useEffect(()=>{if(!boot?.expiresAt)return;const t=setTimeout(()=>{forgetAccess();setMessage('Session expired. Sign in again. Preserve any unresolved request reference.');},Math.max(0,boot.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[boot]);
- function changeScope(next:Scope){nextRequest();setScope(next);setEmployees([]);setQuery('');setView(null);setOpen(false);setBusy(false);setMessage('Scope changed. Search again to verify the employee and assignments.');}
- async function search(){if(!scope||query.trim().length<2)return;const {n,signal}=nextRequest();setBusy(true);setView(null);setEmployees([]);
+ function changeScope(next:Scope){nextRequest();setScope(next);setEmployees([]);setEmptySearch(false);setQuery('');setView(null);setOpen(false);setBusy(false);setMessage('Scope changed. Search again to verify the employee and assignments.');}
+ async function search(){if(!scope||query.trim().length<2)return;const {n,signal}=nextRequest();setBusy(true);setView(null);setEmployees([]);setEmptySearch(false);
   try{const data=await call({action:'SEARCH',scope,query},signal,contextRef.current);if(n!==epoch.current)return;
    if(data.state!=='RESULTS'||!Array.isArray(data.employees))throw Error('ROLE_OPERATION_UNAVAILABLE');
-   setEmployees(data.employees as Employee[]);setMessage('Showing up to 30 active, identity-linked employees. Refine your search for more.');
+   setEmployees(data.employees as Employee[]);setEmptySearch(data.employees.length===0);
+   setMessage(data.employees.length?'Showing up to 30 active employees in this company and site.':'No matching employee in this company and site. Employees from another company are under Shared-company roles.');
   }catch(e){if(n===epoch.current&&!signal.aborted)showError(e);}
   finally{if(n===epoch.current)setBusy(false);}
  }
@@ -159,7 +161,7 @@ export default function RoleAssignmentPage(){
  const warehouses=boot?.scopes.filter(s=>s.legalEntityId===scope?.legalEntityId&&s.siteId===scope?.siteId)??[];
  return <WorkspaceShell title="Users & Roles" section="Settings / Role Assignment" description="Select an employee, review their current access and manage roles within the assigned scope." active="/settings/users-roles" links={accountNavigation(true)}
   actions={boot?<button type="button" disabled={busy} onClick={()=>void signOut()}>Sign out</button>:<a className={ui.primary} href="/api/hft/live-masters/auth/start?return=roles">Corporate Google sign-in</a>}>
-  <div className={styles.notice} role="status" aria-live="polite" aria-busy={busy}><strong>{boot?'Role source connected':'Backend not connected'}</strong><p>{busy?'Verifying request…':message}</p>
+  <div className={styles.notice} role="status" aria-live="polite" aria-busy={busy}><strong>{boot?'Role source connected':'Backend not connected'}</strong><p>{busy?'Verifying request…':assignmentMode==='SHARED'&&boot&&!pending?'Viewing access to this warehouse for employees from other companies.':message}</p>
    <small>Business roles do not grant database privileges or override stock approvals.</small></div>
   {trackingBlocked&&<p role="alert">An unresolved request or unavailable browser tracking blocks role changes. Preserve the original request for administrator review.</p>}
   {pending&&<section className={styles.notice}><strong>Unconfirmed save</strong><p>Original request: <code>{pending.requestId}</code></p>
@@ -173,15 +175,17 @@ export default function RoleAssignmentPage(){
     {!boot&&<option value="">Select an admitted scope</option>}{warehouses.map(s=><option key={s.warehouseId}>{s.warehouseId}</option>)}</select></label>
   </div></section>
   <div className={ui.tabBar} role="group" aria-label="Role assignment type"><button type="button" aria-pressed={assignmentMode==='LOCAL'} disabled={busy||!!pending||open} onClick={()=>setAssignmentMode('LOCAL')}>Company roles</button><button type="button" aria-pressed={assignmentMode==='SHARED'} disabled={busy||!!pending||open||!boot||!scope} onClick={()=>setAssignmentMode('SHARED')}>Shared-company roles</button></div>
-  {assignmentMode==='SHARED'&&scope&&boot?<SharedRoleWorkspace key={JSON.stringify(scope)} scope={scope} disabled={busy||!!pending||trackingBlocked}/>:<>
+  {assignmentMode==='SHARED'&&scope&&boot?<SharedRoleWorkspace key={JSON.stringify(scope)} initialQuery={emptySearch?query.trim():''} scope={scope} disabled={busy||!!pending||trackingBlocked}/>:<>
   <div className={styles.columns}><section className="panel"><h2>Find an employee</h2>
    <form className={styles.search} onSubmit={e=>{e.preventDefault();void search();}}>
     <label htmlFor="employee-search">Employee name or ID</label><input id="employee-search" value={query} maxLength={80} disabled={!boot||!!pending}
-     onChange={e=>{nextRequest();setBusy(false);setQuery(e.target.value);setEmployees([]);setView(null);}} placeholder="Search active employees"/>
+     onChange={e=>{nextRequest();setBusy(false);setQuery(e.target.value);setEmployees([]);setEmptySearch(false);setView(null);}} placeholder="Search active employees"/>
     <button disabled={!boot||busy||query.trim().length<2||!!pending}>Search</button></form>
    <div className={styles.employees}>{employees.map(e=><button key={e.employeeId} disabled={busy||!!pending} onClick={()=>void selectEmployee(e.employeeId)}>
     <strong>{e.fullName}</strong><span>{e.employeeId} · Active</span></button>)}</div>
-   {!employees.length&&<p className="masters-help">No employee is selected. Only active employees linked to authenticated identities can receive roles.</p>}
+   {emptySearch&&boot&&scope?<div className="masters-help"><p>No local match for “{query.trim()}”. If another company employs this person, look up their existing access here.</p>
+    <button type="button" disabled={busy||!!pending||open} onClick={()=>setAssignmentMode('SHARED')}>Search shared-company roles</button></div>:
+    !employees.length&&<p className="masters-help">Search this company and site. For people employed by another company, select Shared-company roles.</p>}
   </section><section className="panel"><div className="panel-heading"><h2>Existing assignments</h2><span className="status">{view?.status??'Not loaded'}</span></div>
    {view?<><h3>{view.employee.fullName}</h3><p>{view.employee.employeeId} · Revision {view.assignment.revision}</p>
     {view.assignment.periods.map((p,i)=><div key={i} className={styles.period}><strong>{p.roles.map(label).join(', ')}</strong>

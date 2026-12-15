@@ -1,33 +1,23 @@
 'use client';
-import {useEffect,useState} from 'react';
-import Link from 'next/link';
-import {formatSignedQuantity} from '../../lib/hft/domain/quantity';
-import ui from '../administration.module.css';
-import s from './operational-summary.module.css';
-type Scope={legalEntityId:string;siteId:string;warehouseId:string};
-const keys=['activeItems','activeIdentities','suppliers','employees','availableItems','positiveAccounts','serials','movements','recentMovements','models','bomRevisions','bomActivations'] as const;
-type Metrics=Record<typeof keys[number],number>;
-type Summary={state:string;asOf:string;scope:Scope;metrics:Metrics;stockByUom:{uom:string;availableMicro:string;custodyMicro:string;exceptionMicro:string}[];movementCounts:{kind:string;total:number;recent:number}[];sourceRevision:string|null;sourceCounts:Record<string,number>;sourceBaselineVerified:boolean;unresolvedCandidates:number|null};
-const validNumber=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
-const qty=(v:string)=>{try{return formatSignedQuantity(BigInt(v));}catch{return '—';}};
-const nf=(v:number)=>v.toLocaleString('en-IN');
-const movementLabels:Record<string,string>={OPENING:'Opening stock',RECEIVE:'Inward receipts',ISSUE:'Outward issues',RETURN:'Returns',TRANSFER:'Transfers out / local',WAREHOUSE_TRANSFER_IN:'Transfers in',COUNT_ADJUSTMENT:'Count adjustments'};
-function validate(v:Summary,scope:Scope){return v?.state==='OPERATIONAL_MIS_VERIFIED'&&v.scope?.legalEntityId===scope.legalEntityId&&v.scope?.siteId===scope.siteId&&v.scope?.warehouseId===scope.warehouseId&&typeof v.asOf==='string'&&Number.isFinite(Date.parse(v.asOf))&&keys.every(k=>validNumber(v.metrics?.[k]))&&Array.isArray(v.stockByUom)&&v.stockByUom.every(x=>typeof x.uom==='string'&&[x.availableMicro,x.custodyMicro,x.exceptionMicro].every(q=>typeof q==='string'&&/^-?\d+$/.test(q)))&&Array.isArray(v.movementCounts)&&v.movementCounts.every(x=>typeof x.kind==='string'&&validNumber(x.total)&&validNumber(x.recent)&&x.recent<=x.total)&&v.sourceCounts&&Object.values(v.sourceCounts).every(validNumber)&&typeof v.sourceBaselineVerified==='boolean'&&(v.unresolvedCandidates===null||validNumber(v.unresolvedCandidates));}
-export default function OperationalSummary({scope,refresh}:{scope:Scope;refresh:number}){
- const [data,setData]=useState<Summary|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0),[loading,setLoading]=useState(true);
+import {useEffect,useState,type ReactNode} from 'react';
+import {verified,type Warehouse,type Summary} from '../../lib/hft/planning/operations-dashboard';
+import OperationsDashboard from './operations-dashboard';
+
+export default function OperationalSummary({scope,refresh,warehouse,planner}:{scope:Warehouse;refresh:number;warehouse:ReactNode;planner?:()=>void}){
+ const [snapshot,setData]=useState<Summary|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0),[loading,setLoading]=useState(true);
  const {legalEntityId,siteId,warehouseId}=scope;
- useEffect(()=>{const c=new AbortController();setLoading(true);setError('');setData(null);
-  fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'OPERATIONAL_MIS',hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId}),signal:c.signal}).then(async r=>{const v=await r.json();if(!r.ok)throw Error(r.status===403?'Your current assignment does not include this management report.':'Live MIS data unavailable. Refresh to retry.');if(!validate(v,{legalEntityId,siteId,warehouseId}))throw Error('Management report readback could not be verified.');if(!c.signal.aborted)setData(v);}).catch(e=>{if(!c.signal.aborted)setError(e instanceof Error?e.message:'Report unavailable.');}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();
+ useEffect(()=>{
+  const c=new AbortController();setLoading(true);setError('');setData(null);
+  fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'OPERATIONAL_MIS',hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId}),signal:c.signal}).then(async r=>{
+   if(!r.ok)throw Error(r.status===403?'Your current assignment does not include this management report.':'MIS unavailable. Refresh to retry.');
+   const v=await r.json();
+   if(!verified(v,{legalEntityId,siteId,warehouseId}))throw Error('The report could not be verified for this warehouse.');
+   if(!c.signal.aborted)setData(v);
+  }).catch(e=>{if(!c.signal.aborted)setError(e instanceof Error?e.message:'Report unavailable.');}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
+  return()=>c.abort();
  },[legalEntityId,siteId,warehouseId,refresh,revision]);
- const m=data?.metrics,source=data?.sourceCounts??{},scopeValue=encodeURIComponent(JSON.stringify([legalEntityId,siteId,warehouseId]));
- const cards=m?[{label:'Active item masters',value:m.activeItems,note:'Company-wide'},{label:'Available item codes',value:m.availableItems,note:'Selected warehouse, good unreserved stock'},{label:'Stock movements',value:m.movements,note:nf(m.recentMovements)+' in the last 30 days'},{label:'Registered serials',value:m.serials,note:'Actual registry, not proposed serials'},{label:'Active stock identities',value:m.activeIdentities,note:'Company-wide'},{label:'Suppliers',value:m.suppliers,note:'Active company suppliers'},{label:'Drone models',value:m.models,note:'Selected planning scope'},{label:'BOM revisions',value:m.bomRevisions,note:nf(m.bomActivations)+' activation records'}]:[];
- const sources=[['Opening records','Opening'],['IN records','IN'],['OUT records','Out'],['Current Stock records','Current Stock'],['Internal issues','HFT'],['Serial references','SERIAL_REFERENCE'],['Batch references','BATCH_REFERENCE'],['Legacy stickers','LEGACY_STICKER']];
- return <section className={'panel '+s.summary} aria-label="Live inventory and operations MIS"><div className={s.toolbar}><div><h2>Live inventory &amp; operations MIS</h2><p>{legalEntityId} / {siteId} / {warehouseId}{data?' · As of '+new Date(data.asOf).toLocaleString('en-IN'):''}</p></div><div className={ui.actions}><button type="button" disabled={loading} onClick={()=>setRevision(n=>n+1)}>Refresh MIS</button><Link href={'/stores/direct?view=balances&scope='+scopeValue}>Open inventory</Link></div></div>
- {loading&&<p role="status">Loading verified management data…</p>}{error&&<p className={s.warning} role="alert">{error}</p>}
- {m&&data&&<><div className={s.cards}>{cards.map(x=><div className={s.card} key={x.label}><span>{x.label}</span><strong>{nf(x.value)}</strong><small>{x.note}</small></div>)}</div>
- <div className={s.detail}><section className={s.part}><h3>Posted stock by UOM</h3><p>Only genuine ledger quantities. Unlike units are not combined.</p><div className={ui.tableWrap}><table><thead><tr><th>UOM</th><th>Available</th><th>Custody</th><th>Damaged / quarantine</th></tr></thead><tbody>{data.stockByUom.map(x=><tr key={x.uom}><td>{x.uom}</td><td>{qty(x.availableMicro)}</td><td>{qty(x.custodyMicro)}</td><td>{qty(x.exceptionMicro)}</td></tr>)}{!data.stockByUom.length&&<tr><td colSpan={4}>No posted stock accounts.</td></tr>}</tbody></table></div></section>
- <section className={s.part}><h3>Stock movements</h3><p>Committed transactions, including incoming warehouse transfers.</p><div className={ui.tableWrap}><table><thead><tr><th>Movement</th><th>All time</th><th>Last 30 days</th></tr></thead><tbody>{data.movementCounts.map(x=><tr key={x.kind}><td>{movementLabels[x.kind]??x.kind.replaceAll('_',' ')}</td><td>{nf(x.total)}</td><td>{nf(x.recent)}</td></tr>)}{!data.movementCounts.length&&<tr><td colSpan={3}>No posted movements.</td></tr>}</tbody></table></div></section></div>
- <section className={s.source}><h3>Inventory baseline and migration coverage</h3><p>{data.sourceRevision?(data.sourceBaselineVerified?'Owner-confirmed source baseline':'Captured source baseline')+' · '+new Date(data.sourceRevision).toLocaleString('en-IN'):'No source baseline captured in this warehouse.'}</p><div className={s.sourceGrid}>{sources.map(([label,key])=><div key={key}><span>{label}</span><strong>{Object.hasOwn(source,key)?nf(source[key]):'—'}</strong></div>)}</div><p className={s.warning}>{data.unresolvedCandidates===null?'No candidate reconciliation data available.':nf(data.unresolvedCandidates)+' candidate item codes still lack an active master. Imported records and proposed serials are not added to available stock until admitted.'}</p></section>
- {!m.bomRevisions&&<p className={s.warning}>No BOM revisions are recorded in this scope. Operational MIS is available now; build readiness and material shortages require activated BOMs.</p>}</>}
- </section>;
+ const reload=()=>setRevision(n=>n+1);
+ const scopeValue=encodeURIComponent(JSON.stringify([legalEntityId,siteId,warehouseId]));
+ if(!snapshot||loading||error||!verified(snapshot,scope))return <section className="panel">{warehouse}<p role={error?'alert':'status'}>{error||'Loading verified warehouse data…'}</p><button type="button" disabled={loading} onClick={reload}>Refresh MIS</button>{planner&&<button type="button" onClick={planner}>BOM planning</button>}</section>;
+ return <OperationsDashboard data={snapshot} warehouse={warehouse} planner={planner} refresh={reload} inventory={'/stores/direct?view=balances&scope='+scopeValue}/>;
 }

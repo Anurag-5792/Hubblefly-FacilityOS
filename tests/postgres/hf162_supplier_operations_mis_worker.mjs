@@ -56,6 +56,20 @@ try{
  const hf161Trace=await admin(manager,{...reg,recordType:'SERIAL_REFERENCE',itemCode:'HF133-BATCH',query:'LEGACY-1'});assert.equal(hf161Trace.state,'REGISTER_VERIFIED');assert.equal(hf161Trace.matchedRows,1);assert.equal(hf161Trace.rows[0].serial,'PROPOSED-1');assert.equal(hf161Trace.rows[0].legacy,'LEGACY-1');assert.equal(hf161Trace.rows[0].attributes[6].value,1);assert.equal(hf161Trace.referenceOnly,true);assert.equal(hf161Trace.counts.SERIAL_REFERENCE,1);assert.equal(hf161Trace.counts.Opening,1);assert.equal(hf161Trace.sourceBaselineVerified,true);
  assert.equal((await admin(manager,{...reg,recordType:'SERIAL_REFERENCE',itemCode:'',query:'',offset:'10000'})).rows.length,0);
  await assert.rejects(()=>admin(counter,{...reg,recordType:'SERIAL_REFERENCE',itemCode:'',query:''}),/HF132_ACCESS_DENIED/);
+ const shifted=await admin(manager,{...reg,recordType:'BATCH_REFERENCE',itemCode:'HF133-BATCH',query:'HFT-B3-I000001'});assert.equal(shifted.matchedRows,1);assert.equal(shifted.rows[0].legacy,'HFT-B3-I000001');assert.equal(shifted.rows[0].attributes[2].value,null);assert.equal(shifted.rows[0].attributes[3].value,'HFT-B3-I000001');
+ const linked=await admin(manager,{...reg,recordType:'LEGACY_STICKER',itemCode:'HF133-BATCH',query:'HFT-B3-I000001'});assert.equal(linked.matchedRows,1);assert.equal(linked.rows[0].code,'HF133-BATCH');assert.equal(linked.rows[0].attributes[0].value,'HFT-B3-I000001');assert.equal(linked.referenceOnly,true);
+
+ for(const [legacy,mode] of [['HFT-B3-I000002','two different candidate codes'],['HFT-B3-I000003','no candidate'],['HFT-B3-I000004','conflicting direct and derived codes']]){
+   const sticker=await admin(manager,{...reg,recordType:'LEGACY_STICKER',itemCode:'',query:legacy});
+   assert.equal(sticker.referenceOnly,true); assert.equal(sticker.matchedRows,1);
+   assert.equal(sticker.rows[0].code,''); assert.equal(sticker.rows[0].attributes[0].value,legacy);
+   for(const itemCode of ['HF133-BATCH','HF133-SERIAL']){
+     const matches=await admin(manager,{...reg,recordType:'LEGACY_STICKER',itemCode,query:legacy});
+     assert.equal(matches.matchedRows,0);
+   }
+   console.log('SUPPLEMENTAL_STICKER=PASS',mode,'no item link and raw legacy identifier preserved');
+ }
+ console.log('HF162_EXACT_TRACEABILITY_LINKS=PASS; shifted raw sticker cell and exact legacy link, original attributes preserved');
  console.log('HF161_COMPLETE_TRACEABILITY_REFERENCE=PASS; scoped source rows, exact attributes, legacy search, large pagination, no stock posting');
  console.log('HF157_COMMON_INVENTORY_REGISTER=PASS; exact linked records, duplicate and trailing attributes, zero values, search and scope');
  console.log('HF155_SOURCE_ATTRIBUTES_TRANSPORT=PASS; exact authorized sheet headers and positional values, duplicate headings preserved');
@@ -94,9 +108,11 @@ try{
  assert.equal((await admin(owner,warehouseEdit)).after.name,'Renamed synthetic warehouse');
  const opened=await workbook('OPENING',[['HF138-STOCK','STOCK','Nos','HF138-BIN','LOT-138','','2.5'],['HF138-REVISION','REV-A','Nos','HF138-BIN','','HF138-SERIAL','1']]);
  for(const row of opened){const currentCatalog=await call(owner,{action:'CATALOG',...scope,query:row.command.code});validateOpeningWorkbookRow(row,currentCatalog);assert.equal((await call(owner,row.command)).durable,true);}
+ for(const row of opened){const replay1=await call(owner,row.command);const replay2=await call(owner,row.command);assert.deepEqual(replay1,replay2);assert.equal(replay1.durable,true);}
  assert.equal((await account(owner,'HF138-STOCK','HF138-BIN','STOCK')).quantityMicro,'2500000');
  assert.equal((await account(owner,'HF138-REVISION','HF138-BIN','REV-A')).quantityMicro,'1000000');
  await assert.rejects(()=>admin(owner,{action:'CREATE',kind:'LOCATION',code:'HF138-CHILD',parentLocation:'HF138-BIN',displayName:'Must not become parent',expectedVersion:'0',requestId:randomUUID(),...scope}),/HF138_LOCATION_PARENT_DENIED/);
+ console.log('SUPPLEMENTAL_OPENING_REPLAY=PASS two extra retries, batch 2.5 and serial 1 unchanged');
  console.log('HF138_DIRECT_STOCK_MASTER_TRANSPORT=PASS; actual Excel item and stock-identity create, draft activation, scope/replay/identity denial, location and warehouse edits, actual Excel opening via canonical inventory');
  // Actual workbook item, stock version, and opening identity admission.
  const comboCode='HF145-COMBINED',comboBatch='LOT-145',comboSerial='HF145-SERIAL1';

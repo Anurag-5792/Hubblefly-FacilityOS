@@ -16,10 +16,10 @@ async function request(body:unknown,signal?:AbortSignal){
  const r=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});const v=await r.json();
  if(!r.ok)throw new Denied(r.status,String(v.code??'SOURCE_UNAVAILABLE'));return v;
 }
-export default function SharedRoleWorkspace({scope,disabled}:{scope:Scope;disabled:boolean}){
+export default function SharedRoleWorkspace({scope,disabled,initialQuery=''}:{scope:Scope;disabled:boolean;initialQuery?:string}){
  const {legalEntityId:hostEntity,siteId:hostSite,warehouseId:hostWarehouse}=scope;
  const [allowed,setAllowed]=useState(false),[checking,setChecking]=useState(true),[busy,setBusy]=useState(false),[rows,setRows]=useState<Row[]>([]),[more,setMore]=useState(false);
- const [filter,setFilter]=useState(''),[query,setQuery]=useState(''),[after,setAfter]=useState(''),[next,setNext]=useState(''),[refresh,setRefresh]=useState(0),[edit,setEdit]=useState<Edit|null>(null),[pending,setPending]=useState<Pending|null>(null),[storageError,setStorageError]=useState(false),[message,setMessage]=useState('Checking Owner Admin authority…');
+ const [filter,setFilter]=useState(initialQuery),[query,setQuery]=useState(initialQuery),[after,setAfter]=useState(''),[next,setNext]=useState(''),[refresh,setRefresh]=useState(0),[edit,setEdit]=useState<Edit|null>(null),[pending,setPending]=useState<Pending|null>(null),[storageError,setStorageError]=useState(false),[message,setMessage]=useState('Checking Owner Admin authority…');
  const locked=useRef(false),mounted=useRef(true),readController=useRef<AbortController|null>(null);
  useEffect(()=>{mounted.current=true;const c=new AbortController();
   try{const raw=sessionStorage.getItem(storage);if(raw){const p=JSON.parse(raw) as Pending;if(!p||!['requestId','hostEntity','hostSite','hostWarehouse'].every(k=>typeof p[k as keyof Pending]==='string'))throw Error('Invalid pending record');setPending(p);}}catch{setStorageError(true);setMessage('Resolve original-operation tracking before changing access.');}

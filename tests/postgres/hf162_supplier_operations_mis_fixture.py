@@ -39,7 +39,7 @@ test=r'''
         req=str(uuid.uuid4());event={"requestId":req,"after":snapshot,"actorSubject":"HF101-OWNER-SUB","actorSessionId":"FIXTURE","reason":"Synthetic destination owner"}
         q("BEGIN; INSERT INTO hft_app_roles.assignment VALUES('HF101-HFT','HF101-SITE','HF136-WH','HF101-OWNER',1,'"+json.dumps(snapshot)+"'); INSERT INTO hft_app_roles.assignment_event(request_id,legal_entity_id,site_id,warehouse_id,employee_id,revision,event,event_sha256) VALUES('"+req+"','HF101-HFT','HF101-SITE','HF136-WH','HF101-OWNER',1,'"+json.dumps(event)+"',repeat('a',64)); COMMIT;")
         oid=q("SELECT oid FROM pg_database WHERE datname=current_database();").stdout.strip()
-        for num,path in [(132,"hf132-phase1-direct/10-phase1-direct.sql"),(133,"hf133-phase1-inventory/10-direct-inventory.sql"),(134,"hf134-phase1-receiving/20-direct-receiving.sql"),(135,"hf135-phase1-custody/30-direct-custody.sql"),(136,"hf136-phase1-transfer/40-warehouse-transfer.sql"),(137,"hf137-phase1-serial/50-serial-reconciliation.sql"),(138,"hf138-phase1-stock-masters/60-stock-masters.sql"),(139,"hf139-phase1-planning/70-direct-planning.sql"),(141,"hf141-phase1-master-lifecycle/80-master-lifecycle.sql"),(142,"hf142-phase1-shared-custody/90-shared-custody.sql"),(145,"hf145-combined-tracking/100-combined-tracking.sql"),(147,"hf147-scoped-stores/110-scoped-stores.sql"),(149,"hf149-shared-role-sets/120-shared-role-sets.sql"),(150,"hf150-shared-qr/130-shared-qr.sql"),(152,"hf152-inventory-source/140-inventory-source.sql"),(154,"hf154-sfg-management/150-sfg-management.sql"),(155,"hf155-source-attributes/160-source-attributes.sql"),(156,"hf156-dispatch-documents/170-dispatch-document-drafts.sql"),(157,"hf157-operational-corrections/180-operational-read-scope.sql"),(158,"hf158-operational-review/190-master-availability-and-contacts.sql"),(159,"hf159-movement-evidence/200-movement-evidence.sql"),(160,"hf160-operational-workflow/210-item-opening-cutover.sql"),(161,"hf161-complete-inventory-reference/220-traceability-reference.sql"),(162,"hf162-supplier-operations-mis/230-supplier-operations-mis.sql")]:
+        for num,path in [(132,"hf132-phase1-direct/10-phase1-direct.sql"),(133,"hf133-phase1-inventory/10-direct-inventory.sql"),(134,"hf134-phase1-receiving/20-direct-receiving.sql"),(135,"hf135-phase1-custody/30-direct-custody.sql"),(136,"hf136-phase1-transfer/40-warehouse-transfer.sql"),(137,"hf137-phase1-serial/50-serial-reconciliation.sql"),(138,"hf138-phase1-stock-masters/60-stock-masters.sql"),(139,"hf139-phase1-planning/70-direct-planning.sql"),(141,"hf141-phase1-master-lifecycle/80-master-lifecycle.sql"),(142,"hf142-phase1-shared-custody/90-shared-custody.sql"),(145,"hf145-combined-tracking/100-combined-tracking.sql"),(147,"hf147-scoped-stores/110-scoped-stores.sql"),(149,"hf149-shared-role-sets/120-shared-role-sets.sql"),(150,"hf150-shared-qr/130-shared-qr.sql"),(152,"hf152-inventory-source/140-inventory-source.sql"),(154,"hf154-sfg-management/150-sfg-management.sql"),(155,"hf155-source-attributes/160-source-attributes.sql"),(156,"hf156-dispatch-documents/170-dispatch-document-drafts.sql"),(157,"hf157-operational-corrections/180-operational-read-scope.sql"),(158,"hf158-operational-review/190-master-availability-and-contacts.sql"),(159,"hf159-movement-evidence/200-movement-evidence.sql"),(160,"hf160-operational-workflow/210-item-opening-cutover.sql"),(161,"hf161-complete-inventory-reference/220-traceability-reference.sql"),(162,"hf162-supplier-operations-mis/230-supplier-operations-mis.sql"),(163,"hf163-integrated-operations/240-integrated-operations.sql")]:
             if num==145:
                 q("CREATE ROLE hft_r1_qr_media_owner NOLOGIN NOINHERIT; CREATE ROLE hft_r1_qr_media_np_login LOGIN NOINHERIT; GRANT CREATE ON DATABASE "+DB+" TO hft_r1_qr_media_owner;")
                 q("""GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login TO hft_r1_qr_media_owner;
@@ -59,6 +59,21 @@ test=r'''
             assert q("SELECT current_database();").stdout.strip()==DB
             fixture_guard="DO $fixture$ BEGIN IF current_database()<> '"+DB+"' OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>'"+oid+"' OR current_setting('server_version_num')<>'180007' THEN RAISE EXCEPTION 'HF133_FIXTURE_TARGET_DENIED'; END IF; END $fixture$;"
             q(migration.replace(guard.group(),fixture_guard))
+            if num==163:
+                # Only the isolated test target may receive the forward and reverse migrations.
+                rollback=(ROOT/"review-candidates/hf163-integrated-operations/rollback-to-hf162-mis.sql").read_text()
+                assert rollback.count(guard.group())==1
+                denied=q(rollback,check=False)
+                assert denied.returncode and "HF163_TARGET_DENIED" in denied.stderr
+                forward=migration.replace(guard.group(),fixture_guard)
+                reverse=rollback.replace(guard.group(),fixture_guard)
+                duplicate=q(forward,check=False)
+                assert duplicate.returncode and "HF163_BASELINE_DENIED" in duplicate.stderr
+                q(reverse)
+                duplicate=q(reverse,check=False)
+                assert duplicate.returncode and "HF163_BASELINE_DENIED" in duplicate.stderr
+                q(forward)
+                print("HF163_RECOVERY=PASS; both target guards enforced, predecessor restored, repeat transitions denied, candidate reapplied",flush=True)
         q("ALTER ROLE hft_r1_phase1_np_login LOGIN; ALTER ROLE hft_r1_phase1_inventory_np_login LOGIN;")
         source={"sourceTitle":"Synthetic fixture source","summary":{"counts":{"Opening":1,"IN":0,"Out":0,"Current Stock":0,"HFT":0},"candidateCodes":1,"existingCandidateCodes":0,"missingCandidateCodes":1,"blankCodeRows":0,"negativeRows":0,"unmatchedMovements":0},"rows":[{"sheet":"Candidates","row":2,"code":"HF152-DRAFT","name":"Synthetic pending identity","dimensions":"","tracking":"Batch","quantity":"","date":"","location":"","status":"DRAFT — UOM required","detail":"Synthetic candidate","raw":["private fixture"]}]}
         source["sourceHeaders"]={"Opening":["Item Name","Position","Position","Item Status","Qty","Extra","Item Group"]}
@@ -66,8 +81,17 @@ test=r'''
         source["rows"].append({"sheet":"Opening","row":2,"code":"HF152-DRAFT","name":"Synthetic pending identity","dimensions":"","tracking":"Batch","quantity":"2","date":"","location":"","status":"DRAFT","detail":"Synthetic source","raw":["Synthetic pending identity","A","B","Damaged",2,"Extra attribute",0]})
         q("WITH v AS (SELECT '"+json.dumps(source)+"'::jsonb d) INSERT INTO hft_phase1.inventory_source_snapshot(host_entity,host_site,host_warehouse,source_revision,source_id,snapshot_sha256,captured_by,document) SELECT 'HF101-HFT','HF101-SITE','HF101-WH','2026-12-14T00:00:00Z','fixture',encode(sha256(convert_to(d::text,'UTF8')),'hex'),'fixture',d FROM v;")
         trace={"headers":["Item","Code","Batch","Serial","Legacy ID","Condition","Quantity"],"rows":[{"row":4,"name":"Synthetic batch component","code":"HF133-BATCH","batch":"LOT1","serial":"PROPOSED-1","legacy":"LEGACY-1","tracking":"Batch + serial reference","quantity":"1","date":"","location":"","dimensions":"","status":"PROPOSED — NOT ISSUED","detail":"Fixture reference","raw":["Synthetic batch component","HF133-BATCH","LOT1","PROPOSED-1","LEGACY-1","Not checked",1]}]}
-        manifest={"counts":{"SERIAL_REFERENCE":1,"BATCH_REFERENCE":0,"LEGACY_STICKER":0},"coreVerified":True}
-        for typ,num,doc in [("SERIAL_REFERENCE",1,trace),("MANIFEST",0,manifest)]:
+        batch_trace={"headers":["Item","Code","Legacy heading","Shifted value"],"rows":[{"row":4,"name":"Synthetic batch component","code":"HF133-BATCH","legacy":"","raw":["Synthetic batch component","HF133-BATCH",None,"HFT-B3-I000001"],"detail":"Fixture shifted source"}]}
+        legacy_trace={"headers":["Sticker","Name"],"rows":[{"row":2,"name":"Synthetic batch component","code":"","legacy":"HFT-B3-I000001","raw":["HFT-B3-I000001","Synthetic batch component"],"detail":"Fixture no direct link"}]}
+        manifest={"counts":{"SERIAL_REFERENCE":1,"BATCH_REFERENCE":1,"LEGACY_STICKER":1},"coreVerified":True}
+
+        for n,code,legacy in ((5,"HF133-BATCH","HFT-B3-I000002"),(6,"HF133-SERIAL","HFT-B3-I000002"),(7,"HF133-BATCH","HFT-B3-I000004")):
+            batch_trace["rows"].append({"row":n,"name":"Synthetic ref","code":code,"legacy":"","raw":["Synthetic ref",code,None,legacy],"detail":"Synthetic support link"})
+        for n,legacy,direct in ((3,"HFT-B3-I000002","HF133-BATCH"),(4,"HFT-B3-I000003",""),(5,"HFT-B3-I000004","HF133-SERIAL")):
+            legacy_trace["rows"].append({"row":n,"name":"Synthetic sticker","code":direct,"legacy":legacy,"raw":[legacy,"Synthetic sticker"],"detail":"Fixture supplemental sticker"})
+        manifest["counts"]["BATCH_REFERENCE"]=len(batch_trace["rows"])
+        manifest["counts"]["LEGACY_STICKER"]=len(legacy_trace["rows"])
+        for typ,num,doc in [("SERIAL_REFERENCE",1,trace),("BATCH_REFERENCE",1,batch_trace),("LEGACY_STICKER",1,legacy_trace),("MANIFEST",0,manifest)]:
             q("WITH v AS (SELECT '"+json.dumps(doc)+"'::jsonb d) INSERT INTO hft_phase1.inventory_traceability_chunk(host_entity,host_site,host_warehouse,source_revision,source_id,record_type,chunk_no,document,document_sha256,captured_by) SELECT 'HF101-HFT','HF101-SITE','HF101-WH','2026-12-14T00:00:00Z','fixture','"+typ+"',"+str(num)+",d,encode(sha256(convert_to(d::text,'UTF8')),'hex'),'fixture' FROM v;")
         sfg={"sourceTitle":"Synthetic assembly reference","designs":[{"row":6,"status":"DESIGN MASTER","code":"SFG-HF154","name":"Fixture assembly","family":"Fixture","stage":"DESIGN DEFINED","note":"Fixture only"}],"components":[]}
         q("WITH v AS (SELECT '"+json.dumps(sfg)+"'::jsonb d) INSERT INTO hft_phase1.sfg_source_snapshot(host_entity,host_site,host_warehouse,source_revision,source_id,snapshot_sha256,captured_by,document) SELECT 'HF101-HFT','HF101-SITE','HF101-WH','2026-12-14T00:00:00Z','fixture',encode(sha256(convert_to(d::text,'UTF8')),'hex'),'fixture',d FROM v;")
