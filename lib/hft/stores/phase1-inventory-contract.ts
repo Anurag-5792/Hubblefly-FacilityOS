@@ -9,12 +9,39 @@ function id(v:unknown,request=false){if(typeof v!=='string'||!(request?requestUu
 function cursor(v:unknown){return v===''?'':id(v);}
 function lot(v:unknown){if(typeof v!=='string'||v!==''&&!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v))throw Error('HF133_TRACKING_DENIED');return v;}
 function version(v:unknown){if(typeof v!=='string'||!/^(0|[1-9][0-9]{0,18})$/.test(v)||BigInt(v)>9223372036854775807n)throw Error('HF133_ACCOUNT_VERSION_DENIED');return v;}
-export const inventoryReadActions=['CONTEXT','CATALOG','BALANCES','HISTORY','RECONCILE','INVOICES','CUSTODY','MOVEMENT_PHOTO'] as const;
+export const inventoryReadActions=['BUILD_PLAN','SHIP_PLAN','CONTEXT','CATALOG','BALANCES','HISTORY','RECONCILE','INVOICES','CUSTODY','MOVEMENT_PHOTO'] as const;
 export function parseInventoryCommand(raw:unknown):InventoryCommand{
  const p=object(raw),action=p.action;
  if(action==='CONTEXT'){exactKeys(p,['action']);return {action};}
  const scope={hostEntity:identifier(p.hostEntity),hostSite:identifier(p.hostSite),hostWarehouse:identifier(p.hostWarehouse)};
  const common=['action','hostEntity','hostSite','hostWarehouse'];
+ if(action==='BUILD_PLAN'||action==='SHIP_PLAN'||action==='BUILD'||action==='SHIP'){
+  const build=action==='BUILD'||action==='BUILD_PLAN';
+  const keys=[...common,'code','revision',...(build?['units']:[])];
+  const command:InventoryCommand={...scope,action,code:identifier(p.code),revision:build?id(p.revision):version(p.revision)};
+  if(build){
+   if(typeof p.units!=='string'||!/^[1-9][0-9]{0,6}$/.test(p.units))throw Error('HF165_UNITS');
+   command.units=p.units;
+  }
+  if(action==='BUILD_PLAN'||action==='SHIP_PLAN'){exactKeys(p,keys);return command;}
+  exactKeys(p,[...keys,'kind','requestId','picks',...(build?['reference','locationId','batch','serial']:[])]);
+  if(p.kind!=='INVENTORY'||typeof p.picks!=='string'||p.picks.length>140000)throw Error('HF165_INPUT');
+  const picks:unknown=JSON.parse(p.picks);
+  if(!Array.isArray(picks)||!picks.length||picks.length>512)throw Error('HF165_PICKS');
+  command.kind='INVENTORY';command.requestId=id(p.requestId,true);
+  command.picks=JSON.stringify(picks.map((raw:unknown)=>{
+   const q=object(raw);exactKeys(q,['line','accountId','version','quantity']);
+   const quantityMicro=parseQuantity(text(q.quantity,24));
+   if(typeof q.line!=='string'||!/^[1-9][0-9]{0,2}$/.test(q.line)||quantityMicro<=0n)throw Error('HF165_PICKS');
+   return {line:q.line,accountId:id(q.accountId),version:version(q.version),quantityMicro:String(quantityMicro)};
+  }));
+  if(build){
+   const reference=text(p.reference,64).trim().toUpperCase();
+   if(!/^[A-Z0-9][A-Z0-9._:/-]{1,63}$/.test(reference))throw Error('HF165_OUTPUT');
+   return {...command,reference,locationId:identifier(p.locationId),batch:lot(p.batch),serial:lot(p.serial)};
+  }
+  return command;
+ }
  if(action==='CATALOG'){exactKeys(p,[...common,'query']);return {action,...scope,query:text(p.query,80,true)};}
  if(action==='BALANCES'){exactKeys(p,[...common,'query','locationId','after']);return {action,...scope,query:text(p.query,80,true),locationId:p.locationId===''?'':identifier(p.locationId),after:cursor(p.after)};}
  if(action==='HISTORY'||action==='INVOICES'||action==='CUSTODY'){exactKeys(p,[...common,'query','after']);return {action,...scope,query:text(p.query,80,true),after:cursor(p.after)};}

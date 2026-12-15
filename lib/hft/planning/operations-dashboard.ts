@@ -36,7 +36,7 @@ export function grid(width:number,height:number,count:number){
 }
 export const fmt=(n:number)=>n.toLocaleString('en-IN');
 export const quantity=(n:string)=>formatSignedQuantity(BigInt(n));
-export const moveLabel=(kind:string)=>({OPENING:'Opening',RECEIVE:'Inward',ISSUE:'Outward',RETURN:'Return',TRANSFER:'Transfer out / local',WAREHOUSE_TRANSFER_IN:'Transfer in',COUNT_ADJUSTMENT:'Adjustment'} as Record<string,string>)[kind]??kind.replaceAll('_',' ');
+export const moveLabel=(kind:string)=>({BUILD:'Assembly',SHIP:'Shipment',ASSEMBLE:'Assembly output',CONSUME:'Parts consumed',DISPATCH:'External dispatch',OPENING:'Opening',RECEIVE:'Inward',ISSUE:'Outward',RETURN:'Return',TRANSFER:'Transfer out / local',WAREHOUSE_TRANSFER_IN:'Transfer in',COUNT_ADJUSTMENT:'Adjustment'} as Record<string,string>)[kind]??kind.replaceAll('_',' ');
 export const sources=[['Opening','Opening'],['IN','Inward'],['Out','Outward'],['HFT','HFT'],['Current Stock','Current'],['SERIAL_REFERENCE','Serial references'],['BATCH_REFERENCE','Batch references'],['LEGACY_STICKER','Legacy stickers']] as const;
 export const accountLabels=['Available','In custody','Damaged / quarantine'];
 export const amounts=(x:Summary['stockByUom'][number])=>[x.availableMicro,x.custodyMicro,x.exceptionMicro];

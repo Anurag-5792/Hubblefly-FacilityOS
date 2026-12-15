@@ -1,0 +1,31 @@
+.dialog{width:min(760px,96vw);max-height:94dvh;overflow:auto;border:1px solid #d3deeb;border-radius:16px;padding:0;background:#f5f8fc;color:#132e4d;box-shadow:0 18px 70px #071c3940;overflow-wrap:anywhere}
+.dialog::backdrop{background:#051c37a6}
+.dialog h2,.dialog h3,.dialog p{margin:0;line-height:1.45}
+.dialog h2{font-size:1.16rem;color:white}
+.dialog h3{font-size:1rem}
+.dialog p,.dialog small{font-size:.86rem}
+.dialog header,.dialog footer,.row,.title,.confirm{display:flex;justify-content:space-between;gap:.9rem;align-items:center;flex-wrap:wrap}
+.dialog header,.dialog footer{padding:1rem 1.3rem;position:sticky;z-index:1}
+.dialog header{background:#12345b;color:white;top:0;border-top:4px solid #ef7d32}
+.dialog footer{bottom:0;background:white;border-top:1px solid #dbe3ed}
+.body{display:grid;gap:1rem;padding:1.2rem}
+.dialog button,.dialog input,.dialog select{border:1px solid #bacade;border-radius:.45rem;background:white;color:#12345b;font:inherit;padding:.55rem .65rem;min-width:0}
+.dialog button{font-weight:650;cursor:pointer}
+.dialog button:hover:enabled{background:#e4f0fd}
+.dialog button:disabled{opacity:.55;cursor:default}
+.dialog button.primary{color:white;background:#154e81;border-color:#154e81}
+.dialog button.primary:hover:enabled{background:#0e355c}
+.dialog input[type=checkbox]{width:1.15rem;height:1.15rem;accent-color:#165782;flex-shrink:0}
+.row{justify-content:flex-start;align-items:flex-end}
+.row label{display:grid;gap:.35rem;flex:1 1 200px;font-size:.87rem}
+.line,.output{display:grid;gap:.6rem;border:1px solid #d6e2ee;background:white;padding:1rem;border-radius:.75rem}
+.output{background:#e7f3fb}
+.line small{color:#526678}
+.title b{color:#145279;background:#e5f2fa;border-radius:.35rem;padding:.3rem .6rem}
+.pick{display:grid;gap:.75rem;grid-template-columns:1fr auto minmax(60px,110px);align-items:center;font-size:.875rem;padding-top:.5rem;border-top:1px solid #e3e8ef}
+.pick input{justify-self:stretch}
+.pick input[type=checkbox]{justify-self:end}
+.confirm{flex-wrap:nowrap;justify-content:flex-start;flex:1 1 280px;font-size:.875rem}
+.warn,.note{background:#fff2dc;color:#833c0c;line-height:1.35;padding:.7rem;border-radius:.45rem}
+.dialog p.note{padding:.9rem 1.2rem}
+@media(max-width:540px){.body{padding:.8rem}.dialog footer{gap:.6rem;padding:.8rem}.dialog footer button{width:100%}.pick{grid-template-columns:1fr auto}.pick small{grid-row:2}.pick input{grid-column:2;grid-row:1 / span 2;width:5rem}.dialog header{position:static}.dialog h2{font-size:1rem}.line{padding:.7rem}}
