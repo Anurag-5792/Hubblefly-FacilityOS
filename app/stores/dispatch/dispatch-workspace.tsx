@@ -2,7 +2,7 @@
 import {challanCheck,type InvoiceLink,type IssuedChallan} from '../../../lib/hft/stores/challan';
 import DispatchReport from './dispatch-report';
 import WayPanel,{WayBadge,WaySummary,due} from './eway-panel';
-import {istNow,linkedReference,linkCommand,type LinkedWay,type WayReference} from '../../../lib/hft/stores/eway';
+import {istNow,linkedReference,linkCommand,eventCommand,wayStatus,type WayEvent,type LinkedWay,type WayReference} from '../../../lib/hft/stores/eway';
 import {ChallanPrint,TaxInputs,DraftTotals,ChallanReview} from './challan';
 import {InvoiceIntake,SourceFacts} from '../invoice-intake';
 import intake from '../invoice-intake.module.css';
@@ -21,11 +21,13 @@ import {downloadWorkbook} from '../../masters/direct/workbook-download';
 import s from '../../administration.module.css';
 type Scope={legalEntityId:string;siteId:string;warehouseId:string};
 type Item={code:string;description:string;productVersion:string;uom:string;tracking:string};
-type Saved={code:string;record:{eway?:LinkedWay;source?:Omit<Original,'body'>&{requestId:string};revision:number;state:'DRAFT'|'DISPATCHED'|'LOCKED'|'CHALLAN_READY';invoice?:InvoiceLink;challanId?:string;stockChanged:boolean;challan?:IssuedChallan;releaseId?:string;releasedAt?:string;picks?:PostedLine[];externalEwayBillStatus:string;document:Omit<DispatchDocument,'lines'>&{lines:(DispatchLine&{itemName:string;tracking:string})[]}}};
+type Saved={code:string;record:{eway?:LinkedWay;ewayHistory?:LinkedWay[];source?:Omit<Original,'body'>&{requestId:string};revision:number;state:'DRAFT'|'DISPATCHED'|'LOCKED'|'CHALLAN_READY';invoice?:InvoiceLink;challanId?:string;stockChanged:boolean;challan?:IssuedChallan;releaseId?:string;releasedAt?:string;picks?:PostedLine[];externalEwayBillStatus:string;document:Omit<DispatchDocument,'lines'>&{lines:(DispatchLine&{itemName:string;tracking:string})[]}}};
 type Pending={attachment?:boolean;requestId:string;hostEntity:string;hostSite:string;hostWarehouse:string;actorEntity?:string;actorEmployee?:string;command?:{code:string;expectedVersion:string;payload:string}};
 type Change='LOCK_INVOICE'|'CREATE_CHALLAN';
 const stage=(payload:string)=>{const t=JSON.parse(payload).transition;return t==='LOCK_INVOICE'?'LOCKED':t==='CREATE_CHALLAN'?'CHALLAN_READY':'DRAFT';};
 const notes:Record<string,string>={
+ HF176_EVENT_STALE:'This reference changed or was closed. Reopen the latest invoice.',
+ HF176_EVENT_INPUT:'Check the type of update, dates and locked invoice details.',
  HF174_EWAY_INPUT:'Check the reference and timestamps.',
  HF174_EWAY_BINDING:'The invoice or revision differs. Close this window and refresh the register.',
  HF174_EWAY_TIME:'Check the issue and expiry times in IST.',
@@ -107,9 +109,9 @@ export default function DispatchWorkspace(){
   }catch{setMessage('Original file could not be verified. Refresh and retry.');}
   finally{lock.current=false;if(mounted.current)setBusy(false);}
  }
- async function recordWay(ref:WayReference,id:string){
+ async function recordWay(ref:WayReference|WayEvent,id:string){
   if(!way||!params||!ctx||!canPost||ctx.expiresAt<=Date.now()/1000||pending||lock.current)throw Error('Refresh the register before recording a bill.');
-  const command=linkCommand(way.record,way.code,params,ref,id);
+  const command='event' in ref?eventCommand(way.record,way.code,params,ref,id):linkCommand(way.record,way.code,params,ref,id);
   lock.current=true;setBusy(true);
   try{
    let result;
@@ -120,9 +122,10 @@ export default function DispatchWorkspace(){
     try{result=await post('/api/hft/phase1-direct',{action:'RECONCILE',...params,requestId:id});}
     catch{throw Error('Save unconfirmed. Refresh and search for the bill before retrying.');}
    }
-   const confirmed=linkedReference({...way.record,eway:result?.after});
+   const history=way.record.ewayHistory??(way.record.eway?[way.record.eway]:[]);
+   const confirmed=result?.after&&linkedReference({...way.record,eway:result.after,ewayHistory:[...history,result.after]});
    if(result?.state!=='COMMITTED'||result.requestId!==id||result.code!==way.code||result.kind!==command.kind||result.action!==command.action||
-     !confirmed||confirmed.requestId!==id||confirmed.number!==ref.number||confirmed.method!==ref.method||confirmed.issuedAt!==ref.issuedAt||confirmed.validUntil!==ref.validUntil)
+     !confirmed||('event' in ref&&(confirmed.event!==ref.event||confirmed.reason!==ref.reason.trim()||confirmed.reference!==ref.reference.trim()))||confirmed.requestId!==id||confirmed.number!==ref.number||confirmed.method!==ref.method||confirmed.issuedAt!==ref.issuedAt||confirmed.validUntil!==ref.validUntil)
     throw Error('Save unconfirmed. Refresh and search for the bill before retrying.');
    if(mounted.current){setWay(null);setNow(istNow());setRefresh(n=>n+1);}
   }finally{lock.current=false;if(mounted.current)setBusy(false);}
@@ -192,8 +195,8 @@ export default function DispatchWorkspace(){
  function exportReceipt(x:Saved){
   const d=x.record.document;
   if(!x.record.picks?.length||!x.record.releaseId)return;
-  downloadWorkbook('HFT-OS-Dispatch-'+x.code,['Status','Stock posting ID','Posted at','Draft reference','Revision','Document type','Invoice no.','Invoice date','Locked revision','Invoice lock ID','Challan no.','Challan date','From','To','Destination','Transport mode','Vehicle','External e-way bill reference (unverified)','EWB issued IST','EWB expires IST','Line','Item name','Item code','Version','Quantity','UOM','Bin','Batch','Serial','Movement ID'],
-    x.record.picks.map(l=>['DISPATCHED - INTERNAL STOCK RECORD',x.record.releaseId!,x.record.releasedAt??'',x.code,String(x.record.revision),d.documentType,d.documentNumber,d.documentDate,x.record.invoice?.revision??'',x.record.invoice?.lockId??'',x.record.challan?.number??'',x.record.challan?.date??'',d.consignorName,d.consigneeName,d.consigneeAddress,d.transportMode,d.vehicleNo,linkedReference(x.record)?.number||d.ewayBillNo,linkedReference(x.record)?.issuedAt||d.ewayBillDate,linkedReference(x.record)?.validUntil||d.ewayBillValidUntil,String(l.line),l.name,l.code,l.productVersion,humanQty(l.quantityMicro),l.uom,l.locationId,l.batch,l.serial,l.requestId]));
+  downloadWorkbook('HFT-OS-Dispatch-'+x.code,['Status','Stock posting ID','Posted at','Draft reference','Revision','Document type','Invoice no.','Invoice date','Locked revision','Invoice lock ID','Challan no.','Challan date','From','To','Destination','Transport mode','Vehicle','External e-way bill reference (unverified)','EWB issued IST','EWB expires IST','EWB status','Line','Item name','Item code','Version','Quantity','UOM','Bin','Batch','Serial','Movement ID'],
+    x.record.picks.map(l=>['DISPATCHED - INTERNAL STOCK RECORD',x.record.releaseId!,x.record.releasedAt??'',x.code,String(x.record.revision),d.documentType,d.documentNumber,d.documentDate,x.record.invoice?.revision??'',x.record.invoice?.lockId??'',x.record.challan?.number??'',x.record.challan?.date??'',d.consignorName,d.consigneeName,d.consigneeAddress,d.transportMode,d.vehicleNo,linkedReference(x.record)?.number||d.ewayBillNo,linkedReference(x.record)?.issuedAt||d.ewayBillDate,linkedReference(x.record)?.validUntil||d.ewayBillValidUntil,wayStatus(x.record),String(l.line),l.name,l.code,l.productVersion,humanQty(l.quantityMicro),l.uom,l.locationId,l.batch,l.serial,l.requestId]));
  }
  function exportDraft(x:Saved){const d=x.record.document,keys=Object.keys(documentFields) as DraftField[];downloadWorkbook('HFT-OS-Dispatch-DRAFT-'+x.code,['Status','Reference','Revision',...keys.map(k=>titles[k]),'Separate freight (invoice)','Item name','Item code','Version','UOM','Tracking','Quantity','HSN','Taxable value','Tax details','Planned batch','Planned serial'],d.lines.map(l=>['DRAFT - NOT FOR TRANSPORT',x.code,String(x.record.revision),...keys.map(k=>d[k]),d.freight??'',l.itemName,l.itemCode,l.productVersion,l.uom,l.tracking,l.quantity,l.hsn,l.taxableValue,l.taxDetails,l.batch,l.serial]));}
  const disabled=busy||!!pending;
@@ -202,12 +205,12 @@ export default function DispatchWorkspace(){
  {ctx&&scope&&<><section className="panel"><label>Warehouse<select value={selected} disabled={busy||editing} onChange={e=>{setRows([]);setItems([]);setCanPost(false);setSelected(e.target.value);setEditor(null);setCapture(null);setChecked(false);setOffset(0);}}>{scopes.map(x=><option key={key(x)} value={key(x)}>{x.legalEntityId} / {x.siteId} / {x.warehouseId}</option>)}</select></label>
  {pending&&<div className={s.notice}>Original request requires confirmation. <button type="button" disabled={busy||pending.hostEntity!==he||pending.hostSite!==hs||pending.hostWarehouse!==hw} onClick={()=>void reconcile()}>Confirm / retry original document save</button>{!pending.command&&<button type="button" disabled={busy||pending.hostEntity!==he||pending.hostSite!==hs||pending.hostWarehouse!==hw} onClick={()=>void discardLegacy()}>Clear legacy tracking after verification</button>}</div>}
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();setFilter(query.trim());setOffset(0);setRefresh(x=>x+1);}}><label>Search invoice, IRN, challan, consignee or e-way bill<input value={query} maxLength={80} onChange={e=>setQuery(e.target.value)}/></label><button>Search / refresh</button></form>
- {report&&params&&<DispatchReport key={selected} scope={params} read={readDispatch} close={()=>showReport(false)} openInvoice={code=>{
+ {report&&params&&<DispatchReport key={'report:'+selected} scope={params} read={readDispatch} close={()=>showReport(false)} openInvoice={code=>{
   showReport(false);setFilter(code);setQuery(code);setOffset(0);setRefresh(n=>n+1);
  }}/>}
  {way&&params&&<WayPanel key={selected+way.code+way.record.revision} row={way} scope={params} canPost={canPost} busy={busy} close={()=>setWay(null)} save={recordWay}/>}
  <WaySummary rows={rows} now={now} focus={focus} onFocus={setFocus}/>
- {canPost&&!editing&&<InvoiceIntake key={selected} disabled={disabled} onRead={readInvoice} lookup={lookup}/>}
+ {canPost&&!editing&&<InvoiceIntake key={'intake:'+selected} disabled={disabled} onRead={readInvoice} lookup={lookup}/>}
  <div className={s.actions}>
  <button type="button" disabled={disabled||editing} onClick={()=>showReport(true)}>Find serial / Accounts report</button>
  {canPost&&!editing&&<button type="button" disabled={disabled} onClick={beginInvoice}>Enter from paper</button>}</div>

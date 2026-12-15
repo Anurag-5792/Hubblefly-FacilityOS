@@ -267,6 +267,36 @@ try{
   byNumber.rows[0].record=fresh;
   assert.equal(receipt.invoice.number,payload.documentNumber);
   assert.deepEqual((await admin(owner,{...lookup,query:payload.documentNumber})).rows,byNumber.rows);
+  const correction={action:'DISPATCH_EWAY_EVENT',kind:'DISPATCH_EWAY_EVENT',...scope,code,lockId:receipt.invoice.lockId,
+   requestId:randomUUID(),previousId:external.requestId,expectedVersion:'3',event:'CORRECT',reference:'Accounts test record',reason:'Wrong number in entry',
+   issuedAt:external.issuedAt,validUntil:external.validUntil,number:'83345678901'+index};
+  assert.throws(()=>admin(owner,{...correction,reason:''}));
+  await assert.rejects(()=>admin(other,{...correction,hostWarehouse:'HF141-WH'}),/HF132_ACCESS_DENIED/);
+  await assert.rejects(()=>admin(owner,{...correction,number:extra.number}),/HF174_EWAY_DUPLICATE/);
+  await assert.rejects(()=>admin(owner,{...correction,number:external.number}),/HF176_EVENT_INPUT/);
+  await assert.rejects(()=>admin(owner,{...correction,expectedVersion:'2'}),/HF176_EVENT_STALE/);
+  const corrected=await admin(owner,correction);
+  assert.deepEqual(await admin(owner,correction),corrected);
+  assert.deepEqual(corrected.before,fresh.eway);
+  assert.equal(corrected.after.sequence,1);
+  await assert.rejects(()=>admin(owner,{...correction,requestId:randomUUID()}),/HF176_EVENT_STALE/);
+  await assert.rejects(()=>admin(owner,{...correction,reason:'Conflicting report'}),/HF132_REQUEST_CONFLICT/);
+  const extend={...correction,event:'EXTEND',previousId:correction.requestId,requestId:randomUUID(),reason:'External extension confirmed'};
+  await assert.rejects(()=>admin(owner,extend),/HF176_EVENT_INPUT/);
+  extend.validUntil='2026-10-04T00:00:00';
+  const extended=await admin(other,extend);
+  const cancel={...extend,event:'CANCEL',previousId:extend.requestId,requestId:randomUUID(),reason:'External cancellation reported'};
+  const cancelled=await admin(owner,cancel);
+  assert.equal(cancelled.after.sequence,3);assert.equal(cancelled.after.rootId,external.requestId);
+  await assert.rejects(()=>admin(owner,{...extend,previousId:cancel.requestId,requestId:randomUUID()}),/HF176_EVENT_STALE/);
+  for(const query of [external.number,correction.number]){
+   const h=(await admin(owner,{...lookup,query})).rows[0].record;
+   assert.deepEqual(h.ewayHistory,[fresh.eway,corrected.after,extended.after,cancelled.after]);
+   assert.deepEqual(h.eway,cancelled.after);assert.deepEqual(h.document,receipt.document);
+   assert.deepEqual(h.challan,posted.challan);assert.deepEqual(h.picks,receipt.picks);
+  }
+  assert.deepEqual(await balances(owner),snapshot);
+  console.log('HF176_HISTORY=PASS correction, extension, cancellation, replay, duplicate and stale rejection, retained stock');
   assert.equal(verifiedChallan({...receipt,invoice:{...receipt.invoice,lockId:'other'}},code,nativeScope),null);
   assert.deepEqual(verifiedChallan(receipt,code,nativeScope),posted.challan);
   assert.equal(verifiedChallan(receipt,code,{...nativeScope,warehouseId:'OTHER'}),null);

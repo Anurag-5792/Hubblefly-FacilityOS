@@ -42,7 +42,7 @@ test=r'''
         req=str(uuid.uuid4());event={"requestId":req,"after":snapshot,"actorSubject":"HF101-OWNER-SUB","actorSessionId":"FIXTURE","reason":"Synthetic destination owner"}
         q("BEGIN; INSERT INTO hft_app_roles.assignment VALUES('HF101-HFT','HF101-SITE','HF136-WH','HF101-OWNER',1,'"+json.dumps(snapshot)+"'); INSERT INTO hft_app_roles.assignment_event(request_id,legal_entity_id,site_id,warehouse_id,employee_id,revision,event,event_sha256) VALUES('"+req+"','HF101-HFT','HF101-SITE','HF136-WH','HF101-OWNER',1,'"+json.dumps(event)+"',repeat('a',64)); COMMIT;")
         oid=q("SELECT oid FROM pg_database WHERE datname=current_database();").stdout.strip()
-        for num,path in [(132,"hf132-phase1-direct/10-phase1-direct.sql"),(133,"hf133-phase1-inventory/10-direct-inventory.sql"),(134,"hf134-phase1-receiving/20-direct-receiving.sql"),(135,"hf135-phase1-custody/30-direct-custody.sql"),(136,"hf136-phase1-transfer/40-warehouse-transfer.sql"),(137,"hf137-phase1-serial/50-serial-reconciliation.sql"),(138,"hf138-phase1-stock-masters/60-stock-masters.sql"),(139,"hf139-phase1-planning/70-direct-planning.sql"),(141,"hf141-phase1-master-lifecycle/80-master-lifecycle.sql"),(142,"hf142-phase1-shared-custody/90-shared-custody.sql"),(145,"hf145-combined-tracking/100-combined-tracking.sql"),(147,"hf147-scoped-stores/110-scoped-stores.sql"),(149,"hf149-shared-role-sets/120-shared-role-sets.sql"),(150,"hf150-shared-qr/130-shared-qr.sql"),(152,"hf152-inventory-source/140-inventory-source.sql"),(154,"hf154-sfg-management/150-sfg-management.sql"),(155,"hf155-source-attributes/160-source-attributes.sql"),(156,"hf156-dispatch-documents/170-dispatch-document-drafts.sql"),(157,"hf157-operational-corrections/180-operational-read-scope.sql"),(158,"hf158-operational-review/190-master-availability-and-contacts.sql"),(159,"hf159-movement-evidence/200-movement-evidence.sql"),(160,"hf160-operational-workflow/210-item-opening-cutover.sql"),(161,"hf161-complete-inventory-reference/220-traceability-reference.sql"),(162,"hf162-supplier-operations-mis/230-supplier-operations-mis.sql"),(163,"hf163-integrated-operations/240-integrated-operations.sql"),(165,"hf165-assembly-dispatch/250-assembly-dispatch.sql"),(167,"hf167-delivery-challan/260-delivery-challan.sql"),(168,"hf168-invoice-challan/270-invoice-challan.sql"),(169,"hf169-accounts-invoice/280-accounts-invoice.sql"),(170,"hf170-opening-review/290-opening-review.sql"),(173,"hf173-bom-review/300-bom-review.sql"),(174,"hf174-dispatch-eway/310-dispatch-eway.sql")]:
+        for num,path in [(132,"hf132-phase1-direct/10-phase1-direct.sql"),(133,"hf133-phase1-inventory/10-direct-inventory.sql"),(134,"hf134-phase1-receiving/20-direct-receiving.sql"),(135,"hf135-phase1-custody/30-direct-custody.sql"),(136,"hf136-phase1-transfer/40-warehouse-transfer.sql"),(137,"hf137-phase1-serial/50-serial-reconciliation.sql"),(138,"hf138-phase1-stock-masters/60-stock-masters.sql"),(139,"hf139-phase1-planning/70-direct-planning.sql"),(141,"hf141-phase1-master-lifecycle/80-master-lifecycle.sql"),(142,"hf142-phase1-shared-custody/90-shared-custody.sql"),(145,"hf145-combined-tracking/100-combined-tracking.sql"),(147,"hf147-scoped-stores/110-scoped-stores.sql"),(149,"hf149-shared-role-sets/120-shared-role-sets.sql"),(150,"hf150-shared-qr/130-shared-qr.sql"),(152,"hf152-inventory-source/140-inventory-source.sql"),(154,"hf154-sfg-management/150-sfg-management.sql"),(155,"hf155-source-attributes/160-source-attributes.sql"),(156,"hf156-dispatch-documents/170-dispatch-document-drafts.sql"),(157,"hf157-operational-corrections/180-operational-read-scope.sql"),(158,"hf158-operational-review/190-master-availability-and-contacts.sql"),(159,"hf159-movement-evidence/200-movement-evidence.sql"),(160,"hf160-operational-workflow/210-item-opening-cutover.sql"),(161,"hf161-complete-inventory-reference/220-traceability-reference.sql"),(162,"hf162-supplier-operations-mis/230-supplier-operations-mis.sql"),(163,"hf163-integrated-operations/240-integrated-operations.sql"),(165,"hf165-assembly-dispatch/250-assembly-dispatch.sql"),(167,"hf167-delivery-challan/260-delivery-challan.sql"),(168,"hf168-invoice-challan/270-invoice-challan.sql"),(169,"hf169-accounts-invoice/280-accounts-invoice.sql"),(170,"hf170-opening-review/290-opening-review.sql"),(173,"hf173-bom-review/300-bom-review.sql"),(174,"hf174-dispatch-eway/310-dispatch-eway.sql"),(176,"hf176-receiving-eway/320-receiving-eway.sql")]:
             if num==145:
                 q("CREATE ROLE hft_r1_qr_media_owner NOLOGIN NOINHERIT; CREATE ROLE hft_r1_qr_media_np_login LOGIN NOINHERIT; GRANT CREATE ON DATABASE "+DB+" TO hft_r1_qr_media_owner;")
                 q("""GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login TO hft_r1_qr_media_owner;
@@ -74,7 +74,18 @@ test=r'''
             assert guard is not None and migration.count(guard.group())==1
             assert q("SELECT current_database();").stdout.strip()==DB
             fixture_guard="DO $fixture$ BEGIN IF current_database()<> '"+DB+"' OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>'"+oid+"' OR current_setting('server_version_num')<>'180007' THEN RAISE EXCEPTION 'HF133_FIXTURE_TARGET_DENIED'; END IF; END $fixture$;"
-            if num==174:
+            if num==176:
+                reverse176=(ROOT/"review-candidates/hf176-receiving-eway/rollback-to-hf175.sql").read_text()
+                assert guard.group() in reverse176 and 'HF176_TARGET_DENIED' in q(reverse176,check=False).stderr
+                hf176reverse=reverse176.replace(guard.group(),fixture_guard)
+                hf176forward=migration.replace(guard.group(),fixture_guard)
+                q(hf176forward)
+                assert "HF176_BASELINE_DENIED" in q(hf176forward,check=False).stderr
+                q(hf176reverse)
+                assert "HF176_BASELINE_DENIED" in q(hf176reverse,check=False).stderr
+                q(hf176forward)
+                print("HF176_RECOVERY=PASS",flush=True)
+            elif num==174:
                 reverse174=(ROOT/"review-candidates/hf174-dispatch-eway/rollback-to-hf173.sql").read_text()
                 assert guard.group() in reverse174 and 'HF174_TARGET_DENIED' in q(reverse174,check=False).stderr
                 hf174reverse=reverse174.replace(guard.group(),fixture_guard)
@@ -335,9 +346,11 @@ test=r'''
         assert 'HF132_AUDIT_IMMUTABLE' in q("UPDATE hft_phase1.opening_review SET document='{}';",check=False).stderr
         assert 'permission denied' in q("SELECT * FROM hft_phase1.opening_review;",user="hft_r1_phase1_np_login",check=False).stderr
         assert "HF170_BASELINE_DENIED" in q(hf170reverse,check=False).stderr
+        q(hf176reverse)
         q(hf174reverse)
         assert "HF170_HAS_ACTIVITY" in q(hf170reverse,check=False).stderr
         q(hf174forward)
+        q(hf176forward)
         worker=subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/hf165_assembly_dispatch_worker.mjs")],input=json.dumps({"db":DB,"oid":oid,"socket":socket_dir}),text=True,capture_output=True,cwd=ROOT,timeout=120)
         print(worker.stdout,flush=True)
         if worker.returncode:raise RuntimeError(worker.stderr[-6500:])
@@ -347,7 +360,8 @@ test=r'''
         assert q("SELECT count(*) FROM hft_phase1_inventory.operation WHERE action IN('BUILD','SHIP')").stdout.strip()=="4"
         assert q("SELECT count(DISTINCT result->'challan'->>'number') FROM hft_phase1_inventory.operation WHERE action='SHIP'").stdout.strip()=="3"
         assert q("SELECT count(DISTINCT result->'challan'->>'invoiceLockId') FROM hft_phase1_inventory.operation WHERE action='SHIP'").stdout.strip()=="3"
-        assert "HF174_HAS_ACTIVITY" in q(hf174reverse,check=False).stderr
+        assert "HF176_HAS_ACTIVITY" in q(hf176reverse,check=False).stderr
+        assert "HF174_BASELINE_DENIED" in q(hf174reverse,check=False).stderr
         assert q("SELECT count(*) FROM hft_phase1.operation WHERE result->>'kind'='DISPATCH_EWAY' AND result->'after'->>'status'='EXTERNAL_UNVERIFIED'").stdout.strip()=="3"
         assert "HF169_BASELINE_DENIED" in q(hf169reverse,check=False).stderr
         assert q("SELECT count(*) FROM hft_phase1.operation WHERE invoice_attachment IS NOT NULL AND encode(sha256(invoice_attachment),'hex')=result->'after'->'source'->>'sha256';").stdout.strip()=="1"

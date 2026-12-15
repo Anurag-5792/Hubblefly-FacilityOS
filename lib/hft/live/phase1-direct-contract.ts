@@ -50,6 +50,18 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
   return {action,...scope,requestId:p.requestId,code:identifier(p.code)};
  }
  if(action==='DISPATCH_DRAFT_LIST'){exactKeys(p,[...common,'query','offset']);if(typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,query:text(p.query,80,true),offset:p.offset};}
+ if(action==='DISPATCH_EWAY_EVENT'){
+  const fields=['kind','requestId','expectedVersion','code','lockId','previousId','event','reason','reference','number','issuedAt','validUntil'];
+  exactKeys(p,[...common,...fields]);
+  const x:DirectCommand={action,...scope};
+  for(const key of fields)x[key]=text(p[key],key==='code'?128:key==='reason'?300:key==='reference'?120:64);
+  const stamp=/^20\d{2}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
+  if(x.kind!==action||!uuid.test(x.requestId)||!uuid.test(x.lockId)||!uuid.test(x.previousId)||identifier(x.code)!==x.code||
+     !/^[1-9]\d{0,6}$/.test(x.expectedVersion)||!['CORRECT','EXTEND','CANCEL'].includes(x.event)||
+     x.reason.trim().length<5||x.reference.trim().length<2||!/^[1-9]\d{11}$/.test(x.number)||!stamp.test(x.issuedAt)||!stamp.test(x.validUntil))
+    throw Error('HF132_INPUT_DENIED');
+  return x;
+ }
  if(action==='DISPATCH_EWAY_LINK'){
   const fields=['kind','requestId','expectedVersion','code','lockId','irn','invoiceNumber','invoiceDate','number','issuedAt','validUntil','method'];
   exactKeys(p,[...common,...fields]);

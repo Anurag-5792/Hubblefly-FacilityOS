@@ -2,8 +2,9 @@ import type {DispatchDocument} from './dispatch-document.ts';
 import {freightPaise,valueLine,type InvoiceLink} from './challan.ts';
 
 export type WayReference={number:string;issuedAt:string;validUntil:string;method:'JSON'|'ENTRY'};
-export type LinkedWay=WayReference&{invoiceNumber:string;invoiceDate:string;irn:string;lockId:string;status:'EXTERNAL_UNVERIFIED';recordedAt:string;recordedBy:string;employer:string;requestId:string};
-export type WayRecord={invoice?:InvoiceLink;revision:number;state:string;document:DispatchDocument;source?:{irn:string};eway?:LinkedWay};
+export type WayEvent=WayReference&{event:'CORRECT'|'EXTEND'|'CANCEL';reference:string;reason:string};
+export type LinkedWay=WayReference&Partial<WayEvent>&{sequence?:number;previousId?:string;rootId?:string;invoiceNumber:string;invoiceDate:string;irn:string;lockId:string;status:'EXTERNAL_UNVERIFIED';recordedAt:string;recordedBy:string;employer:string;requestId:string};
+export type WayRecord={invoice?:InvoiceLink;revision:number;state:string;document:DispatchDocument;source?:{irn:string};eway?:LinkedWay;ewayHistory?:LinkedWay[]};
 export type Route={distance:string;vehicleType:string;vehicle:string;transporterId:string;transporterName:string;documentNo:string;documentDate:string;fromPlace:string;fromPin:string;toPlace:string;toPin:string;toState:string};
 export const newRoute=(d:DispatchDocument):Route=>({
  distance:'',vehicleType:'',vehicle:d.vehicleNo,transporterId:d.transporterId,transporterName:d.transporterName,
@@ -34,16 +35,48 @@ export function checkReference(r:WayRecord,x:WayReference,now=istNow()){
     (d.ewayBillValidUntil&&d.ewayBillValidUntil!==x.validUntil.slice(0,10)))return 'This reference differs from the locked invoice.';
  return '';
 }
+function consistent(r:WayRecord,x:LinkedWay,previous?:LinkedWay){
+ const i=r.invoice;
+ if(!i||x.status!=='EXTERNAL_UNVERIFIED'||x.lockId!==i.lockId||x.invoiceNumber!==i.number||x.invoiceDate!==i.date||
+    x.irn!==(r.source?.irn??''))return false;
+ if(!previous)return !x.event&&!x.sequence&&!checkReference(r,x,'2099-12-31T23:59:59');
+ return !!x.event&&x.method==='ENTRY'&&x.previousId===previous.requestId&&x.sequence===(previous.sequence??0)+1&&
+  x.rootId===(previous.rootId??previous.requestId)&&!eventError(r,previous,x as WayEvent,'2099-12-31T23:59:59');
+}
+function eventError(r:WayRecord,prior:LinkedWay,next:WayEvent,now:string){
+ if(prior.event==='CANCEL'||!['CORRECT','EXTEND','CANCEL'].includes(next.event))return 'This reference is closed.';
+ if((next.reason?.trim().length??0)<5||(next.reference?.trim().length??0)<2)return 'Add an Accounts reference and a reason of at least five characters.';
+ const same=next.number===prior.number&&next.issuedAt===prior.issuedAt;
+ if(next.event==='CORRECT'&&same&&prior.validUntil===next.validUntil)return 'Change at least one value to correct the entry.';
+ if(next.event!=='CORRECT'&&!same)return 'Keep the current bill number and issue time.';
+ if(next.event==='EXTEND'&&next.validUntil<=prior.validUntil)return 'Enter the later expiry shown by Accounts.';
+ if(next.event==='CANCEL'&&next.validUntil!==prior.validUntil)return 'Keep the expiry for a cancelled reference.';
+ const preserve=next.event!=='CORRECT'||next.validUntil===prior.validUntil;
+ return checkReference(preserve?{...r,document:{...r.document,ewayBillValidUntil:''}}:r,next,now);
+}
 export function linkedReference(r:WayRecord){
- const x=r.eway,i=r.invoice;
- if(!x||!i||x.status!=='EXTERNAL_UNVERIFIED'||x.lockId!==i.lockId||x.invoiceNumber!==i.number||x.invoiceDate!==i.date||
-    x.irn!==(r.source?.irn??'')||checkReference(r,x,'2099-12-31T23:59:59'))return null;
+ const x=r.eway;
+ if(!x)return null;
+ const history=r.ewayHistory??[x],last=history.at(-1);
+ if(!last||!history.every((h,n)=>consistent(r,h,history[n-1]))||
+    new Set(history.map(h=>h.requestId)).size!==history.length||
+    (Object.keys({...last,...x}) as (keyof LinkedWay)[]).some(k=>last[k]!==x[k]))return null;
  return x;
+}
+export function eventCommand(r:WayRecord,code:string,scope:{hostEntity:string;hostSite:string;hostWarehouse:string},next:WayEvent,requestId:string,now=istNow()){
+ const invoice=lockedSource(r,code,scope),prior=linkedReference(r);
+ if(!prior)throw Error('Refresh the e-way bill history.');
+ const error=eventError(r,prior,next,now);
+ if(error)throw Error(error);
+ return {...scope,action:'DISPATCH_EWAY_EVENT',kind:'DISPATCH_EWAY_EVENT',requestId,code,lockId:invoice.lockId,expectedVersion:String(r.revision),
+  previousId:prior.requestId,event:next.event,reason:next.reason.trim(),reference:next.reference.trim(),
+  number:next.number,issuedAt:next.issuedAt,validUntil:next.validUntil};
 }
 export function wayStatus(r:WayRecord,now=istNow()){
  const x=linkedReference(r);
  if(r.eway&&!x)return 'Check reference';
  if(!x)return r.document.ewayBillNo?'Invoice reference':'No reference';
+ if(x.event==='CANCEL')return 'Reported cancelled';
  if(x.validUntil<=now)return 'Past recorded expiry';
  if(x.validUntil.slice(0,10)===now.slice(0,10))return 'Expires today';
  return 'Recorded';

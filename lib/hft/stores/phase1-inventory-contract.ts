@@ -9,7 +9,7 @@ function id(v:unknown,request=false){if(typeof v!=='string'||!(request?requestUu
 function cursor(v:unknown){return v===''?'':id(v);}
 function lot(v:unknown){if(typeof v!=='string'||v!==''&&!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v))throw Error('HF133_TRACKING_DENIED');return v;}
 function version(v:unknown){if(typeof v!=='string'||!/^(0|[1-9][0-9]{0,18})$/.test(v)||BigInt(v)>9223372036854775807n)throw Error('HF133_ACCOUNT_VERSION_DENIED');return v;}
-export const inventoryReadActions=['BUILD_PLAN','SHIP_PLAN','CONTEXT','CATALOG','BALANCES','HISTORY','RECONCILE','INVOICES','CUSTODY','MOVEMENT_PHOTO'] as const;
+export const inventoryReadActions=['BUILD_PLAN','SHIP_PLAN','CONTEXT','CATALOG','BALANCES','HISTORY','RECONCILE','INVOICES','RECEIPTS','CUSTODY','MOVEMENT_PHOTO'] as const;
 export function parseInventoryCommand(raw:unknown):InventoryCommand{
  const p=object(raw),action=p.action;
  if(action==='CONTEXT'){exactKeys(p,['action']);return {action};}
@@ -44,6 +44,7 @@ export function parseInventoryCommand(raw:unknown):InventoryCommand{
  }
  if(action==='CATALOG'){exactKeys(p,[...common,'query']);return {action,...scope,query:text(p.query,80,true)};}
  if(action==='BALANCES'){exactKeys(p,[...common,'query','locationId','after']);return {action,...scope,query:text(p.query,80,true),locationId:p.locationId===''?'':identifier(p.locationId),after:cursor(p.after)};}
+ if(action==='RECEIPTS'){exactKeys(p,[...common,'after']);return {action,...scope,after:cursor(p.after)};}
  if(action==='HISTORY'||action==='INVOICES'||action==='CUSTODY'){exactKeys(p,[...common,'query','after']);return {action,...scope,query:text(p.query,80,true),after:cursor(p.after)};}
  if(action==='RECONCILE'||action==='MOVEMENT_PHOTO'){exactKeys(p,[...common,'requestId']);return {action,...scope,requestId:id(p.requestId,true)};}
  if(typeof action!=='string'||!['OPENING','TRANSFER','WAREHOUSE_TRANSFER','COUNT','RECONCILE_COUNT','INVOICE_LINE','RECEIVE','ISSUE','RETURN'].includes(action))throw Error('HF133_ACTION_DENIED');

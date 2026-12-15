@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {checkReference,istNow,linkedReference,lockedSource,newRoute,prepareWayRequest,readWayResponse,wayStatus,type Route,type WayRecord,type WayReference} from '../../../lib/hft/stores/eway';
+import {checkReference,istNow,linkedReference,lockedSource,newRoute,prepareWayRequest,readWayResponse,wayStatus,type Route,type WayEvent,type LinkedWay,type WayRecord,type WayReference} from '../../../lib/hft/stores/eway';
 import {downloadWorkbook} from '../../masters/direct/workbook-download';
 import css from './eway.module.css';
 import s from '../../administration.module.css';
@@ -32,6 +32,7 @@ export function WaySummary({rows,now,focus,onFocus}:{rows:Row[];now:string;focus
   <span><strong>E-way bills</strong><small>On this page · IST</small></span>
   <span><b>{list.length}</b> locked invoices</span>
   <span><b>{missing.length}</b> without a reference</span>
+  {list.some(x=>x.record.eway?.event==='CANCEL')&&<span className={css.warn}>{list.filter(x=>x.record.eway?.event==='CANCEL').length} reported cancelled</span>}
   <button type="button" aria-pressed={focus} disabled={!attention.length&&!focus} onClick={()=>onFocus(!focus)}>{focus?'Show all documents':'Due today or past expiry · '+attention.length}</button>
   <button type="button" onClick={exportPage} disabled={focus&&!attention.length}>Export e-way register</button>
  </div>;
@@ -39,9 +40,9 @@ export function WaySummary({rows,now,focus,onFocus}:{rows:Row[];now:string;focus
 export function due(r:WayRecord,now:string){return ['Expires today','Past recorded expiry'].includes(wayStatus(r,now));}
 export function WayBadge({record:r,now}:{record:WayRecord;now:string}){
  const x=linkedReference(r),number=x?.number||r.document.ewayBillNo;
- return number||r.eway?<small className={due(r,now)||r.eway&&!x?css.warn:css.sub}>EWB {number} · unverified<br/>{wayStatus(r,now)} {x&&' · '+stamp(x.validUntil)+' IST'}</small>:null;
+ return number||r.eway?<small className={due(r,now)||x?.event==='CANCEL'||r.eway&&!x?css.warn:css.sub}>EWB {number} · unverified<br/>{wayStatus(r,now)} {x&&' · '+stamp(x.validUntil)+' IST'}</small>:null;
 }
-type Props={row:Row;scope:Scope;busy:boolean;canPost:boolean;close:()=>void;save:(data:WayReference,id:string)=>Promise<void>};
+type Props={row:Row;scope:Scope;busy:boolean;canPost:boolean;close:()=>void;save:(data:WayReference|WayEvent,id:string)=>Promise<void>};
 export default function WayPanel({row,scope,busy,canPost,close,save}:Props){
  const r=row.record,d=r.document,x=linkedReference(r),irn=r.source?.irn??'',road=d.transportMode==='ROAD';
  const [route,set]=useState<Route>(()=>newRoute(d)),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);
@@ -95,6 +96,7 @@ export default function WayPanel({row,scope,busy,canPost,close,save}:Props){
    <b>{wayStatus(r)}</b><p>Issued {stamp(x.issuedAt)} IST</p><p>Expiry {stamp(x.validUntil)} IST</p>
    <p>Recorded by {x.recordedBy} · {x.employer} · {x.method}</p>
    <small>{x.recordedAt} · {x.requestId}</small>
+   <WayHistory {...{current:x,row,save,busy,canPost}}/>
   </section>:<>
    {prepare&&<nav aria-label="E-way bill action">
     <button type="button" disabled={busy||reading} aria-pressed={mode==='prepare'} onClick={()=>switchMode('prepare')}>Prepare request</button>
@@ -135,4 +137,62 @@ export default function WayPanel({row,scope,busy,canPost,close,save}:Props){
    </>}
   </>}
  </dialog>;
+}
+
+const labels={CORRECT:'Entry corrected',EXTEND:'Expiry extended',CANCEL:'Reported cancelled'};
+function WayHistory({current:x,row,save,busy,canPost}:Pick<Props,'row'|'save'|'busy'|'canPost'>&{current:LinkedWay}){
+ const [update,set]=useState<WayEvent|null>(null),[confirmed,confirm]=useState(false),[error,fail]=useState('');
+ const id=useRef('');
+ const history=row.record.ewayHistory??[x],d=row.record.document;
+ function change(value:WayEvent|null){
+  set(value);confirm(false);fail('');id.current='';
+ }
+ function start(event:WayEvent['event']){
+  change({event,reason:'',reference:'',method:'ENTRY',number:x.number,issuedAt:x.issuedAt,validUntil:x.validUntil});
+ }
+ async function record(){
+  if(!update||busy||!confirmed)return;
+  try{id.current||=crypto.randomUUID();await save(update,id.current);}
+  catch(e){fail((e as Error).message);}
+ }
+ function exportHistory(){
+  downloadWorkbook('HFT-Eway-history-'+row.code,['Invoice','Invoice lock','Seq','Event · unverified','Number','Issued IST','Expiry IST','Accounts ref','Reason','Operator','Employer','Recorded at','Request','Previous request'],
+   history.map(h=>[h.invoiceNumber,h.lockId,String(h.sequence??0),h.event?labels[h.event]:'Linked',h.number,h.issuedAt,h.validUntil,h.reference??'',h.reason??'',h.recordedBy,h.employer,h.recordedAt,h.requestId,h.previousId??'']));
+ }
+ return <div className={css.timeline}>
+  <details open={history.length>1}>
+   <summary>Reference history · {history.length}</summary>
+   {history.map(h=><article key={h.requestId}>
+    <b>{h.event?labels[h.event]:'Linked'} · {h.number}</b>
+    <p>{stamp(h.issuedAt)} to {stamp(h.validUntil)} IST</p>
+    {h.event&&<p>{h.reference} · {h.reason}</p>}
+    <small>{h.recordedBy} · {h.employer} · {h.recordedAt}</small>
+   </article>)}
+   <button type="button" onClick={exportHistory}>Export history</button>
+  </details>
+  {x.event==='CANCEL'?<p className={css.warn}>Cancellation reported. Check with Accounts before moving goods. The original dispatch record is preserved.</p>:canPost&&<>
+   <p className={css.info}>Record a change already confirmed by Accounts. This saves an internal note only. No government request is sent and no stock moves.</p>
+   <nav aria-label="Record external change">
+    <button type="button" disabled={busy} onClick={()=>start('CORRECT')}>Correct entry</button>
+    <button type="button" disabled={busy} onClick={()=>start('EXTEND')}>Record extension</button>
+    <button type="button" disabled={busy} onClick={()=>start('CANCEL')}>Record cancellation</button>
+   </nav>
+   {update&&<>
+    <h3>{update.event==='CORRECT'?'Correct recorded details':update.event==='EXTEND'?'Record later expiry':'Close this reference permanently'}</h3>
+    <fieldset disabled={busy} className={css.grid}>
+     {update.event==='CORRECT'&&<>
+      <label>Corrected number<input inputMode="numeric" maxLength={12} readOnly={!!d.ewayBillNo} value={update.number} onChange={e=>change({...update,number:e.target.value})}/></label>
+      <label>Issue time (IST)<input type="datetime-local" step="1" value={update.issuedAt} onChange={e=>change({...update,issuedAt:display(e.target.value)})}/></label>
+     </>}
+     {update.event!=='CANCEL'&&<label>New expiry (IST)<input type="datetime-local" step="1" value={update.validUntil} onChange={e=>change({...update,validUntil:display(e.target.value)})}/></label>}
+     <label>Accounts reference<input maxLength={120} value={update.reference} onChange={e=>change({...update,reference:e.target.value})}/></label>
+     <label>Reason for update<input maxLength={300} value={update.reason} onChange={e=>change({...update,reason:e.target.value})}/></label>
+    </fieldset>
+    <label className={css.tick}><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>confirm(e.target.checked)}/>I checked this change against the external record for {d.documentNumber}.</label>
+    {error&&<p role="alert" className={css.warn}>{error}</p>}
+    <nav><button type="button" disabled={busy} onClick={()=>change(null)}>Discard</button>
+     <button type="button" className={s.primary} disabled={busy||!confirmed||update.reason.trim().length<5||update.reference.trim().length<2} onClick={()=>void record()}>Save history entry</button></nav>
+   </>}
+  </>}
+ </div>;
 }

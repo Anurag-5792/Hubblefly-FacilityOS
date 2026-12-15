@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {emptyDispatchDocument,emptyDispatchLine} from '../../lib/hft/stores/dispatch-document.ts';
-import {istNow,newRoute,prepareWayRequest,wayStatus,linkedReference,linkCommand,readWayResponse,type WayRecord,type LinkedWay} from '../../lib/hft/stores/eway.ts';
+import {eventCommand,istNow,newRoute,prepareWayRequest,wayStatus,linkedReference,linkCommand,readWayResponse,type WayRecord,type LinkedWay} from '../../lib/hft/stores/eway.ts';
 import {parsePhase1Command} from '../../lib/hft/live/phase1-direct-contract.ts';
 import {readStructured} from '../../lib/hft/stores/accounts-invoice.ts';
 const scope={hostEntity:'TEST',hostSite:'SITE',hostWarehouse:'WH'},code='INV-TEST';
@@ -73,4 +73,23 @@ test('HF174 · exact locked revision and scope, display expiry in IST, no mutati
  assert.equal(wayStatus(saved,eway.validUntil),'Past recorded expiry');
  assert.equal(linkedReference({...saved,eway:{...eway,lockId:randomUUID()}}),null);
  assert.throws(()=>linkCommand(saved,code,scope,ref,id));
+});
+
+test('HF176 e-way reference chains reject missing links, wrong scope and reactivation',()=>{
+ const root:LinkedWay={...linkCommand(record,code,scope,readWayResponse(JSON.stringify(response),record,now),randomUUID()),status:'EXTERNAL_UNVERIFIED',recordedAt:now,recordedBy:'EMP',employer:'TEST'};
+ const saved={...record,eway:root};
+ const extension={number:root.number,issuedAt:root.issuedAt,method:'ENTRY' as const,event:'EXTEND' as const,validUntil:'2026-10-05T15:00:00',reason:'Extended externally',reference:'Accounts file 1'};
+ const command=eventCommand(saved,code,scope,extension,randomUUID(),now);
+ assert.deepEqual(parsePhase1Command(command),command);
+ assert.throws(()=>parsePhase1Command({...command,status:'APPROVED'}));
+ assert.throws(()=>eventCommand(saved,code,scope,{...extension,validUntil:root.validUntil},randomUUID(),now));
+ assert.throws(()=>eventCommand(saved,code,{...scope,hostSite:'XX'},extension,randomUUID(),now));
+ const next={...root,...extension,sequence:1,previousId:root.requestId,rootId:root.requestId,requestId:command.requestId};
+ const full={...record,eway:next,ewayHistory:[root,next]};
+ assert.equal(wayStatus(full,now),'Recorded');
+ assert.equal(wayStatus({...full,ewayHistory:[next]},now),'Check reference');
+ const closed={...next,sequence:2,event:'CANCEL' as const,previousId:next.requestId,requestId:randomUUID()};
+ const end={...record,eway:closed,ewayHistory:[root,next,closed]};
+ assert.equal(wayStatus(end,now),'Reported cancelled');
+ assert.throws(()=>eventCommand(end,code,scope,extension,randomUUID(),now));
 });

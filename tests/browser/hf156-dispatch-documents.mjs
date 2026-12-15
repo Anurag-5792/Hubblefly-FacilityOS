@@ -62,6 +62,14 @@ const mock='('+(()=>{
    return Response.json({state:'COMMITTED',requestId:p.requestId,durable:true,kind:p.kind,code:p.code,after:window.__outward});
   }
   const code=window.__number,record=window.__outward;
+  if(p.action==='DISPATCH_EWAY_EVENT'){
+   const prev=record.eway;
+   if(p.previousId!==prev.requestId||p.lockId!==prev.lockId||p.event!=='CANCEL'||prev.event||p.expectedVersion!=='3')throw Error('BAD_EVENT');
+   const after={...prev,requestId:p.requestId,previousId:p.previousId,sequence:1,event:p.event,reason:p.reason,reference:p.reference,rootId:prev.requestId,method:'ENTRY'};
+   record.ewayHistory=[prev,after];record.eway=after;
+   window.__linked={state:'COMMITTED',action:p.action,kind:p.kind,requestId:p.requestId,code,after};
+   return Response.json({state:'UNAVAILABLE'},{status:503});
+  }
   if(p.action==='DISPATCH_EWAY_LINK'){
    if(!record.invoice||record.invoice.lockId!==p.lockId||p.irn!==record.source.irn||record.eway||record.state!=='LOCKED'||p.expectedVersion!=='2')throw Error('BAD_LINK');
    const after={number:p.number,issuedAt:p.issuedAt,validUntil:p.validUntil,method:p.method,invoiceNumber:p.invoiceNumber,invoiceDate:p.invoiceDate,irn:p.irn,lockId:p.lockId,requestId:p.requestId,status:'EXTERNAL_UNVERIFIED',recordedAt:'2026-12-15',recordedBy:'OWNER-A',employer:'FIX111'};
@@ -115,6 +123,10 @@ const mock='('+(()=>{
  if(path.endsWith('/phase1-inventory')&&p.action==='ISSUE')return Response.json({state:'COMMITTED',durable:true,requestId:p.requestId,stockChanged:true});
  if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES')return Response.json({state:'BALANCES_VERIFIED',rows:Array.from({length:36},(_,i)=>({accountId:String(i+1),code:'FIXTURE-'+(i+1),description:'Synthetic stock fixture',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',locationId:'BIN1',batch:'FIX-BATCH',serial:'FIX-'+(i+1),bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',custodianHomeEntity:null,quantityMicro:'1000000',reservedMicro:'0',accountVersion:'1',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialRegistryVersion:'1'}))});
  if(path.endsWith('/phase1-inventory')&&p.action==='HISTORY')return Response.json({state:'HISTORY_VERIFIED',rows:[]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='RECEIPTS'&&location.search.includes('qa166'))
+  return Response.json({state:'RECEIPTS_VERIFIED',rows:[{operatorId:'QA166',recordedAt:'2026-10-24',batch:'LOT-176',serial:'',locationId:'BIN1',requestId:'RECEIPT-A',result:{
+   action:'RECEIVE',state:'COMMITTED',requestId:'RECEIPT-A',stockChanged:false,invoiceLineId:'12345678-1234-4234-8234-123456789abc',code:'ITEM-A',productVersion:'STOCK',uom:'Nos',
+   quantityMicro:'0',deliveredMicro:'1000000',rejectedMicro:'1000000',receiptId:null,grnId:'QA-GRN-176',physicalReceiptId:'DEL-176',qcNote:'Damaged packaging'}}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES'&&location.search.includes('qa166'))return Response.json({state:'INVOICES_VERIFIED',rows:[{invoiceLineId:'12345678-1234-4234-8234-123456789abc',invoiceId:'QA166',supplierId:'HF147-SUP',supplierName:'Test Supplier',invoiceNumber:'IN-166',invoiceDate:'2026-10-23',status:'VERIFIED',lineNumber:1,code:'ITEM-A',productVersion:'STOCK',uom:'Nos',tracking:'BATCH',orderedMicro:'7000000',receivedMicro:'0',remainingMicro:'7000000'}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES')return Response.json({state:'INVOICES_VERIFIED',rows:[]});
  if(path.endsWith('/phase1-inventory')&&p.action==='CUSTODY')return Response.json({state:'CUSTODY_VERIFIED',rows:[]});
@@ -322,6 +334,18 @@ try{
  await send('Page.navigate',{url:base+'/stores/direct?view=invoices&qa166=1'});
  await wait(()=>has('Record GRN / QC'),'HF166_GRN');
  await verifyExport(byCaption('Export invoice lines on this page'));
+ await run(byCaption('Reconcile invoices / GRN / QC')+'.click()');
+ await wait(()=>has('Rejected only'),'HF176_LOAD');
+ await run("document.querySelector('dialog[open] button[aria-expanded]').click()");
+ await wait(()=>has('Damaged packaging'),'HF176_READ');
+ assert.equal(await has('No stock posted'),true);assert.equal(await has('Outstanding 7'),true);
+ await verifyExport(byCaption('Export receiving workbook'));
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await sleep(200);
+ assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
+ await send('Emulation.clearDeviceMetricsOverride');
+ await run(byCaption('Close report')+'.click()');
+ console.log('HF176_RECEIPTS_UI=PASS rejected delivery, receipt details, workbook, mobile width');
  await run(byCaption('Record GRN / QC')+'.click()');await wait(()=>has('Physical delivery and QC'),'HF166_QC');
  await setField('Actually delivered','3');await setField('QC accepted','4');
  await wait(()=>has('Accepted quantity exceeds delivery'),'QC_OVER');
@@ -501,6 +525,7 @@ try{
  await verifyExport(byCaption('Export e-way register'));
  await activate('E-way bill');await wait(()=>has('EXTERNAL REFERENCE'),'EWAY_VIEW');
  await run("document.querySelector('dialog[open] header button').click()");
+ await wait(()=>run("!document.querySelector('dialog[open]')"),'DIALOG_CLOSED',3000);
  console.log('HF174_EWAY_UI=PASS request, wrong IRN, response, lost acknowledgment, single link and export');
  await activate('Create delivery challan');await wait(()=>dispatchButton('Issue stock for dispatch'),'CREATED');
  assert.equal(await run("window.__calls.some(c=>c.action==='SHIP')"),false);
@@ -529,6 +554,7 @@ try{
  assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
  await send('Emulation.clearDeviceMetricsOverride');
  await run("document.querySelector('dialog[open] header button').click()");
+ await wait(()=>run("!document.querySelector('dialog[open]')"),'DIALOG_CLOSED',3000);
  assert.equal(await run("window.__calls.filter(c=>c.action==='SHIP').length"),1);
  console.log('HF175_UI=PASS exact serial, linked batch, issue total, export and mobile layout');
  await activate('Print challan');await wait(()=>has('ORIGINAL FOR CONSIGNEE'),'PRINT_OPEN');
@@ -549,6 +575,24 @@ try{
  assert.equal(await run("window.__calls.filter(c=>c.action==='SHIP').length"),1);
  assert.equal(await run("window.__calls.filter(c=>c.action==='DISPATCH_DRAFT_SAVE').length"),3);
  assert.equal(await run("window.__calls.filter(c=>c.action==='SHIP'&&c.revision==='3'&&JSON.parse(c.picks)[0].quantity==='1').length"),1);
+ await run("document.querySelector('dialog nav button:last-child').click()");
+ await activate('E-way bill');await wait(()=>has('Record cancellation'),'HF176_SAVED');
+ await activate('Record cancellation');await wait(()=>has('Close this reference permanently'),'HF176_CONFIRM');
+ await setField('Accounts reference','QA 176');await setField('Reason for update','Test cancellation');
+ assert.equal(await run(byCaption('Save history entry')+'.disabled'),true);
+ await run("document.querySelector('dialog[open] input[type=checkbox]').click()");
+ await activate('Save history entry');await wait(()=>has('Reported cancelled'),'HF176_CANCEL');
+ await activate('E-way bill');await wait(()=>has('Reference history · 2'),'HF176_EVENTS');
+ await verifyExport(byCaption('Export history'));
+ assert.equal(await has('Test cancellation'),true);
+ assert.equal(await has('Correct entry'),false);
+ await run("document.querySelector('dialog[open] header button').click()");
+ await wait(()=>run("!document.querySelector('dialog[open]')"),'DIALOG_CLOSED',3000);
+ await activate('Print challan');await wait(()=>has('REPORTED CANCELLED'),'HF176_PRINT');
+ await checkCopies(3);
+ assert.equal(await run("window.__calls.filter(c=>c.action==='SHIP').length"),1);
+ assert.equal(await run("window.__calls.filter(c=>c.action==='DISPATCH_EWAY_EVENT').length"),1);
+ console.log('HF176_HISTORY_UI=PASS explicit cancellation, lost acknowledgement, locked history, export and three printed copies');
  console.log('HF165_ASSEMBLY_DISPATCH_UI=PASS; assembly, stock issue and receipt');
  console.log('HF168_INVOICE_TO_DISPATCH_UI=PASS; frozen invoice, exact serial entry and invoice on all copies');
  console.log('HF167_PRINT_UI=PASS; draft, review, issue, A4 PDF three copies, individual copy, reprint without posting');

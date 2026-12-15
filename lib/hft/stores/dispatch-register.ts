@@ -85,7 +85,7 @@ export function dispatchReport(rows:TraceRow[],scope:RegisterScope,now:string){
   }else if(r.stockChanged||r.releaseId||r.picks?.length||r.challan)issues.push('Unexpected posting against an unissued invoice.');
   if([r.invoice?.lockId,r.releaseId,...(r.picks??[]).map(p=>p.requestId)].some(k=>k&&(occurrences.get(k)??0)>1))issues.push('Repeated lock, release or stock movement ID.');
   if(r.eway&&!linked)issues.push('E-way bill reference does not match the invoice.');
-  if(ewb)checks.push('External e-way bill is unverified.');
+  if(ewb)checks.push(linked?.event==='CANCEL'?'E-way bill reported cancelled · unverified.':'External e-way bill is unverified.');
   const status=issues.length?'Check':dispatched?'Issued':'Awaiting issue';
   return {x,lines,tax,freight,total,source,calculated,status,ewb,expiry:wayStatus(r,now),notes:[...new Set([...issues,...checks])]};
  });
@@ -102,7 +102,7 @@ export function selectEntries(entries:Entry[],f:Filter){
   if(f.by==='serial')return r.picks?.some(p=>p.serial===value);
   if(f.by==='batch')return r.picks?.some(p=>p.batch===value);
   if(f.by==='item')return d.lines.some(l=>l.itemCode===value);
-  return [e.x.code,d.documentNumber,d.consigneeName,r.challan?.number,e.ewb,r.source?.irn,...d.lines.map(l=>l.itemCode),
+  return [e.x.code,d.documentNumber,d.consigneeName,r.challan?.number,e.ewb,...(r.ewayHistory??[]).map(t=>t.number),r.source?.irn,...d.lines.map(l=>l.itemCode),
    ...(r.picks??[]).flatMap(p=>[p.serial,p.batch,p.requestId])].some(t=>t?.toLowerCase().includes(value.toLowerCase()));
  });
 }

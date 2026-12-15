@@ -29,3 +29,7 @@
 @media(max-width:550px){.grid{grid-template-columns:minmax(0,1fr)}.panel{padding:15px}.panel nav{gap:5px}.panel nav button{flex:1}.summary{justify-content:flex-start}}
 @media(min-width:760px){.panel div.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.panel fieldset.grid{grid-template-columns:1fr 1.45fr 1.45fr}}
 @media(min-width:760px) and (max-height:840px){.panel{padding:16px}.panel>:not(:first-child){margin-top:7px!important}.panel .meta{padding:10px}.panel .meta>*{margin-top:0!important}.panel .grid{gap:7px}.panel p,.panel label{font-size:13px}}
+.timeline{padding-top:12px}
+.timeline summary{cursor:pointer;font-weight:600}
+.timeline article{padding:9px 0 9px 12px;border-left:3px solid #58938a;margin:8px 0}
+.timeline>*+*{margin-top:12px!important}

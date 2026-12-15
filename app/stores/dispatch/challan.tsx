@@ -85,7 +85,7 @@ export function ChallanPrint({record,code,scope}:{record:Info[0]&{eway?:LinkedWa
      <div><b>{c.number}</b><div>{c.date.split('-').reverse().join(' / ')}</div></div></header>
     <p><b>Outward invoice</b> {c.invoiceNumber} · {c.invoiceDate} · Locked revision {c.invoiceRevision}</p>
     <Parties doc={record.document} linked={!!eway}/>
-    {eway&&<p><b>External e-way bill · unverified</b> {eway.number} · Issued {eway.issuedAt.replace('T',' ')} IST · Expiry {eway.validUntil.replace('T',' ')} IST</p>}
+    {eway&&<p><b>External e-way bill · unverified</b> {eway.number} {eway.event==='CANCEL'&&<strong> · REPORTED CANCELLED</strong>} · Issued {eway.issuedAt.replace('T',' ')} IST · Expiry {eway.validUntil.replace('T',' ')} IST</p>}
     <Goods doc={record.document} picks={record.picks}/>
     <footer>
      <div>Issued by {c.issuer} · {c.employer} · Draft {c.code} r{c.revision}<br/>Stock posting {c.releaseId}</div>
