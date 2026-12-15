@@ -143,6 +143,12 @@ try{
  await send('Emulation.clearDeviceMetricsOverride');
  await run("document.querySelector('[data-inventory-action=inward]').click()");
  await wait(()=>has('Register actual supplier invoice line'),'MANUAL_INWARD_FORM');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Location balances').click()");await wait(()=>!has('Register actual supplier invoice line'),'MANUAL_INWARD_CLOSED');
+ await run("document.querySelector('[data-inventory-action=inward]').click()");await wait(()=>has('Register actual supplier invoice line'),'MANUAL_INWARD_REOPEN');
+ await run("document.querySelector('[data-inventory-action=outward]').click()");await wait(()=>run("Array.from(document.querySelectorAll('h2')).some(h=>h.textContent==='Issue Material / SFG')"),'MANUAL_OUTWARD_FORM');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Location balances').click()");await wait(()=>run("!Array.from(document.querySelectorAll('h2')).some(h=>h.textContent==='Issue Material / SFG')"),'MANUAL_OUTWARD_CLOSED');
+ await run("document.querySelector('[data-inventory-action=outward]').click()");await wait(()=>run("Array.from(document.querySelectorAll('h2')).some(h=>h.textContent==='Issue Material / SFG')"),'MANUAL_OUTWARD_REOPEN');
+ await run("document.querySelector('[data-inventory-action=inward]').click()");await wait(()=>has('Register actual supplier invoice line'),'MANUAL_INWARD_AFTER_OUTWARD');
  await wait(()=>has('+ Add new supplier'),'INLINE_SUPPLIER');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='+ Add new supplier').click()");
  await run("(()=>{const native=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;for(const [label,value] of [['Supplier code','HF147-SUP'],['Supplier name','Synthetic inline supplier'],['Contact person','Fixture Contact'],['Mobile number','9999999999'],['Email address','fixture@example.invalid'],['GST number','06ABCDE1234F1Z9']]){const i=Array.from(document.querySelectorAll('label')).find(l=>l.textContent===label).querySelector('input');native.call(i,value);i.dispatchEvent(new Event('input',{bubbles:true}));}})()");

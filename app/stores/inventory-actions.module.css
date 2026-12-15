@@ -12,3 +12,5 @@
 .icon svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .text{display:grid;gap:4px;min-width:0;flex:1}.text strong{font-size:15px;font-weight:750;color:inherit}.text small{font-size:12px;line-height:1.35;color:inherit;opacity:.91}.arrow{font-size:21px;line-height:1;flex:none}
 @media(max-width:700px){.actions{grid-template-columns:1fr}.action{min-height:70px;padding:12px 14px}}@media(prefers-reduced-motion:reduce){.action{transition:none}}
+
+button.action{font:inherit;width:100%;margin:0}
