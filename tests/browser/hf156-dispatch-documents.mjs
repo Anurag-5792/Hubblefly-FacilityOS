@@ -21,6 +21,15 @@ const mock='('+(()=>{
  const path=typeof input==='string'?input:new URL(input.url).pathname;
  if(!['/api/hft/employee-account','/api/hft/masters/catalog','/api/hft/employee-master','/api/hft/governed-masters','/api/hft/phase1-direct','/api/hft/phase1-inventory','/api/hft/qr-media','/api/hft/settings/roles'].includes(path))return original(input,options);
  const p=JSON.parse(options.body);window.__calls.push({path,...p});
+ if(location.search.includes('qa182')&&path.endsWith('/phase1-direct')&&p.action==='LIST'&&p.kind==='ITEM'){
+  const rows=Array.from({length:105},(_,i)=>{
+   const code='CAT-'+String(i+1).padStart(4,'0'),complete=i===0,battery=i===1;
+   const specification=complete?{componentType:'ESC',properties:[],make:'T-Motor',model:'F40',partNumber:'E-40',dimensions:[],ratings:[{parameter:'Current',value:'40',unit:'A'},{parameter:'Voltage',value:'24',unit:'V'}]}:
+    battery?{componentType:'Battery',properties:[{parameter:'Chemistry',value:'LiPo'}],make:'Hubblefly',model:'',partNumber:'',dimensions:[],ratings:[{parameter:'Capacity',value:'4500',unit:'mAh'}]}:null;
+   return {code,description:battery?'Hubblefly LiPo battery 4500 mAh':'Synthetic catalogue item '+(i+1),uom:'Nos',tracking:battery?'BATCH_SERIAL':'BATCH',active:i!==104,version:'1',availableMicro:i===0?'2000000':'0',itemGroups:complete?['Power']:[],versions:i===103?[]:[{version_code:'STOCK',identity_kind:'STOCK',state:'ACTIVE'}],specification};
+  });
+  return Response.json({state:'LIST_VERIFIED',kind:'ITEM',rows:rows.filter(x=>x.code>p.after).slice(0,101),groupOptions:['Power']});
+ }
  if(location.search.includes('qa181')&&path.endsWith('/phase1-direct')&&p.action==='LIST'&&p.kind==='ITEM'){
   const specification={componentType:'ESC',properties:[],make:'T-Motor',model:'Fixture 1',partNumber:'E-40',dimensions:[{parameter:'Length',value:'35',unit:'mm'}],ratings:[{parameter:'Current',value:'40',unit:'A'},{parameter:'Voltage',value:'24',unit:'V'}]};
   const primary={code:'ITEM-A',description:'Synthetic tracked item',specification,active:true,version:'1',versions:[{version_code:'STOCK',state:'ACTIVE'},{version_code:'V0',state:'RETIRED'}],tracking:'BATCH_SERIAL',uom:'Nos',itemGroups:['Power'],availableMicro:'0'};
@@ -737,6 +746,22 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
   assert.equal(await run("window.__calls.some(x=>['ISSUE','RECEIVE','INVOICE_LINE','OPENING'].includes(x.action))"),false);
  }
  console.log('HF181_FINDER_UI=PASS compare, exact version, inactive and stale refusal, mobile, inward, outward, balances and no posts');
+ const writes182=await run("window.__calls.filter(x=>['CREATE','EDIT','CREATE_VERSION','ACTIVATE_VERSION','RETIRE_VERSION'].includes(x.action)).length");
+ await send('Page.navigate',{url:base+'/masters/direct?qa182=1'});
+ await wait(()=>has('Master records'),'HF182_MASTER');await activate('Items');await wait(()=>has('CAT-0001'),'HF182_ITEMS');
+ await activate('Catalogue completeness');await wait(()=>has('103 of 105'),'HF182_DEFAULT');
+ assert.equal(await run("window.__calls.filter(x=>x.action==='LIST'&&x.kind==='ITEM'&&x.after==='CAT-0100').length"),2);
+ assert.equal(await has('Suggested battery, ESC and motor fields are prompts for verification.'),true);
+ await pickField('Review status','All items');await wait(()=>has('105 of 105'),'HF182_ALL');
+ await verifyExport(byCaption('Export catalogue report'));
+ await pickField('Review status','Missing item category');await wait(()=>has('104 of 105'),'HF182_CATEGORY');
+ await pickField('Review status','All items');await setField('Find item','CAT-0105');await wait(()=>has('1 of 105'),'HF182_LAST');
+ assert.equal(await has('Inactive'),true);await run("document.querySelector('dialog[open] button[aria-expanded]').click()");await wait(()=>has('No recorded ratings'),'HF182_DETAIL');
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(180);
+ assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
+ await send('Emulation.clearDeviceMetricsOverride');await activate('Close report');await wait(()=>run("!document.querySelector('dialog[open]')"),'HF182_CLOSE');
+ assert.equal(await run("window.__calls.filter(x=>['CREATE','EDIT','CREATE_VERSION','ACTIVATE_VERSION','RETIRE_VERSION'].includes(x.action)).length"),writes182);
+ console.log('HF182_CATALOGUE_UI=PASS 105 items, double read, missing fields, all-page Excel, last item, mobile and no writes');
  await send('Page.navigate',{url:base+'/settings/users-roles'});
  await wait(()=>has('Role source connected'),'ROLE_CONSOLE');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Shared-company roles').click()");
