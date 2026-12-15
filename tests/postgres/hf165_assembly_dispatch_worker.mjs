@@ -225,8 +225,24 @@ try{
  assert.equal(balancesNow.find(x=>x.batch==='LOT-138').quantityMicro,'250000');
  assert.deepEqual(await call(owner,build),first);
  const hist=await call(owner,{action:'HISTORY',...scope,query:done.reference,after:''});
- assert.equal(hist.rows.length,2);
- assert.ok(hist.rows.every(x=>x.action==='DISPATCH'));
+ assert.equal(hist.rows.length,3);
+ assert.deepEqual(hist.rows.map(x=>x.action).sort(),['DISPATCH','DISPATCH','SHIP']);
+ const byBuildSerial=await call(owner,{action:'HISTORY',...scope,query:'SFG-165',after:''});
+ assert.deepEqual(byBuildSerial.rows.map(x=>x.action).sort(),['ASSEMBLE','BUILD']);
+ const byBuildGroup=await call(owner,{action:'HISTORY',...scope,query:build.requestId,after:''});
+ assert.deepEqual(byBuildGroup.rows.map(x=>x.action).sort(),['ASSEMBLE','CONSUME']);
+ const allHistory=[];let historyAfter='';
+ for(;;){const page=await call(owner,{action:'HISTORY',...scope,query:'',after:historyAfter});allHistory.push(...page.rows.slice(0,100));if(page.rows.length<101)break;historyAfter=page.rows[99].requestId;}
+ const groups=allHistory.filter(x=>['BUILD','SHIP'].includes(x.action));
+ assert.equal(groups.length,4);
+ for(const parent of groups){
+  const expected=new Set(parent.result.lines.map(x=>x.requestId));
+  const children=allHistory.filter(x=>x.result.groupRequestId===parent.requestId);
+  assert.deepEqual(new Set(children.map(x=>x.requestId)),expected);
+  assert.ok(children.every(x=>parent.action==='BUILD'?['CONSUME','ASSEMBLE'].includes(x.action):x.action==='DISPATCH'));
+ }
+ assert.equal(allHistory.filter(x=>x.result.stockChanged===true&&!['BUILD','SHIP'].includes(x.action)).reduce((n,x)=>n+x.result.movements.length,0),102);
+ console.log('HF183_NATIVE_LEDGER=PASS complete parent-child movement history, serial, group and no parent double count');
  console.log('HF165_TRANSPORT=PASS; signed scope, actual BOM, picks, serial output, multi-line shipment, immutable draft, replay, stale and duplicate denial');
  // The invoice and challan resolve to the same immutable record, including on reprint.
  const nativeScope={legalEntityId:scope.hostEntity,siteId:scope.hostSite,warehouseId:scope.hostWarehouse};

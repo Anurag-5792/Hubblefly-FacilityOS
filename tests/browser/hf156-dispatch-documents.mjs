@@ -21,6 +21,16 @@ const mock='('+(()=>{
  const path=typeof input==='string'?input:new URL(input.url).pathname;
  if(!['/api/hft/employee-account','/api/hft/masters/catalog','/api/hft/employee-master','/api/hft/governed-masters','/api/hft/phase1-direct','/api/hft/phase1-inventory','/api/hft/qr-media','/api/hft/settings/roles'].includes(path))return original(input,options);
  const p=JSON.parse(options.body);window.__calls.push({path,...p});
+ if(location.search.includes('qa183')&&path.endsWith('/phase1-inventory')&&p.action==='HISTORY'){
+  const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+  const leg=(n,delta)=>({entryId:String(n),accountId:n%2?id(700+n):null,bucket:n%2?'AVAILABLE':'EXTERNAL',location:n%2?'BIN-1':null,deltaMicro:delta,beforeVersion:n%2?'1':null,afterVersion:n%2?'2':null,beforeMicro:n%2?'0':null,afterMicro:n%2?delta:null});
+  const rows=Array.from({length:105},(_,i)=>{const n=i+1;return {requestId:id(n),action:'OPENING',actor:'qa183-subject',operatorId:'OWNER-A',recordedAt:'2026-12-16T00:00:00Z',result:{code:'PART-'+n,productVersion:'STOCK',uom:'Nos',quantityMicro:'1000000',locationId:'BIN-1',batch:'LOT-183',serial:'SER-'+n,reference:'REF-'+n,stockChanged:true,movements:[leg(n*2-1,'-1000000'),leg(n*2,'1000000')]}};});
+  const child=(n,action,parent,serial='SER-'+n)=>({...rows[n-1],action,result:{...rows[n-1].result,groupRequestId:id(parent),serial}});
+  rows[19]=child(20,'CONSUME',80);rows[20]=child(21,'ASSEMBLE',80);rows[39]=child(40,'DISPATCH',90,'SER-DISPATCH');
+  rows[79]={...rows[79],action:'BUILD',result:{code:'DRONE-A',reference:'JOB-183',stockChanged:true,lines:[{requestId:id(20)},{requestId:id(21)}]}};
+  rows[89]={...rows[89],action:'SHIP',result:{code:'SHIP-183',reference:'TDC/183',stockChanged:true,lines:[{requestId:id(40)}]}};
+  return Response.json({state:'HISTORY_VERIFIED',rows:rows.filter(x=>x.requestId>p.after).slice(0,101)});
+ }
  if(location.search.includes('qa182')&&path.endsWith('/phase1-direct')&&p.action==='LIST'&&p.kind==='ITEM'){
   const rows=Array.from({length:105},(_,i)=>{
    const code='CAT-'+String(i+1).padStart(4,'0'),complete=i===0,battery=i===1;
@@ -762,6 +772,22 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  await send('Emulation.clearDeviceMetricsOverride');await activate('Close report');await wait(()=>run("!document.querySelector('dialog[open]')"),'HF182_CLOSE');
  assert.equal(await run("window.__calls.filter(x=>['CREATE','EDIT','CREATE_VERSION','ACTIVATE_VERSION','RETIRE_VERSION'].includes(x.action)).length"),writes182);
  console.log('HF182_CATALOGUE_UI=PASS 105 items, double read, missing fields, all-page Excel, last item, mobile and no writes');
+ const writes183=await run("window.__calls.filter(x=>['OPENING','RECEIVE','ISSUE','RETURN','TRANSFER','WAREHOUSE_TRANSFER','COUNT','RECONCILE_COUNT','BUILD','SHIP'].includes(x.action)).length");
+ await send('Page.navigate',{url:base+'/stores/direct?view=history&qa183=1'});
+ await wait(()=>has('Operation history'),'HF183_HISTORY');await activate('Complete movement ledger');await wait(()=>has('105 of 105'),'HF183_ALL');
+ assert.equal(await run("window.__calls.filter(x=>x.action==='HISTORY'&&x.after==='00000000-0000-4000-8000-000000000100').length"),2);
+ assert.equal(await has('They stay separate so quantities are not counted twice.'),true);
+ await verifyExport(byCaption('Export complete ledger'));
+ await pickField('Movement type','Manufacturing');await wait(()=>has('3 of 105'),'HF183_MANUFACTURING');
+ await pickField('Movement type','All operations');await setField('Find movement','SER-DISPATCH LOT-183');await wait(()=>has('1 of 105'),'HF183_SERIAL');
+ assert.equal(await has('Dispatched stock'),true);
+ await setField('Find movement','SER-105');await wait(()=>has('1 of 105'),'HF183_LAST');
+ await run("document.querySelector('dialog[open] button[aria-expanded]').click()");await wait(()=>has('Request 00000000-0000-4000-8000-000000000105'),'HF183_DETAIL');
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(180);
+ assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
+ await send('Emulation.clearDeviceMetricsOverride');await activate('Close ledger');await wait(()=>run("!document.querySelector('dialog[open]')"),'HF183_CLOSE');
+ assert.equal(await run("window.__calls.filter(x=>['OPENING','RECEIVE','ISSUE','RETURN','TRANSFER','WAREHOUSE_TRANSFER','COUNT','RECONCILE_COUNT','BUILD','SHIP'].includes(x.action)).length"),writes183);
+ console.log('HF183_LEDGER_UI=PASS 105 operations, double read, workflow separation, search, all-page Excel, mobile and no writes');
  await send('Page.navigate',{url:base+'/settings/users-roles'});
  await wait(()=>has('Role source connected'),'ROLE_CONSOLE');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Shared-company roles').click()");
