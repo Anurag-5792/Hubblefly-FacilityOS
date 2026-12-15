@@ -105,7 +105,7 @@ BEGIN
   ), grouped AS (
    SELECT uom,coalesce(sum(greatest(qty-reserved,0)) FILTER(WHERE eligible),0)::text AS "availableMicro",coalesce(sum(qty) FILTER(WHERE account_kind='CUSTODY'),0)::text AS "custodyMicro",coalesce(sum(qty) FILTER(WHERE account_kind IN('DAMAGED','QUARANTINE')),0)::text AS "exceptionMicro" FROM actual GROUP BY uom
   ), movement_groups AS (
-   SELECT kind,count(*) AS total,count(*) FILTER(WHERE committed_at>=now_at-interval '30 days') AS recent FROM moves GROUP BY kind
+   SELECT m.kind,count(*) AS total,count(*) FILTER(WHERE m.committed_at>=now_at-interval '30 days') AS recent FROM moves m GROUP BY m.kind
   )
   SELECT jsonb_build_object('state','OPERATIONAL_MIS_VERIFIED','asOf',now_at,'scope',jsonb_build_object('legalEntityId',he,'siteId',hs,'warehouseId',hw),
    'metrics',jsonb_build_object(
@@ -120,8 +120,8 @@ BEGIN
     'models',(SELECT count(*) FROM hft.planning_drone_model m WHERE (m.legal_entity_id,m.site_id,m.warehouse_id)=(he,hs,hw)),
     'bomRevisions',(SELECT count(*) FROM hft.planning_bom_revision b WHERE (b.legal_entity_id,b.site_id,b.warehouse_id)=(he,hs,hw)),
     'bomActivations',(SELECT count(*) FROM hft.planning_bom_activation b WHERE (b.legal_entity_id,b.site_id,b.warehouse_id)=(he,hs,hw))),
-   'stockByUom',coalesce((SELECT jsonb_agg(to_jsonb(g) ORDER BY uom) FROM grouped g),'[]'::jsonb),
-   'movementCounts',coalesce((SELECT jsonb_agg(to_jsonb(g) ORDER BY kind) FROM movement_groups g),'[]'::jsonb),
+   'stockByUom',coalesce((SELECT jsonb_agg(to_jsonb(g) ORDER BY g.uom) FROM grouped g),'[]'::jsonb),
+   'movementCounts',coalesce((SELECT jsonb_agg(to_jsonb(g) ORDER BY g.kind) FROM movement_groups g),'[]'::jsonb),
    'sourceRevision',source_revision,'sourceBaselineVerified',coalesce(trace_manifest->'coreVerified','false'::jsonb),
    'sourceCounts',coalesce(source_document->'summary'->'counts','{}'::jsonb)||coalesce(trace_manifest->'counts','{}'::jsonb),
    'unresolvedCandidates',CASE WHEN source_document IS NULL THEN NULL ELSE (SELECT count(DISTINCT r.value->>'code') FROM jsonb_array_elements(source_document->'rows') r(value) WHERE r.value->>'sheet'='Candidates' AND NOT EXISTS(SELECT 1 FROM hft.item i WHERE i.legal_entity_id=he AND i.item_code=r.value->>'code' AND i.active)) END)
@@ -570,6 +570,6 @@ BEGIN
 END $hf162$;
 DO $postflight$
 BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='a2bddfe00b10337473826e35fba4c5c75e0aca9d8880a3051fcbd0391d024fde' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF162_READBACK_DENIED'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='f9f6f8ff0f501dae5eb293f597f26a3c69966c63c35621d38e543af986164ec8' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF162_READBACK_DENIED'; END IF;
 END $postflight$;
 COMMIT;
