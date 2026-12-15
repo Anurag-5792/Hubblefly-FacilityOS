@@ -1,0 +1,40 @@
+name: HF162 supplier operations MIS
+on:
+  push:
+    branches:
+      - engineering/hft-r1-hf162-supplier-operations-mis
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - run: npm run verify:hygiene && npm run lint && npm run typecheck
+      - run: node --experimental-strip-types --test tests/unit/hf138-direct-import.test.ts tests/unit/hft-portfolio-demand.test.ts tests/unit/hf140-workbook.test.ts tests/unit/hft-role-assignment.test.ts tests/unit/hf144-performance.test.ts tests/unit/hf145-combined-tracking.test.ts tests/unit/hft-qr-media.test.ts tests/unit/hf149-shared-role-sets.test.ts tests/unit/hf150-shared-qr.test.ts tests/unit/hf151-context-consolidation.test.ts tests/unit/hf155-source-and-employee.test.ts tests/unit/hf156-dispatch-documents.test.ts tests/unit/hf162-supplier-operations-mis.test.ts
+      - run: npm run build
+      - run: node tests/browser/hf156-dispatch-documents.mjs
+      - run: node tests/browser/hf140-public-pages.mjs
+      - run: node tests/browser/hft-employee-account-101-mounted.mjs
+
+  native-inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - run: python3 tests/postgres/hf162_supplier_operations_mis_fixture.py
