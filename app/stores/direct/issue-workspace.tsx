@@ -1,4 +1,5 @@
 'use client';
+import ItemFinder from './item-finder';
 import {useEffect,useRef,useState} from 'react';
 import {formatQuantity,parseQuantity} from '../../../lib/hft/domain/quantity';
 import s from '../../administration.module.css';
@@ -12,7 +13,7 @@ const itemKey=(x:Item)=>JSON.stringify([x.code,x.productVersion]);
 const employeeKey=(x:Recipient)=>JSON.stringify([x.homeEntity,x.code]);
 const available=(a:Balance)=>{try{const n=BigInt(a.quantityMicro)-BigInt(a.reservedMicro);return n>0n?n:0n;}catch{return 0n;}};
 const eligible=(a:Balance,i:Item,w:string)=>a.code===i.code&&a.productVersion===i.productVersion&&a.uom===i.uom&&a.bucket==='AVAILABLE'&&a.condition==='GOOD'&&a.custodianEmployeeId===''&&available(a)>0n&&(!a.serial||a.serialState==='AVAILABLE'&&a.serialWarehouseId===w&&(i.tracking!=='BATCH_SERIAL'||a.serialBatchNo===a.batch));
-export default function IssueWorkspace({scope,items,recipients,refresh,disabled,onSearchItems,write,initialItem='',initialQr=''}:{scope:Scope;items:Item[];recipients:Recipient[];refresh:number;disabled:boolean;onSearchItems:(query:string)=>void;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;initialItem?:string;initialQr?:string}){
+export default function IssueWorkspace({finder,scope,items,recipients,refresh,disabled,onSearchItems,write,initialItem='',initialQr=''}:{finder:boolean;scope:Scope;items:Item[];recipients:Recipient[];refresh:number;disabled:boolean;onSearchItems:(query:string)=>void;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;initialItem?:string;initialQr?:string}){
  const [query,setQuery]=useState(initialItem.slice(0,80)),[selection,setSelection]=useState(''),[accounts,setAccounts]=useState<Balance[]>([]),[cursor,setCursor]=useState(''),[next,setNext]=useState(''),[loadedKey,setLoadedKey]=useState(''),[status,setStatus]=useState('Select an admitted item or SFG.'),[state,setState]=useState<'idle'|'loading'|'ready'|'error'>('idle'),[accountId,setAccountId]=useState(''),[employee,setEmployee]=useState(''),[purpose,setPurpose]=useState(''),[workOrder,setWorkOrder]=useState(''),[quantity,setQuantity]=useState(''),[sending,setSending]=useState(false);
  const [evidence,setEvidence]=useState(()=>newMovementDetails(initialQr)),[photoBusy,setPhotoBusy]=useState(false);
  const lock=useRef(false),mounted=useRef(true),initialApplied=useRef(false);
@@ -52,6 +53,9 @@ export default function IssueWorkspace({scope,items,recipients,refresh,disabled,
  <h2>Issue Material / SFG</h2>
  <p>Item Assignment: issue actual available material to an authorized employee. SFGs use their own admitted item/version, batch and serial identity. An issue transfers stock to employee custody; it is not a production-consumption or external-dispatch posting.</p>
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();search(query);}}><label>Find item or SFG<input maxLength={80} value={query} disabled={blocked} onChange={e=>setQuery(e.target.value)} placeholder="Item code or description"/></label><button type="submit" disabled={blocked}>Find item / SFG</button><button type="button" disabled={blocked} onClick={()=>search('SFG-')}>Show SFGs</button></form>
+ {finder&&<ItemFinder scope={scope} initial={query} disabled={blocked||photoBusy} choose={i=>{
+  initialApplied.current=true;search(i.code);setEmployee('');setPurpose('');setWorkOrder('');setSelection(itemKey(i));
+ }}/>}
  <form className={s.form} onSubmit={e=>{e.preventDefault();void submit();}}>
  <label>Item / active version<select required disabled={blocked} value={selection} onChange={e=>{const next=items.find(i=>itemKey(i)===e.target.value);clearEvidence(!!next&&next.code===item?.code);setSelection(e.target.value);setCursor('');setAccountId('');setQuantity('');setEmployee('');}}><option value="">Select item or SFG</option>{items.map(i=><option key={itemKey(i)} value={itemKey(i)}>{i.description||'Name not recorded'} — {i.code} / {i.productVersion}</option>)}</select></label>
  {item&&<p className={s.itemName}>Selected item: {item.description||'Name not recorded'} · {item.code} / {item.productVersion} · {item.uom}</p>}

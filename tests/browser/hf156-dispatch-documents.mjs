@@ -21,6 +21,12 @@ const mock='('+(()=>{
  const path=typeof input==='string'?input:new URL(input.url).pathname;
  if(!['/api/hft/employee-account','/api/hft/masters/catalog','/api/hft/employee-master','/api/hft/governed-masters','/api/hft/phase1-direct','/api/hft/phase1-inventory','/api/hft/qr-media','/api/hft/settings/roles'].includes(path))return original(input,options);
  const p=JSON.parse(options.body);window.__calls.push({path,...p});
+ if(location.search.includes('qa181')&&path.endsWith('/phase1-direct')&&p.action==='LIST'&&p.kind==='ITEM'){
+  const specification={componentType:'ESC',properties:[],make:'T-Motor',model:'Fixture 1',partNumber:'E-40',dimensions:[{parameter:'Length',value:'35',unit:'mm'}],ratings:[{parameter:'Current',value:'40',unit:'A'},{parameter:'Voltage',value:'24',unit:'V'}]};
+  const primary={code:'ITEM-A',description:'Synthetic tracked item',specification,active:true,version:'1',versions:[{version_code:'STOCK',state:'ACTIVE'},{version_code:'V0',state:'RETIRED'}],tracking:'BATCH_SERIAL',uom:'Nos',itemGroups:['Power'],availableMicro:'0'};
+  const other={...primary,code:'ITEM-B',active:false,specification:{...specification,model:'Fixture 2'}};
+  return Response.json({state:'LIST_VERIFIED',kind:'ITEM',rows:p.query==='T Motor 40A ESC'?[primary,other]:p.query==='ITEM-A'?[{...primary,version:window.__stale181?'2':'1'}]:[]});
+ }
  if(location.search.includes('qa180')&&path.endsWith('/phase1-inventory')&&p.action==='BALANCES'){
   const rows=Array.from({length:105},(_,i)=>({accountId:String(1001+i),code:'FIXTURE-'+(i+1),description:'Synthetic stock fixture',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',locationId:'BIN1',batch:'LOT-A',serial:'SN-'+(i+1),bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',custodianHomeEntity:null,quantityMicro:'1000000',reservedMicro:i===0?'1000000':'0',accountVersion:'1',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialRegistryVersion:'1',serialBatchNo:i===100?'WRONG':'LOT-A'}));
   return Response.json({state:'BALANCES_VERIFIED',rows:rows.filter(x=>x.accountId>p.after).slice(0,101)});
@@ -706,6 +712,31 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  await activate('Close statement');await wait(()=>run("!document.querySelector('dialog[open]')"),'HF180_CLOSE');
  assert.equal(await run("window.__calls.some(x=>['ISSUE','RECEIVE','OPENING','RETURN','COUNT','TRANSFER','RECONCILE_COUNT'].includes(x.action))"),false);
  console.log('HF180_STOCK_UI=PASS 105 accounts, double read, exact serial, excluded batch conflict, Excel, mobile and no writes');
+ for(const view of ['issue','invoices&start=inward','balances']){
+  await send('Page.navigate',{url:base+'/stores/direct?view='+view+'&qa181=1'});
+  await wait(()=>dispatchButton('Find by make or rating'),'HF181_READY_'+view);
+  await activate('Find by make or rating');await wait(()=>has('Find a component'),'HF181_OPEN');
+  await setField('Make, model, part number or ratings','T Motor 40A ESC');
+  await activate('Find variants');await wait(()=>has('Fixture 2'),'HF181_VARIANTS');
+  assert.equal(await has('40 A')&&await has('24 V')&&await has('Inactive item'),true);
+  assert.equal(await has('Use ITEM-A / V0'),false);
+  const choice=view==='balances'?'Search balances for ITEM-A':'Use ITEM-A / STOCK';
+  if(view==='issue'){
+   await activate('Compare');await wait(()=>has('Compare selected codes'),'HF181_COMPARE');
+   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(180);
+   assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
+   await send('Emulation.clearDeviceMetricsOverride');
+   await run("window.__stale181=true");await activate(choice);
+   await wait(()=>has('The item or version changed'),'HF181_STALE');
+   await run("window.__stale181=false");
+  }
+  await activate(choice);
+  await wait(()=>run("!document.querySelector('dialog[open]')&&window.__calls.some(x=>x.action==='CATALOG'&&x.query==='ITEM-A')"),'HF181_PICK_'+view);
+  if(view==='balances')await wait(()=>run("window.__calls.some(x=>x.action==='BALANCES'&&x.query==='ITEM-A')"),'HF181_FILTER');
+  else await wait(()=>run("Array.from(document.querySelectorAll('select')).some(x=>x.value===JSON.stringify(['ITEM-A','STOCK']))"),'HF181_SELECTED_'+view);
+  assert.equal(await run("window.__calls.some(x=>['ISSUE','RECEIVE','INVOICE_LINE','OPENING'].includes(x.action))"),false);
+ }
+ console.log('HF181_FINDER_UI=PASS compare, exact version, inactive and stale refusal, mobile, inward, outward, balances and no posts');
  await send('Page.navigate',{url:base+'/settings/users-roles'});
  await wait(()=>has('Role source connected'),'ROLE_CONSOLE');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Shared-company roles').click()");

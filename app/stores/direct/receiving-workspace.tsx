@@ -1,4 +1,5 @@
 'use client';
+import ItemFinder from './item-finder';
 import ReceiptReport from './receipt-report';
 import {receiptReview} from '../../../lib/hft/stores/operations-review';
 import {existingPurchases,nextMissing,purchaseChecks,purchaseKey,purchaseWorkbook,sourceCount,type SavedPurchase} from '../../../lib/hft/stores/purchase-review';
@@ -17,12 +18,12 @@ type Item={code:string;description:string|null;productVersion:string;uom:string;
 type Location={locationId:string;parentId:string|null};
 type Supplier={code:string;name:string};
 type InvoiceLine={invoiceLineId:string;invoiceId:string;supplierId:string;supplierName:string;invoiceNumber:string;invoiceDate:string;status:string;lineNumber:number;code:string;productVersion:string;uom:string;tracking:string;orderedMicro:string;receivedMicro:string;remainingMicro:string};
-type Props={scope:Scope;items:Item[];locations:Location[];suppliers:Supplier[];refresh:number;disabled:boolean;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;onSearchItems:(query:string)=>void;onSupplierCreated:(supplier:Supplier)=>void;initialItem?:string;initialQr?:string;startInward?:boolean};
+type Props={finder:boolean;scope:Scope;items:Item[];locations:Location[];suppliers:Supplier[];refresh:number;disabled:boolean;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;onSearchItems:(query:string)=>void;onSupplierCreated:(supplier:Supplier)=>void;initialItem?:string;initialQr?:string;startInward?:boolean};
 const key=(x:Item)=>JSON.stringify([x.code,x.productVersion]);
 const amount=(v:string)=>{try{return formatQuantity(BigInt(v));}catch{return '—';}};
 const emptyInvoice={itemKey:'',supplierId:'',invoiceNumber:'',invoiceDate:'',lineNumber:'1',quantity:''};
 const emptyDelivery={physicalReceiptId:'',locationId:'',deliveredQuantity:'',quantity:'',batch:'',serial:'',qcNote:''};
-export default function ReceivingWorkspace({scope,items,locations,suppliers,refresh,disabled,write,onSearchItems,onSupplierCreated,initialItem='',initialQr='',startInward=false}:Props){
+export default function ReceivingWorkspace({finder,scope,items,locations,suppliers,refresh,disabled,write,onSearchItems,onSupplierCreated,initialItem='',initialQr='',startInward=false}:Props){
  const [report,setReport]=useState(false);
  const [listState,setListState]=useState<ListState>('loading');
  const [rows,setRows]=useState<InvoiceLine[]>([]),[filter,setFilter]=useState(initialItem.slice(0,80)),[query,setQuery]=useState(initialItem.slice(0,80)),[after,setAfter]=useState(''),[more,setMore]=useState(false),[message,setMessage]=useState('Loading invoice lines…');
@@ -132,6 +133,9 @@ export default function ReceivingWorkspace({scope,items,locations,suppliers,refr
  </div>}
  {canCreateSupplier&&<InlineSupplier scope={scope} disabled={disabled} onCreated={supplier=>{onSupplierCreated(supplier);setInvoice(x=>({...x,supplierId:supplier.code}));}}/>}
  <form className={s.form} onSubmit={e=>{e.preventDefault();onSearchItems(itemQuery.trim());}}><label>Find item version<input value={itemQuery} maxLength={80} onChange={e=>setItemQuery(e.target.value)}/></label><button type="submit">Search items</button></form>
+ {finder&&<ItemFinder scope={scope} initial={itemQuery} disabled={disabled||pendingScan} choose={i=>{
+  setVerified(false);setItemQuery(i.code);onSearchItems(i.code);setInvoice(old=>({...old,itemKey:key(i),quantity:purchase?old.quantity:''}));
+ }}/>}
  <form className={s.form} onSubmit={e=>{e.preventDefault();void saveInvoice();}}>
  <label>Supplier<select required value={invoice.supplierId} onChange={e=>setInvoice({...invoice,supplierId:e.target.value})}><option value="">Select active supplier</option>{suppliers.map(x=><option key={x.code} value={x.code}>{x.code} — {x.name}</option>)}</select></label>
  <label>Invoice / actual supplier document reference<input required maxLength={96} value={invoice.invoiceNumber} onChange={e=>setInvoice({...invoice,invoiceNumber:e.target.value})}/></label>
