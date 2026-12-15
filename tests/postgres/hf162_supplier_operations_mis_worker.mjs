@@ -500,6 +500,35 @@ try{
  const hf150SharedQr=async(actor,p,wh=scope.hostWarehouse,hostEntity=scope.hostEntity,hostSite=scope.hostSite)=>{const c=await qrPool.connect();try{await c.query('SELECT pg_advisory_lock(1212568624,77)');await c.query('BEGIN ISOLATION LEVEL SERIALIZABLE');const r=await c.query('SELECT hft_qr_media.dispatch_v1($1,$2,$3,$4,$5::bigint,$6::bigint,$7,$8,$9::jsonb) AS value',[actor.legalEntityId,actor.employeeId,actor.subject,actor.personId,actor.loginVersion,actor.employeeVersion,actor.siteId,wh,JSON.stringify({...p,hostEntity,hostSite})]);await c.query('COMMIT');return r.rows[0].value;}catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release(true);}};
  const hf150Prepared=await prepareQrMediaPayload({warehouseId:scope.hostWarehouse,hostEntity:scope.hostEntity,hostSite:scope.hostSite,action:'ISSUE_LABEL',kind:'ITEM',identity:{itemCode:'HF147-ITEM',productVersion:'STOCK'},alias:'',reason:'Fixture identity confirmed',confirmIdentity:true});
  const hf150Label=await completeQrMediaOperation(hf150Prepared.payload,p=>hf150SharedQr(manager,p));assert.equal(hf150Label.legalEntityId,scope.hostEntity);assert.equal(hf150Label.fields.itemCode,'HF147-ITEM');assert.ok(hf150Label.qrDataUrl.startsWith('data:image/png;base64,'));assert.equal(hf150Label.stockChanged,false);
+
+ // Resolve a real label through the catalog-checked gateway, then verify photo replacement and readback.
+ {
+  const {executeQrMediaOnConnection,admitQrMediaCatalog}=await import('../../lib/hft/stores/qr-media-gateway.ts');
+  const {default:sharp}=await import('sharp');
+  const {createHash}=await import('node:crypto');
+  const operation=async(raw)=>{
+  const pre=await prepareQrMediaPayload({...raw,warehouseId:scope.hostWarehouse,hostEntity:scope.hostEntity,hostSite:scope.hostSite});
+  return completeQrMediaOperation(pre.payload,async p=>{const c=await qrPool.connect();try{return await executeQrMediaOnConnection(c,owner,scope.hostWarehouse,p,()=>admitQrMediaCatalog(c,env,target))}finally{c.release(true)}});
+  };
+  const resolved=await operation({action:'RESOLVE',code:hf150Label.code});assert.equal(resolved.fields.itemCode,'HF147-ITEM');console.log('HF166_QR_PINNED_RESOLVE=PASS');
+
+  const image=async color=>(await sharp({create:{width:128,height:128,channels:3,background:color}}).png().toBuffer()).toString('base64');
+  const raw={action:'CAPTURE',itemCode:'HF147-ITEM',productVersion:'STOCK',photoRole:'PRIMARY',expectedPreviousId:'',imageBase64:await image({r:20,g:30,b:40}),rightsEvidenceSha256:'c'.repeat(64)};
+  const first=await operation(raw);assert.equal(first.state,'PENDING_CAPTURE_SAVED');
+  const photoRead={action:'PHOTO_READ',itemCode:'HF147-ITEM',productVersion:'STOCK',captureId:first.captureId};
+  const saved=await operation(photoRead);assert.equal(saved.mimeType,'image/jpeg');assert.equal(createHash('sha256').update(Buffer.from(saved.imageBase64,'base64')).digest('hex'),first.sha256);
+  const publish={action:'PUBLISH_PRIMARY',itemCode:'HF147-ITEM',productVersion:'STOCK',captureId:first.captureId,expectedPrimaryId:'',approvalEvidenceSha256:'d'.repeat(64),reason:'Synthetic authorized publication',confirm:true};
+  const p1=await operation(publish);assert.equal(p1.state,'PRIMARY_PUBLISHED');
+  const p2=await operation({...raw,expectedPreviousId:first.captureId,imageBase64:await image({r:60,g:70,b:80})});
+  await assert.rejects(()=>operation({...publish,captureId:p2.captureId}),/HF102_PRIMARY_REVISION_CONFLICT/);
+  const final=await operation({...publish,captureId:p2.captureId,expectedPrimaryId:p1.mediaId});
+  assert.equal(final.previousPrimaryId,p1.mediaId);
+  const approved={action:'PHOTO_APPROVED',itemCode:'HF147-ITEM',productVersion:'STOCK',mediaId:final.mediaId};
+  assert.equal((await operation(approved)).sha256,p2.sha256);
+  await assert.rejects(()=>operation({...approved,mediaId:p1.mediaId}),/HF102_APPROVED_PHOTO_UNAVAILABLE/);
+  const census=await operation({action:'PHOTO_CENSUS',itemCode:'HF147-ITEM'});assert.equal(census.versions.find(v=>v.productVersion==='STOCK').approvedPrimaryCount,1);
+  console.log('HF166_CURRENT_PHOTO_REPLACE_VERIFY=PASS');
+ }
  const hf150Reprint=await completeQrMediaOperation({action:'REPRINT',code:hf150Label.code,reason:'Fixture repeat printing'},p=>hf150SharedQr(manager,p));assert.equal(hf150Reprint.code,hf150Label.code);
  await assert.rejects(()=>hf150SharedQr(manager,{action:'REVOKE',code:hf150Label.code,reason:'Denied shared revocation'}),/HF102_WRITE_DENIED/);
  await assert.rejects(()=>hf150SharedQr(manager,{action:'PHOTO_CENSUS',itemCode:'HF147-ITEM'}),/HF102_CAPTURE_READ_DENIED/);

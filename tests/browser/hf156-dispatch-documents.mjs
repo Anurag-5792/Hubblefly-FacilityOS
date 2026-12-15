@@ -169,6 +169,24 @@ try{
  assert.equal(await run("window.__calls.some(c=>c.kind==='SUPPLIER'&&c.action==='CREATE'&&JSON.parse(c.supplierContact).contactPerson==='Fixture Contact'&&JSON.parse(c.supplierContact).address==='Fixture address')"),true);
  console.log('HF147_INLINE_SUPPLIER=PASS; confirmed supplier write populates selected invoice field without navigating away');
  await send('Page.navigate',{url:base+'/masters/direct'});await wait(()=>has('Master records'),'SUPPLIER_MASTER_RETURN');await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Suppliers').click()");await wait(()=>has('Fixture Contact'),'SUPPLIER_CONTACT_LIST');await run("Array.from(document.querySelectorAll('tr')).find(r=>r.innerText.includes('HF147-SUP')).querySelector('button').click()");await wait(()=>has('Edit supplier'),'SUPPLIER_EDIT');assert.equal(await run("Array.from(document.querySelectorAll('label')).find(l=>l.textContent==='Email address').querySelector('input').value"),'fixture@example.invalid');await run("(()=>{const i=Array.from(document.querySelectorAll('label')).find(l=>l.textContent==='Mobile number').querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'8888888888');i.dispatchEvent(new Event('input',{bubbles:true}));})()");await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Save').click()");await wait(()=>has('8888888888'),'SUPPLIER_EDIT_SAVED');console.log('HF162_SUPPLIER_CONTACT_UI=PASS; inline create, directory and edit readback');
+ // Re-open actual generated files. Spreadsheet rows must carry the current edit and the employer scope.
+ const {readDirectImportMatrix}=await import('../../lib/hft/masters/p3-xlsx-transfer.ts');
+ const exportedPage=async caption=>{
+  await wait(()=>has(caption),'EXCEL_BUTTON_'+caption);
+  const bytes=await run("(async()=>{const make=URL.createObjectURL,press=HTMLAnchorElement.prototype.click;let blob;try{URL.createObjectURL=b=>{blob=b;return make.call(URL,b)};HTMLAnchorElement.prototype.click=function(){};Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(caption)+").click();return Array.from(new Uint8Array(await blob.arrayBuffer()))}finally{URL.createObjectURL=make;HTMLAnchorElement.prototype.click=press}})()");
+  const [cols,...data]=await readDirectImportMatrix(Uint8Array.from(bytes));
+  return data.map(row=>Object.fromEntries(cols.map((key,i)=>[key,row[i]])));
+ };
+ const supplierFile=await exportedPage('Export current page to Excel');
+ const savedContact=supplierFile.find(row=>row.code==='HF147-SUP');
+ assert.deepEqual(['name_or_description','contact_person','mobile','email','address','gst_number'].map(k=>savedContact[k]),
+  ['Synthetic inline supplier','Fixture Contact','8888888888','fixture@example.invalid','Fixture address','06ABCDE1234F1Z9']);
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Employees').click()");
+ await wait(()=>has('Synthetic shared colleague'),'EMPLOYEE_FILE_LIST');
+ const staffFile=await exportedPage('Export employee access on this page');
+ const sharedStaff=staffFile.find(row=>row.Employee==='SHARED-B');
+ assert.deepEqual([sharedStaff.Company,sharedStaff.Employer,sharedStaff['Shared roles'],sharedStaff['Assignment revision']],['FIX111','FIX-HOME','STORES_IN_CHARGE','2']);
+ console.log('HF166_MASTER_EXPORT_READBACK=PASS');
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  await send('Page.navigate',{url:base+'/mis'});await wait(()=>has('Posted stock'),'MIS_WORKSPACE');
  await wait(()=>has('Owner-confirmed source baseline'),'MIS_SOURCE');

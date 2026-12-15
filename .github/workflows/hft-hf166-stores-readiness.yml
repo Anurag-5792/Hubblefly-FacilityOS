@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - engineering/hft-r1-hf166-stores-readiness
+      - verification/hft-hf166-photos-exports
 permissions:
   contents: read
 jobs:
@@ -21,7 +22,7 @@ jobs:
       - run: npm run verify:hygiene && npm run lint && npm run typecheck
       - run: node --experimental-strip-types --test tests/unit/hf138-direct-import.test.ts tests/unit/hft-portfolio-demand.test.ts tests/unit/hf140-workbook.test.ts tests/unit/hft-role-assignment.test.ts tests/unit/hf144-performance.test.ts tests/unit/hf145-combined-tracking.test.ts tests/unit/hft-qr-media.test.ts tests/unit/hf149-shared-role-sets.test.ts tests/unit/hf150-shared-qr.test.ts tests/unit/hf151-context-consolidation.test.ts tests/unit/hf155-source-and-employee.test.ts tests/unit/hf156-dispatch-documents.test.ts tests/unit/hf162-supplier-operations-mis.test.ts tests/unit/hf163-count-review.test.ts tests/unit/hf164-visual-mis.test.ts tests/unit/hf165-completion.test.ts tests/unit/hf166-stores-readiness.test.ts
       - run: npm run build
-      - run: node tests/browser/hf156-dispatch-documents.mjs
+      - run: node --experimental-strip-types tests/browser/hf156-dispatch-documents.mjs
       - run: node tests/browser/hf140-public-pages.mjs
       - run: node tests/browser/hft-employee-account-101-mounted.mjs
 

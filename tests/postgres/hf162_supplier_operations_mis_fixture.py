@@ -14,9 +14,8 @@ test=r'''
         import re
         q("ALTER TABLE hft.item ADD COLUMN IF NOT EXISTS description text;")
         version=(ROOT/"db/security/HFT-R1-ITEM-VERSION-PHOTOS-REVIEW.sql").read_text()
-        table=re.search(r"CREATE TABLE hft\.item_version_catalog \([\s\S]*?\n\);",version)
-        assert table
-        q(table.group()+"\nCREATE TRIGGER immutable_item_version_catalog BEFORE UPDATE OR DELETE ON hft.item_version_catalog FOR EACH ROW EXECUTE FUNCTION hft.deny_fact_mutation();")
+        q("CREATE ROLE hft_r1_p3_master_owner NOLOGIN; CREATE ROLE hft_r1_p3_master_runtime NOLOGIN;")
+        q(version)
         q("""INSERT INTO hft.item(legal_entity_id,item_code,uom,control_type,description) VALUES
             ('HF101-HFT','HF133-BATCH','Nos','BATCH','Synthetic batch component'),
             ('HF101-HFT','HF133-SERIAL','Nos','SERIAL','Synthetic serialized component'),
@@ -46,6 +45,19 @@ test=r'''
                 GRANT SELECT ON hft.item,hft.item_version_catalog,hft.warehouse,hft.location,hft.supplier,hft.employee,hft.supplier_invoice,hft.grn,hft.grn_partial_receipt,hft.material_issue,hft.material_return,hft.opening_count_session,hft.serial_registry,hft.stock_account,hft_app_roles.scope_lock TO hft_r1_qr_media_owner;
                 GRANT REFERENCES ON hft.item_version_catalog,hft_app_roles.scope_lock TO hft_r1_qr_media_owner;
                 GRANT EXECUTE ON FUNCTION hft_employee_login.employee_login_context_v1(text,text,text,text,bigint,bigint) TO hft_r1_qr_media_owner;""")
+                # Use the full photo schema and ownership model on this disposable database.
+                primary=(ROOT/"review-candidates/hf102-qr-media/20-effective-primary.NONEXECUTABLE.sql").read_text()
+                stop="DO $STOP_HF102_PRIMARY$ BEGIN RAISE EXCEPTION 'HF102_PRIMARY_INSTALLATION_NOT_ADMITTED'; END $STOP_HF102_PRIMARY$;"
+                assert primary.count(stop)==1
+                q(primary.replace(stop,""))
+                q("""DO $fixture_owner$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='hft_engineering') THEN CREATE ROLE hft_engineering NOLOGIN NOINHERIT; END IF; END $fixture_owner$;
+    GRANT USAGE ON SCHEMA hft TO hft_engineering;
+    ALTER TABLE hft.item_version_current_primary OWNER TO hft_engineering;
+    ALTER FUNCTION hft.hf102_primary_link_v1() OWNER TO hft_engineering;
+    ALTER FUNCTION hft.hf102_primary_revoke_v1() OWNER TO hft_engineering;""")
+
+                q("""GRANT SELECT ON hft.item_version_current_primary,hft.item_photo_asset,hft.item_version_photo_coverage_v1 TO hft_r1_qr_media_owner;
+                GRANT INSERT ON hft.item_photo_asset,hft.item_version_photo_link,hft.item_version_photo_link_revocation TO hft_r1_qr_media_owner;""")
                 qr=(ROOT/"review-candidates/hf102-qr-media/10-qr-media.NONEXECUTABLE.sql").read_text()
                 stop="DO $STOP_HF102$ BEGIN RAISE EXCEPTION 'HF102_QR_MEDIA_INSTALLATION_NOT_ADMITTED'; END $STOP_HF102$;"
                 assert qr.count(stop)==1
