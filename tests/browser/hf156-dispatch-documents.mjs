@@ -67,6 +67,16 @@ const mock='('+(()=>{
  if(path.endsWith('/phase1-direct')&&p.action==='DISPATCH_DRAFT_LIST'&&location.search==='?legacy')return Response.json({state:'DISPATCH_DRAFTS_VERIFIED',canPost:true,rows:[{code:'DRAFT-165',record:{state:'DISPATCHED',stockChanged:true,revision:1,releaseId:'release-166',releasedAt:'2026-12-14T10:30:00Z',externalEwayBillStatus:'NOT_RECORDED',document:{consigneeName:'Fixture buyer',documentType:'DELIVERY_CHALLAN',documentNumber:'DC-165',movementReason:'Dispatch',lines:[{itemCode:'PART-A',productVersion:'V1',uom:'Nos',quantity:'1.25',batch:'LOT-165',serial:''}]},picks:[{line:1,name:'Fixture part',code:'PART-A',requestId:'test-release-line',productVersion:'V1',stockKind:'DISPATCH',locationId:'BIN2',batch:'LOT-165',serial:'',quantityMicro:'1250000',uom:'Nos'}]}}]});
  if(path.endsWith('/phase1-direct')&&p.action==='DISPATCH_DRAFT_LIST')return Response.json({state:'DISPATCH_DRAFTS_VERIFIED',canPost:true,rows:[{code:'DRAFT-165',record:{state:'DRAFT',revision:1,externalEwayBillStatus:'NOT_RECORDED',document:{consigneeName:'Fixture buyer',documentType:'DELIVERY_CHALLAN',documentNumber:'DC-165',movementReason:'Dispatch',lines:[]}}}]});
  if(path.endsWith('/phase1-direct')&&p.action==='SFG_DIRECTORY')return Response.json({state:'SFG_DIRECTORY_VERIFIED',canEditDefinitions:true,canPost:true,sourceRevision:'2026-12-14T00:00:00Z',sourceSha256:'a'.repeat(64),items:[{code:'SFG-FIXTURE',description:'Synthetic assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',goodMicro:'0',availableMicro:'0',custodyMicro:'0',revisions:[]},{code:'SFG-BUILD',description:'Test assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',goodMicro:'0',availableMicro:'0',custodyMicro:'0',revisions:[{revision:1,revisionId:'12345678-1234-4234-8234-123456789abc',activated:true,latest:true}]}],source:{sourceTitle:'Synthetic design source',designs:[{row:6,status:'DESIGN MASTER',code:'SFG-FIXTURE',name:'Synthetic assembly',family:'Fixture',stage:'DESIGN DEFINED',note:''}],components:[{row:6,status:'DESIGN MASTER',parentCode:'SFG-FIXTURE',parentName:'Synthetic assembly',name:'Synthetic component',quantity:'',uom:'Nos',childCode:'',definitionStatus:'QTY TO VERIFY',itemReference:'',note:'Fixture only'}]}});
+ if(path.endsWith('/phase1-direct')&&p.action==='OPENING_REVIEW'){
+  const one={row:612,no:'10',name:'Sample rating check',size:'40 A',code:'CHECK-A',qty:'1',unit:'Pcs',condition:'',location:'',date:'',tracking:'',batch:'',label:'',catalogueUnit:'Nos',catalogueName:'Sample',test:false,notes:''};
+  const document=JSON.stringify({schema:'OPENING_V1',opening:[one,{...one,row:613,size:'20 A'}],movements:[],variances:[],comparableMatches:0,pack:null});
+  const reviewHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(document))),n=>n.toString(16).padStart(2,'0')).join('');
+  return Response.json({state:'OPENING_REVIEW_VERIFIED',revision:'2026-12-15T00:00:00Z',scope:[p.hostEntity,p.hostSite,p.hostWarehouse],workbookHash:'a'.repeat(64),reviewHash,document});
+ }
+ if(path.endsWith('/phase1-direct')&&p.action==='LIST'&&p.kind==='ITEM'&&p.query==='T Motor 40A ESC'){
+  const specification={make:'T-Motor',model:'Example',partNumber:'PN-123',dimensions:[{parameter:'Length',value:'35',unit:'mm'}],ratings:[{parameter:'Current',value:'40',unit:'A'},{parameter:'Voltage',value:'24',unit:'V'},{parameter:'Power',value:'500',unit:'W'}]};
+  return Response.json({state:'LIST_VERIFIED',kind:'ITEM',rows:[{code:'HF170-FIXTURE',description:'Fixture ESC',specification,active:true,version:'1',tracking:'NONE',uom:'Nos'}]});
+ }
  if(path.endsWith('/phase1-direct')&&p.action==='INVENTORY_REGISTER')return Response.json({state:'REGISTER_VERIFIED',capturedAt:'2026-12-14T00:00:00Z',revision:'a'.repeat(64),counts:{Opening:1,IN:0,Out:0,'Current Stock':0,HFT:0,Candidates:1},matchedRows:1,rows:[{recordKey:'1',recordType:p.recordType==='ALL'?'OPENING':p.recordType,code:'DRAFT-A',name:'Synthetic pending source item',dimensions:'',tracking:'Batch',quantity:'2',date:'',location:'',status:'DRAFT — UOM required',detail:'Fixture only',masterPresent:false,masterUom:null,masterTracking:null,activeStockIdentity:false,attributes:[{position:1,label:'Item Name',value:'Synthetic pending source item'},{position:2,label:'Position',value:'A'},{position:3,label:'Position',value:'B'},{position:4,label:'Item Status',value:'Damaged'},{position:5,label:'Qty',value:2},{position:6,label:null,value:'Trailing value'}]}]});
  if(path.endsWith('/phase1-direct')&&p.action==='SOURCE_RECONCILIATION')return Response.json({state:'SOURCE_VERIFIED',sourceTitle:'Synthetic inventory source',sourceColumns:['Item Name','Position','Position','Item Status','Qty'],sourceRevision:'2026-12-14T00:00:00Z',snapshotSha256:'a'.repeat(64),summary:{counts:{Opening:1,IN:0,Out:0,'Current Stock':0,HFT:0},candidateCodes:1,existingCandidateCodes:0,missingCandidateCodes:1,blankCodeRows:0,negativeRows:0,unmatchedMovements:0},rows:[{sheet:p.sheet,row:2,code:'DRAFT-A',name:'Synthetic pending source item',dimensions:'',tracking:'Batch',quantity:'',date:'',location:'',status:'DRAFT — UOM required',detail:'Fixture only',masterPresent:false,masterUom:null,masterTracking:null,sourceValues:['Synthetic pending source item','A','B','Damaged',2]}]});
  if(path.endsWith('/phase1-direct')&&p.action==='CONTEXT')return Response.json({state:'CONTEXT_VERIFIED',sharedScopes:sessionStorage.getItem('fixture.shared')==='1'?[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1',role:'PLANNING_VIEWER',roles:['PLANNING_VIEWER','PROCUREMENT','STORES_IN_CHARGE']}]:[]});
@@ -279,6 +289,27 @@ try{
  assert.equal(await has('Position (B)'),true);assert.equal(await has('Position (C)'),true);assert.equal(await has('Trailing value'),true);assert.equal(await has('Resolve item master'),true);
  assert.equal(await run("Boolean(document.querySelector('[aria-label=\"Inventory source sheets\"]'))"),false);
  console.log('HF157_COMMON_INVENTORY_REGISTER_UI=PASS; attributes under records, no worksheet viewer');
+ await wait(()=>has('Variant checks (1 codes)'),'OPENING_REVIEW');
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText.includes('Variant checks')).click()");
+ await wait(()=>has('Sample rating check'),'REPEATED_VARIANT');
+ assert.equal(await has('Unclassified'),true);
+ assert.equal(await has('Export variant worksheet (2)'),true);
+ await send('Page.navigate',{url:base+'/masters/direct?item=T%20Motor%2040A%20ESC'});
+ await wait(()=>has('HF170-FIXTURE'),'LOOKUP_BY_RATINGS');
+ for(const field of ['T-Motor','PN-123','40 A','24 V','500 W','35 mm'])assert.equal(await has(field),true,field);
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Edit').click()");
+ await wait(()=>has('Component specifications'),'READ_SPECS');
+ const ratingsCount=()=>run("document.querySelectorAll('input[list=ratings-parameters]').length");
+ assert.equal(await ratingsCount(),3);
+ await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='+ Add rating').click()");
+ await wait(async()=>await ratingsCount()===4,'ADD_FOURTH_RATING');
+ await run("document.querySelector('[aria-label=\"Remove rating 4\"]').click()");
+ await wait(async()=>await ratingsCount()===3,'PRESERVE_RATINGS');
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await wait(()=>run('window.innerWidth===390'),'MOBILE_SPECIFICATIONS');
+ assert.equal(await run('document.documentElement.scrollWidth<=390'),true);
+ await send('Emulation.clearDeviceMetricsOverride');
+ console.log('HF170_UI=PASS; source review, master deep link, four ratings, dimensions and mobile width');
  const issueRedirect=await fetch(base+'/stores/issue',{redirect:'manual'});assert.equal(issueRedirect.status,307);assert.equal(new URL(issueRedirect.headers.get('location'),base).searchParams.get('view'),'issue');
  await send('Page.navigate',{url:base+'/stores/issue'});
  await wait(()=>has('Post material issue'),'ISSUE_WORKSPACE');

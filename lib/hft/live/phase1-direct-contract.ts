@@ -1,3 +1,4 @@
+import {parseSpecifications} from '../masters/item-specification.ts';
 import {object,exactKeys,identifier} from '../roles/role-assignment.ts';
 import {parseQuantity} from '../domain/quantity.ts';
 import {literalUom} from '../domain/uom.ts';
@@ -67,6 +68,7 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
   if(payload.length>6500)throw Error('HF132_INPUT_DENIED');return {action,...scope,kind:'DISPATCH_DOCUMENT',code:identifier(p.code),requestId:p.requestId,expectedVersion:p.expectedVersion,payload,...extra};
  }
  if(action==='SFG_DIRECTORY'){exactKeys(p,[...common,'query','offset']);if(typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,query:text(p.query,80,true),offset:p.offset};}
+ if(action==='OPENING_REVIEW'){exactKeys(p,common);return {action,...scope};}
  if(action==='INVENTORY_REGISTER'){exactKeys(p,[...common,'recordType','query','itemCode','offset']);if(!['ALL','ITEM','OPENING','BALANCE','RECEIPT','ISSUE','INTERNAL_ISSUE','SERIAL_REFERENCE','BATCH_REFERENCE','LEGACY_STICKER'].includes(String(p.recordType))||typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,5})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,recordType:String(p.recordType),query:text(p.query,80,true),itemCode:p.itemCode===''?'':identifier(p.itemCode),offset:p.offset};}
  if(action==='SOURCE_RECONCILIATION'){exactKeys(p,[...common,'sheet','query','offset']);if(!['Candidates','Opening','IN','Out','Current Stock','HFT'].includes(String(p.sheet))||typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,sheet:p.sheet as string,query:text(p.query,80,true),offset:p.offset};}
  if(action==='PLAN_DIRECTORY'){exactKeys(p,[...common,'query']);return {action,...scope,query:text(p.query,80,true)};}
@@ -112,7 +114,13 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
   }
  }else{
   if(!['CREATE','EDIT'].includes(action))throw Error('HF132_ACTION_DENIED');
-  if(kind==='ITEM'){add('description',500);if(action==='CREATE'){add('uom',40);keys.push('tracking');if(!['NONE','BATCH','SERIAL','BATCH_SERIAL'].includes(String(p.tracking))||r.uom!==r.uom.trim())throw Error('HF132_INPUT_DENIED');r.tracking=p.tracking as string;}}
+  if(kind==='ITEM'){add('description',500);
+   if(Object.hasOwn(p,'specification')){
+    keys.push('specification');
+    if(typeof p.specification!=='string'||p.specification.length>4600)throw Error('HF170_SPEC_DENIED');
+    r.specification=JSON.stringify(parseSpecifications(JSON.parse(p.specification)));
+   }
+   if(action==='CREATE'){add('uom',40);keys.push('tracking');if(!['NONE','BATCH','SERIAL','BATCH_SERIAL'].includes(String(p.tracking))||r.uom!==r.uom.trim())throw Error('HF132_INPUT_DENIED');r.tracking=p.tracking as string;}}
   else {add('legalName',500);if(Object.hasOwn(p,'supplierContact')){keys.push('supplierContact');if(typeof p.supplierContact!=='string'||p.supplierContact.length>2000)throw Error('HF158_CONTACT_DENIED');r.supplierContact=JSON.stringify(parseSupplierContact(JSON.parse(p.supplierContact)));}}
  }
  exactKeys(p,keys);return r;

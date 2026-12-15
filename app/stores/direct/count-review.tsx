@@ -30,7 +30,7 @@ export default function CountReview({scope,digest}:{scope:ReviewScope;digest:str
   for(let i=0;i<data.length;i+=500)downloadWorkbook('HFT-count-review-'+(1+i/500),['Company','Site','Warehouse','Source revision','Register','Row','Item','Dimensions','Candidate code','Recorded quantity','Candidate unit','Location','Movement date','Count dates','Possible opening rows','Date check','Other issues to check'],data.slice(i,i+500));
  }
  return <section className={s.stack} aria-label="Opening stock reconciliation">
-  <div className={s.actions}><button type="button" className={s.primary} onClick={review} disabled={busy}>{busy?'Checking dates…':result?'Recheck movements':'Review opening stock'}</button>
+  <div className={s.actions}><button type="button" className={s.primary} onClick={review} disabled={busy}>{busy?'Checking dates…':result?'Recheck saved movements':'Review saved movements'}</button>
   {busy&&<button type="button" onClick={()=>{current.current?.abort();setBusy(false);setMessage('Review cancelled.');}}>Cancel</button>}
   <span role="status">{message}</span></div>
   {result&&<>

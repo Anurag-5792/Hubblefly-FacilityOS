@@ -23,6 +23,48 @@ const balances=async actor=>(await call(actor,{action:'BALANCES',...scope,query:
 try{
  const owner=await claim('owner@example.invalid','10001');
  const other=await claim('hf135-recipient@example.invalid','14101');
+ const specs=(amp,unit='A')=>({make:'T-Motor',model:'Sample-9',partNumber:'PN-339',dimensions:[{parameter:'Length',value:'33.5',unit:'mm'}],ratings:[{parameter:'Continuous current',value:amp,unit},{parameter:'Voltage',value:'24',unit:'V'},{parameter:'Power',value:'500',unit:'W'}]});
+ const master=(code,amp,unit)=>({action:'CREATE',kind:'ITEM',...scope,code,description:'Synthetic ESC',expectedVersion:'0',tracking:'NONE',uom:'Nos',requestId:randomUUID(),specification:JSON.stringify(specs(amp,unit))});
+ const lookupItem=async query=>(await admin(owner,{action:'LIST',kind:'ITEM',...scope,query,after:''})).rows;
+ const sample=master('HF170-AA','40');
+ const initial=await admin(owner,sample);
+ assert.deepEqual(initial.after.specification,specs('40'));
+ assert.deepEqual(await admin(owner,sample),initial);
+ await admin(owner,master('HF170-BB','140'));
+ await admin(owner,master('HF170-CC','40','Ah'));
+ await admin(owner,master('HF170-DD','20'));
+ for(const query of ['t motor 40A esc','T-Motor esc 40 A','ESC 40amp TMOTOR','40 A ESC 24v 500W 33.5 mm PN-339','40A sample-9 t motor','HF170-AA']){
+  const hits=await lookupItem(query);
+  assert.deepEqual(hits.map(x=>x.code),[sample.code],query);
+  assert.deepEqual(hits[0].specification,specs('40'));
+ }
+ assert.deepEqual(await lookupItem('ESC 40A 48 V'),[]);
+ const revision={action:'EDIT',kind:'ITEM',...scope,code:sample.code,description:'Updated synthetic ESC',expectedVersion:initial.after.version.toString(),requestId:randomUUID()};
+ const readback=await admin(owner,revision);
+ assert.deepEqual(readback.after.specification,specs('40'));
+ const enriched=specs('40');enriched.ratings.push({parameter:'Peak current',value:'60',unit:'A'});
+ const expanded=await admin(owner,{...revision,expectedVersion:String(readback.after.version),requestId:randomUUID(),specification:JSON.stringify(enriched)});
+ assert.deepEqual(expanded.before.specification,specs('40'));assert.deepEqual(expanded.after.specification,enriched);
+ assert.deepEqual((await lookupItem('ESC T-Motor 60 A 40A')).map(x=>x.code),[sample.code]);
+ await assert.rejects(()=>admin(owner,{...revision,requestId:randomUUID()}));
+ assert.throws(()=>parsePhase1Command({...sample,specification:JSON.stringify(specs('','A'))}));
+ console.log('HF170_NATIVE_SPEC=PASS; make, model, dimensions, multiple ratings, order-independent search, replay and revision checks');
+ const readReview={action:'OPENING_REVIEW',...scope};
+ const unchanged=await balances(owner);
+ const reviewPage=await admin(owner,readReview);
+ assert.equal(reviewPage.state,'OPENING_REVIEW_VERIFIED');
+ assert.equal(JSON.parse(reviewPage.document).opening[0].name,'Held part');
+ assert.deepEqual(reviewPage.scope,Object.values(scope));
+ assert.equal(reviewPage.reviewHash,createHash('sha256').update(reviewPage.document).digest('hex'));
+ assert.deepEqual(await admin(owner,readReview),reviewPage);
+ assert.throws(()=>parsePhase1Command({...readReview,quantity:'450'}));
+ await assert.rejects(()=>admin(owner,{...readReview,hostWarehouse:'OUTSIDE'}));
+ // The shared fixture has granted this employee Stores In-Charge at the home warehouse and Checker at HF141-WH.
+ assert.deepEqual(await admin(other,readReview),reviewPage);
+ await assert.rejects(()=>admin(other,{...readReview,hostWarehouse:'HF141-WH'}),/HF132_ACCESS_DENIED/);
+ await assert.rejects(()=>admin(other,{...readReview,hostWarehouse:'HF136-WH'}),/HF132_ACCESS_DENIED/);
+ assert.deepEqual(await balances(owner),unchanged);
+ console.log('HF170_NATIVE_REVIEW=PASS; verified scope, digest, repeated reads, access denial and unchanged balances');
  const directory=await admin(owner,{action:'SFG_DIRECTORY',...scope,query:'HF138-REVISION',offset:'0'});
  const item=directory.items.find(x=>x.code==='HF138-REVISION');
  const active=item.revisions.find(x=>x.activated&&x.revision===2);

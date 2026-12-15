@@ -28,13 +28,13 @@ export async function POST(req:Request){
     if(read.direction==='inward'||Object.entries(read.facts).some(([field,value])=>value&&file[field]!==value))return fail(422,'HF169_SOURCE_MISMATCH');
    }
   }
- }catch(e){return fail(422,e instanceof Error&&e.message==='HF158_CONTACT_DENIED'?'HF158_CONTACT_DENIED':'HF132_INPUT_DENIED');}
+ }catch(e){return fail(422,e instanceof Error&&e.message==='HF170_SPEC_DENIED'?'HF170_SPEC_DENIED':e instanceof Error&&e.message==='HF158_CONTACT_DENIED'?'HF158_CONTACT_DENIED':'HF132_INPUT_DENIED');}
  try{return Response.json(await phase1Direct(req,process.env,input),{headers});}
  catch(error){const e=error as {code?:string;message?:string};
   if(e.message==='HF132_COMMIT_UNCONFIRMED_NO_RETRY')return fail(409,'HF132_COMMIT_UNCONFIRMED_NO_RETRY');
   if(e.code==='42501')return fail(403,'HF132_ACCESS_DENIED');
   if(e.message&&['HF169_SOURCE_INVALID','HF169_SOURCE_MISSING','HF169_SOURCE_DUPLICATE','HF169_SOURCE_MISMATCH','HF169_TOTAL_MISMATCH','HF168_INVOICE_STATE','HF168_INVOICE_ITEM','HF168_INVOICE_DATE','HF168_INVOICE_DUPLICATE'].includes(e.message))return fail(422,e.message);
-  if(e.message==='HF158_SUPPLIER_DUPLICATE'||e.message==='HF158_CONTACT_DENIED')return fail(422,e.message);
+  if(e.message==='HF170_SPEC_DENIED'||e.message==='HF158_SUPPLIER_DUPLICATE'||e.message==='HF158_CONTACT_DENIED')return fail(422,e.message);
    if(e.code==='23505')return fail(409,'HF132_REVISION_OR_DUPLICATE');
   if(e.message?.includes('HF132_HOME_EMPLOYER_SITE_REQUIRED'))return fail(422,'HF132_HOME_EMPLOYER_SITE_REQUIRED');
   if(e.message?.includes('HF132_OPEN_CUSTODY_DENIED'))return fail(422,'HF132_OPEN_CUSTODY_DENIED');

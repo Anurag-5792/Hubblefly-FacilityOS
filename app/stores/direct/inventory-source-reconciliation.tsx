@@ -1,6 +1,7 @@
 'use client';
 import {Fragment,useEffect,useState} from 'react';
 import Link from 'next/link';
+import OpeningReview from './opening-review';
 import CountReview from './count-review';
 import s from '../../administration.module.css';
 import {EmptyRows,StatePill,type ListState} from '../../operational-ui';
@@ -23,7 +24,9 @@ export default function InventorySourceReconciliation({scope,initialItem=''}:{sc
  },[hostEntity,hostSite,hostWarehouse,recordType,itemCode,query,offset,refresh]);
  const focusItem=(code:string)=>{setItemCode(code);setRecordType('ALL');setQuery('');setFilter('');setOffset(0);};
  const exportRecords=()=>downloadWorkbook('HFT-OS-inventory-register-page-'+(offset/100+1),['record_type','item_name','item_code','dimensions','tracking','recorded_quantity','master_uom','location','date','status','detail','identity_state','attributes'],rows.map(r=>[types[r.recordType],r.name,r.code,r.dimensions,r.tracking,r.quantity,r.masterUom??'',r.location,r.date,r.status,r.detail,r.activeStockIdentity?'Active item master':r.masterPresent?'Master only':'Unresolved',JSON.stringify(inventoryAttributes(r.attributes))]));
- return <section className="panel"><h2>Inventory register</h2><p>Items, physical observations, historical movements and recorded balances are linked by exact item identity. All captured attributes are attached to their individual records. Use Location balances for posted and available stock. To admit stock, confirm the actual cut-over quantity, identity, condition and storage position; the register itself does not post quantities.</p>
+ return <section className="panel"><h2>Inventory register</h2><OpeningReview scope={scope} key={JSON.stringify([hostEntity,hostSite,hostWarehouse])}/>
+ <h3>Saved register and traceability</h3>
+ <p>This separate register retains the earlier capture for labels and historical records. Use the opening count above for the latest review and Location balances for posted stock.</p>
  <div className={s.notice} role="status" aria-busy={state==='loading'}>{notice}</div>
  {register&&<><p>Captured data as of {new Date(register.capturedAt).toLocaleString()}. {register.sourceBaselineVerified?'Owner-confirmed Opening, IN, OUT and Current Stock baseline. ':'Recorded source baseline. '}Only admitted ledger stock is available for issue. Serial and legacy references retain their source statuses.</p>
  <div className={s.tableWrap}><table><thead><tr><th>Item identities</th><th>Physical observations</th><th>Recorded balances</th><th>Receipts</th><th>Issues</th><th>Internal issues</th><th>Serial references</th><th>Batch references</th><th>Legacy stickers</th></tr></thead><tbody><tr><td>{register.counts.Candidates??0}</td><td>{register.counts.Opening??0}</td><td>{register.counts['Current Stock']??0}</td><td>{register.counts.IN??0}</td><td>{register.counts.Out??0}</td><td>{register.counts.HFT??0}</td><td>{register.counts.SERIAL_REFERENCE??0}</td><td>{register.counts.BATCH_REFERENCE??0}</td><td>{register.counts.LEGACY_STICKER??0}</td></tr></tbody></table></div></>}
