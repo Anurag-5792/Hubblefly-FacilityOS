@@ -29,8 +29,8 @@ export async function readRegister(read:Read,scope:RegisterScope,signal:AbortSig
   throw Error('More than 2,000 documents in this warehouse. No partial report was created.');
  }
  const list=await scan();
- // A single page is a single scoped database snapshot. Reject drift between paged reads.
- if(list.length>100&&JSON.stringify(list)!==JSON.stringify(await scan()))throw Error(changed);
+ // Re-read every register, including a single page: each API call is its own database snapshot.
+ if(JSON.stringify(list)!==JSON.stringify(await scan()))throw Error(changed);
  return list;
 }
 const dec=(v:bigint)=>(v<0n?'-':'')+String((v<0n?-v:v)/100n)+'.'+String((v<0n?-v:v)%100n).padStart(2,'0');
@@ -121,12 +121,13 @@ export function dispatchSheets(entries:Entry[],scope:RegisterScope,now:string,fi
   ['Invoices in this file',String(entries.length)],['Issued',String(total.issued)],['Issued value · INR',dec(total.amount)],['Awaiting issue',String(total.waiting)],['Check',String(total.held)],
   ['Basis','Issued value includes only matched stock issues and linked challans. It excludes drafts, pending issues and exceptions.'],
   ['Serial and batch searches','The file contains all lines and movements for each matching invoice. Use Invoices for totals.'],
-  ['Evidence','External bill numbers and source files are unverified. This report does not create a tax filing or accounting entry.']
+  ['Evidence','External bill numbers and source files are unverified. The Eway_history tab preserves every recorded correction, extension and cancellation. HFT-OS did not submit or verify any government request.']
  ];
  const invoices=[['Reference','Invoice','Invoice date','Consignee','Seller GSTIN','Buyer GSTIN','Stage','Dispatch state','Challan','Challan date','Release ID','Invoice lock ID','IRN','EWB · unverified','EWB status · IST',
   ...names,'Freight INR','Invoice total INR','Accounts total INR','Difference INR','Issued value INR','Notes','Original SHA256']];
  const goods=[['Reference','Invoice','Line','Item','Version','Item name','Tracking','HSN','Billed quantity','Unit','Tax treatment',...names,'Goods incl. tax INR']];
  const posted=[['Reference','Invoice','Challan','Invoice line','Item','Version','Location','Batch','Serial','Issued quantity','Unit','Movement ID','Release ID','Recorded at','Stage']];
+ const ewayHistory=[['Reference','Invoice','Sequence','Event · unverified','E-way bill · unverified','Issued · IST','Valid until · IST','Accounts reference','Reason','Recorded by','Employer','Recorded at','Request ID','Previous request','Root request','Invoice lock ID','Chain check','Government verification','HFT-OS submission']];
  for(const entry of entries){
   const r=entry.x.record,d=r.document,ref=[entry.x.code,d.documentNumber],c=r.challan;
   const {tax,source,total,freight,status,lines}=entry;
@@ -139,9 +140,13 @@ export function dispatchSheets(entries:Entry[],scope:RegisterScope,now:string,fi
   });
   for(const p of r.picks??[])posted.push([...ref,c?.number??'',String(p.line),p.code,p.productVersion,p.locationId,p.batch,p.serial,
    formatQuantity(BigInt(p.quantityMicro)),p.uom,p.requestId,r.releaseId??'',r.releasedAt??'',status]);
+  const history=r.ewayHistory??(r.eway?[r.eway]:[]),chain=history.length&&linkedReference(r)?'Matched':'Check';
+  for(const h of history)ewayHistory.push([...ref,String(h.sequence??0),h.event?({CORRECT:'Entry corrected',EXTEND:'Expiry extended',CANCEL:'Reported cancelled'} as const)[h.event]:'Linked',
+   h.number,h.issuedAt,h.validUntil,h.reference??'',h.reason??'',h.recordedBy,h.employer,h.recordedAt,h.requestId,h.previousId??'',h.rootId??h.requestId,h.lockId,chain,'External reference unverified','NOT SUBMITTED BY HFT-OS']);
  }
  return [{name:'Overview',rows:overview},{name:'Invoices',rows:invoices,numeric:Array.from({length:11},(_,i)=>i+15)},
-  {name:'Goods',rows:goods,numeric:[2,8,11,12,13,14,15,16,17]},{name:'Stock_issues',rows:posted,numeric:[3,9]}];
+  {name:'Goods',rows:goods,numeric:[2,8,11,12,13,14,15,16,17]},{name:'Stock_issues',rows:posted,numeric:[3,9]},
+  {name:'Eway_history',rows:ewayHistory,numeric:[2]}];
 }
 export function dispatchWorkbook(entries:Entry[],scope:RegisterScope,now:string,filter:Filter){
  return reportWorkbook(dispatchSheets(entries,scope,now,filter));

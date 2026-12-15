@@ -55,7 +55,7 @@ export default function DispatchReport({scope,read,openInvoice,close}:Props){
     <div><small>Awaiting issue</small><b>{totals.waiting}</b></div>
     <div><small>Check</small><b>{totals.held}</b></div>
    </div>
-   <p>Only matched stock issues count toward issued value. A serial or batch search returns the complete invoice, including all its goods.</p>
+   <p>Only matched stock issues count toward issued value. A serial or batch search returns the complete invoice. The audit pack includes every recorded e-way reference change and states that HFT-OS did not submit it.</p>
    <div className={css.results}>
     {!list.length&&!invalid&&<p>{data.entries.length?'No matching invoices.':'No outward tax invoices in this warehouse.'}</p>}
     {list.slice(first,first+8).map(e=>{
@@ -87,7 +87,7 @@ export default function DispatchReport({scope,read,openInvoice,close}:Props){
     <button type="button" disabled={!first} onClick={()=>setPage(n=>n-1)}>Previous</button>
     <small>{list.length?first+1:0}–{Math.min(first+8,list.length)} of {list.length}</small>
     <button type="button" disabled={first+8>=list.length} onClick={()=>setPage(n=>n+1)}>Next</button>
-    <button type="button" disabled={!list.length} className={s.primary} onClick={download}>Export Accounts workbook</button>
+    <button type="button" disabled={!list.length} className={s.primary} onClick={download}>Export dispatch audit pack</button>
    </>}
   </footer>
  </dialog>;

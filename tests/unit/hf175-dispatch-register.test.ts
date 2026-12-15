@@ -11,7 +11,9 @@ function fixture():TraceRow{
  const line={...emptyDispatchLine(),itemCode:'ITEM-1',productVersion:'V1',uom:'Nos',quantity:'2',hsn:'8534',taxDetails:'IGST:18:0',taxableValue:'500',tracking:'BATCH_SERIAL'};
  const doc={...emptyDispatchDocument(),documentType:'TAX_INVOICE',documentNumber:invoice.number,documentDate:invoice.date,consignorName:'Test',consigneeName:'=TEST()',placeOfSupply:'City',transportMode:'ROAD',freight:'150',lines:[line]};
  const picks=['001','002'].map((serial,i)=>({code:'ITEM-1',productVersion:'V1',name:'Item',stockKind:'DISPATCH',quantityMicro:'1000000',uom:'Nos',locationId:'A',batch:'009',serial,line:1,requestId:'mov-'+i,groupRequestId:'rel',revision:'3',reference:challan.number,challan}));
- return {code:identity.code,record:{state:'DISPATCHED',stockChanged:true,revision:3,document:doc,invoice,challan,challanId:'doc',releaseId:'rel',source:{irn:'',total:'740.00'},picks}};
+ const root={method:'ENTRY' as const,number:'123456789012',issuedAt:'2026-10-02T10:00:00',validUntil:'2026-10-04T23:59:00',invoiceNumber:invoice.number,invoiceDate:invoice.date,irn:'',lockId:invoice.lockId,status:'EXTERNAL_UNVERIFIED' as const,recordedAt:'2026-10-02T10:01:00',recordedBy:'OP',employer:'TEST',requestId:'ewb-root'};
+ const latest={...root,event:'EXTEND' as const,sequence:1,previousId:root.requestId,rootId:root.requestId,validUntil:'2026-10-15T23:59:00',reference:'Accounts note 175',reason:'Validity extended externally',requestId:'ewb-extension',recordedAt:'2026-10-03T10:01:00'};
+ return {code:identity.code,record:{state:'DISPATCHED',stockChanged:true,revision:3,document:doc,invoice,challan,challanId:'doc',releaseId:'rel',source:{irn:'',total:'740.00'},picks,eway:latest,ewayHistory:[root,latest]}};
 }
 test('HF175 · two serials share one billed value, a single freight charge and two distinct stock movements',()=>{
  const rows=dispatchReport([fixture()],scope,now);
@@ -22,9 +24,11 @@ test('HF175 · two serials share one billed value, a single freight charge and t
  assert.equal(selectEntries(rows,{...noFilter,by:'item',term:'ITEM-1'}).length,1);
  assert.equal(selectEntries(rows,{...noFilter,through:'2026-09-30'}).length,0);
  const tabs=dispatchSheets(rows,scope,now,noFilter);
- assert.deepEqual(tabs.map(t=>t.rows.length),[18,2,2,3]);
+ assert.deepEqual(tabs.map(t=>t.rows.length),[18,2,2,3,3]);
  assert.equal(tabs[1].rows[1][22],'740.00');assert.equal(tabs[1].rows[1][24],'0.00');
  assert.equal(tabs[3].rows[2][8],'002');
+ assert.equal(tabs[4].rows[1][3],'Linked');assert.equal(tabs[4].rows[2][3],'Expiry extended');
+ assert.equal(tabs[4].rows[2][16],'Matched');assert.equal(tabs[4].rows[2][18],'NOT SUBMITTED BY HFT-OS');
  const bytes=dispatchWorkbook(rows,scope,now,noFilter),xml=new TextDecoder().decode(bytes);
  assert.deepEqual([...bytes.slice(0,2)],[80,75]);assert.ok(xml.includes('=TEST()'));assert.ok(xml.includes('t="n"><v>740.00</v>'));assert.ok(xml.includes('>001</t>'));
  assert.ok(!xml.includes('<f>'));
@@ -63,5 +67,11 @@ test('HF175 · full scoped read keeps row 101, checks second pass and fails on d
  assert.equal(rows.length,101);assert.equal(rows[100].code,'TEST-200');
  pages=0;change=true;
  await assert.rejects(()=>readRegister(read,scope,signal),/changed/);
+ pages=0;change=false;
+ const single=async(p:unknown)=>{
+  const q=p as {offset:string};assert.equal(q.offset,'0');pages++;
+  return {state:'DISPATCH_DRAFTS_VERIFIED',rows:pages===1?[data[0]]:[{...data[0],code:'DRIFT'}]};
+ };
+ await assert.rejects(()=>readRegister(single,scope,signal),/changed/);
  await assert.rejects(()=>readRegister(read,scope,AbortSignal.abort()));
 });
