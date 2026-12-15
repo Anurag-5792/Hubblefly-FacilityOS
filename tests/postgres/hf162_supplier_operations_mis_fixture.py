@@ -357,11 +357,13 @@ test=r'''
         assert 'HF132_AUDIT_IMMUTABLE' in q("UPDATE hft_phase1.opening_review SET document='{}';",check=False).stderr
         assert 'permission denied' in q("SELECT * FROM hft_phase1.opening_review;",user="hft_r1_phase1_np_login",check=False).stderr
         assert "HF170_BASELINE_DENIED" in q(hf170reverse,check=False).stderr
+        q(hf183reverse)
         q(hf176reverse)
         q(hf174reverse)
         assert "HF170_HAS_ACTIVITY" in q(hf170reverse,check=False).stderr
         q(hf174forward)
         q(hf176forward)
+        q(hf183forward)
         worker=subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/hf165_assembly_dispatch_worker.mjs")],input=json.dumps({"db":DB,"oid":oid,"socket":socket_dir}),text=True,capture_output=True,cwd=ROOT,timeout=120)
         print(worker.stdout,flush=True)
         if worker.returncode:raise RuntimeError(worker.stderr[-6500:])
@@ -376,7 +378,9 @@ test=r'''
         q(hf183forward)
         assert q("SELECT jsonb_build_array((SELECT count(*) FROM hft.stock_account),(SELECT count(*) FROM hft.stock_command),(SELECT count(*) FROM hft_phase1_inventory.operation));").stdout.strip()==before183
         print("HF183_REPLAY=PASS rollback and replay preserved every stock and operation count",flush=True)
+        q(hf183reverse)
         assert "HF176_HAS_ACTIVITY" in q(hf176reverse,check=False).stderr
+        q(hf183forward)
         assert "HF174_BASELINE_DENIED" in q(hf174reverse,check=False).stderr
         assert q("SELECT count(*) FROM hft_phase1.operation WHERE result->>'kind'='DISPATCH_EWAY' AND result->'after'->>'status'='EXTERNAL_UNVERIFIED'").stdout.strip()=="3"
         assert "HF169_BASELINE_DENIED" in q(hf169reverse,check=False).stderr
