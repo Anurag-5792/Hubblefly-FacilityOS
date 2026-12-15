@@ -1,4 +1,5 @@
 import {materialCoverage} from '../../lib/hft/planning/material-coverage.ts';
+import {readCustody,custodyWorkbook,clearCustody} from '../../lib/hft/stores/custody-register.ts';
 import {reconcileReceipts,receiptWorkbook} from '../../lib/hft/stores/receipt-register.ts';
 import {receiptReview} from '../../lib/hft/stores/operations-review.ts';
 import assert from 'node:assert/strict';
@@ -274,6 +275,14 @@ try{
  const serial2=(await balances(counter)).find(x=>x.serial==='SERIAL2'&&x.bucket==='AVAILABLE'&&x.quantityMicro==='1000000');assert.ok(serial2);
  const serialIssue=await call(counter,issueReq(serial2,'1'));const serialCustody=await findCustody(serialIssue.commandId);
  const serialReturn=await call(counter,returnReq(serialCustody,'1','DAMAGED'));assert.equal(serialReturn.condition,'DAMAGED');
+ const statement=await readCustody(p=>call(counter,p),scope,new AbortController().signal,hf159Date);
+ const eventRow=id=>statement.find(r=>r.issue.requestId===id);
+ assert.equal(eventRow(issueA.requestId).status,'Returned');assert.equal(eventRow(issueA.requestId).damaged,1000000n);
+ assert.equal(eventRow(issueA.requestId).quarantine,1000000n);assert.equal(eventRow(issueA.requestId).good,1000000n);
+ assert.equal(eventRow(issueB.requestId).remaining,1000000n);assert.equal(eventRow(issueB.requestId).status,'Partial');
+ assert.equal(eventRow(serialIssue.requestId).a.serial,'SERIAL2');assert.equal(eventRow(serialIssue.requestId).status,'Returned');
+ assert.ok(custodyWorkbook(statement,scope,hf159Date,{...clearCustody,status:''}).length>2500);
+ console.log('HF178_CUSTODY=PASS native issue, partial and full returns, employee balances, quarantine, damage and serial history');
  const fresh=await call(counter,{action:'RECONCILE',...scope,requestId:good.requestId});assert.equal(fresh.originalIssueId,issueA.commandId);
  await assert.rejects(async()=>call(counter,{...returnReq(await findCustody(issueB.commandId),'1'),hostWarehouse:'WRONG-WH'}),/HF133_SCOPE_DENIED/);
  console.log('HF135_DIRECT_CUSTODY_TRANSPORT=PASS; cross-company operator issue, original-issue partial return, good/damaged/quarantine separation, serial custody/condition, stale/overreturn/wrong recipient denial and immutable readback');

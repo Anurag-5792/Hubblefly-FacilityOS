@@ -21,6 +21,17 @@ const mock='('+(()=>{
  const path=typeof input==='string'?input:new URL(input.url).pathname;
  if(!['/api/hft/employee-account','/api/hft/masters/catalog','/api/hft/employee-master','/api/hft/governed-masters','/api/hft/phase1-direct','/api/hft/phase1-inventory','/api/hft/qr-media','/api/hft/settings/roles'].includes(path))return original(input,options);
  const p=JSON.parse(options.body);window.__calls.push({path,...p});
+ if(location.search.includes('qa178')&&path.endsWith('/phase1-inventory')){
+  const position={code:'PART-A',productVersion:'V1',uom:'Nos',batch:'LOT-178',serial:'SN-178',locationId:'BIN2',accountVersion:'2',accountId:'B'};
+  const employee={employeeId:'E178',employeeHomeEntity:'OTHER'};
+  if(p.action==='BALANCES')return Response.json({state:'BALANCES_VERIFIED',rows:[
+   {...position,accountId:'A',bucket:'AVAILABLE',quantityMicro:'0'},
+   {...position,bucket:'CUSTODY',custodianEmployeeId:'E178',custodianHomeEntity:'OTHER',description:'Test part',quantityMicro:'1000000'}]});
+  if(p.action==='CUSTODY')return Response.json({state:'CUSTODY_VERIFIED',rows:[{...position,...employee,issueCommandId:'ISS-178',employeeName:'Fixture holder',issuedMicro:'1000000',returnedMicro:'0',outstandingMicro:'1000000'}]});
+  if(p.action==='HISTORY')return Response.json({state:'HISTORY_VERIFIED',rows:p.query==='ISSUE'?[{
+   requestId:'ISS-178',action:'ISSUE',recordedAt:'2026-10-01T08:30:00Z',operatorId:'OP178',result:{...position,...employee,requestId:'ISS-178',action:'ISSUE',commandId:'ISS-178',state:'COMMITTED',quantityMicro:'1000000',stockChanged:true,
+    movements:[{accountId:'A',bucket:'AVAILABLE',deltaMicro:'-1000000',location:'BIN2'},{accountId:'B',bucket:'CUSTODY',deltaMicro:'1000000',location:'BIN2'}]}}]:[]});
+ }
  if(path.endsWith('/qr-media')&&['RESOLVE','REPRINT'].includes(p.action)){
   const code='HFTQ2-12345678-1234-4234-8234-123456789ab'+(p.code==='new-alias'||p.code.endsWith('d')?'d':'c');
   return Response.json({state:p.action==='REPRINT'?'LABEL_REPRINTED':'LABEL_RESOLVED',kind:'SERIAL',code,legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.warehouseId,fields:{itemCode:'ITEM-A',productVersion:'STOCK',uom:'Nos',controlType:'BATCH_SERIAL',batchNo:'QR-LOT',serialNo:'QR-SERIAL'},stockChanged:false,qrDataUrl:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='});
@@ -621,6 +632,23 @@ try{
  assert.equal(await dispatchButton('Save invoice line'),false);
  assert.equal(await run("window.__calls.some(c=>['INVOICE_LINE','RECEIVE'].includes(c.action))"),false);
  console.log('HF177_PURCHASE_UI=PASS purchase QR, mismatched file, duplicate line, missing line, unit and quantity changes, confirmation, Excel and zero writes');
+ await send('Page.navigate',{url:base+'/stores/direct?view=custody&qa178=1'});
+ await wait(()=>dispatchButton('Employee custody statement'),'HF178_READY');await activate('Employee custody statement');
+ await wait(()=>dispatchButton('Export custody workbook'),'HF178_OPEN');
+ await pickField('Match by','Serial');await setField('Exact Serial','SN-17');
+ await wait(()=>has('No matching employee issues'),'HF178_EXACT');
+ await setField('Exact Serial','SN-178');
+ await wait(()=>dispatchButton('Export custody workbook'),'HF178_FOUND');
+ await run("document.querySelector('dialog[open] button[aria-expanded]').click()");
+ await wait(()=>has('Batch LOT-178 · Serial SN-178'),'HF178_TRACE');
+ await verifyExport(byCaption('Export custody workbook'));
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(180);
+ assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
+ await send('Emulation.clearDeviceMetricsOverride');
+ await activate('Show employee in returns');
+ await wait(()=>run("!document.querySelector('dialog[open]')&&window.__calls.some(c=>c.action==='CUSTODY'&&c.query==='E178')"),'HF178_JUMP');
+ assert.equal(await run("window.__calls.some(c=>['ISSUE','RETURN'].includes(c.action))"),false);
+ console.log('HF178_STATEMENT_UI=PASS exact serial, trace, export, mobile width, return lookup and no writes');
  await send('Page.navigate',{url:base+'/settings/users-roles'});
  await wait(()=>has('Role source connected'),'ROLE_CONSOLE');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Shared-company roles').click()");

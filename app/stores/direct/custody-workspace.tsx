@@ -1,4 +1,5 @@
 'use client';
+import CustodyReport from './custody-report';
 import {useEffect,useState} from 'react';
 import {formatQuantity} from '../../../lib/hft/domain/quantity';
 import s from '../../administration.module.css';
@@ -11,6 +12,7 @@ const blank={quantity:'',condition:'GOOD',inspectionNote:''};
 export default function CustodyWorkspace({scope,refresh,disabled,write}:Props){
  const {legalEntityId,siteId,warehouseId}=scope;
  const canReturn=scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE','STORES_OPERATOR'].includes(r));
+ const [report,setReport]=useState(false);
  const [listState,setListState]=useState<ListState>('loading');
  const [rows,setRows]=useState<Custody[]>([]),[filter,setFilter]=useState(''),[query,setQuery]=useState(''),[after,setAfter]=useState(''),[more,setMore]=useState(false),[message,setMessage]=useState('Loading employee custody…');
  const [line,setLine]=useState<Custody|null>(null),[details,setDetails]=useState(blank);
@@ -19,6 +21,9 @@ export default function CustodyWorkspace({scope,refresh,disabled,write}:Props){
  },[legalEntityId,siteId,warehouseId,query,after,refresh]);
  async function save(){if(!line||disabled||!canReturn)return;if(await write('RETURN',line.code,{...details,uom:line.uom,issueCommandId:line.issueCommandId,expectedVersion:line.accountVersion,expectedCustodyVersion:line.custodyVersion})){setLine(null);setDetails(blank);setAfter('');}}
  return <div className={s.stack}><h3>Outstanding employee custody</h3><p>Returns are linked to the exact original issue. Good stock returns to its original available position; damaged or quarantined stock is kept separately.</p>
+ <div className={s.actions}><button type="button" disabled={disabled||!!line} onClick={()=>setReport(true)}>Employee custody statement</button></div>
+ {report&&<CustodyReport key={JSON.stringify([legalEntityId,siteId,warehouseId,refresh])} scope={{hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId}}
+  close={()=>setReport(false)} show={id=>{setReport(false);setQuery(id);setFilter(id);setAfter('');setLine(null);}}/>}
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();setQuery(filter.trim());setAfter('');setLine(null);}}><label>Employee, department, location or item<input maxLength={80} value={filter} onChange={e=>setFilter(e.target.value)}/></label><button>Search</button></form>
  <p role="status">{message}</p><div className={s.tableWrap}><table><thead><tr><th>Employee</th><th>Item / version</th><th>Origin / tracking</th><th>Issued</th><th>Returned</th><th>Outstanding</th><th>Action</th></tr></thead><tbody>{!rows.length&&<EmptyRows columns={7} state={listState} title="No outstanding custody in this view" description="Original issues and outstanding returns appear here."/>}{rows.map(x=><tr key={x.issueCommandId}><td>{x.employeeId} — {x.employeeName}<br/><small>{[x.employeeHomeEntity,x.department,x.designation].filter(Boolean).join(' · ')}</small></td><td>{x.code} / {x.productVersion}</td><td>{x.locationId}<br/>{[x.batch,x.serial].filter(Boolean).join(' / ')||'—'}<br/><small>{x.issueCommandId}</small></td><td>{amount(x.issuedMicro)} {x.uom}</td><td>{amount(x.returnedMicro)}</td><td>{amount(x.outstandingMicro)}</td><td>{canReturn&&<button type="button" disabled={disabled} onClick={()=>{setLine(x);setDetails(blank);}}>Return</button>}</td></tr>)}</tbody></table></div>{more&&<button type="button" onClick={()=>{setAfter(rows[rows.length-1].issueCommandId);setLine(null);}}>Next page</button>}{after&&<button type="button" onClick={()=>{setAfter('');setLine(null);}}>First page</button>}
  {line&&canReturn&&<><h3>Record physical return</h3><p>{line.employeeName} · {line.code} / {line.productVersion} · Outstanding {amount(line.outstandingMicro)} {line.uom} · Original location {line.locationId}.</p>
