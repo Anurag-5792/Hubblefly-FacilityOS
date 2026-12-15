@@ -8,6 +8,7 @@ type Finding={suggestions:Candidate[];conflicts:string[]};
 export type Comparisons=Map<number,Finding>;
 const compact=(value:string)=>value.toLowerCase().replace(/[^a-z0-9+]/g,'');
 const plain=(value:string)=>value.toLowerCase().normalize('NFKC')
+ .replace(/(\d+)\.0+(?=\s*(?:mah|ah|mm|in|kv|a|v|w|s|c)\b)/g,'$1')
  .replace(/\bstar[ -]?x\b/g,'starx').replace(/\bsky[ -]?master\b/g,'skymaster')
  .replace(/\bt[\s-]*motor\b/g,'tmotor').replace(/\bli[\s-]*ion\b/g,'liion').replace(/\bli[\s-]*po\b/g,'lipo')
  .replace(/\belectronic speed controller\b/g,'esc').replace(/\bpower distribution board\b/g,'pdb')
@@ -92,7 +93,7 @@ function compare(row:Source,directory:ReturnType<typeof index>[]):Finding{
   const model=!!input.fields.model&&compact(input.fields.model)===compact(other.fields.model);
   const enough=overlap.some(w=>/[a-z]/.test(w)&&!/^(\d+(\.\d+)?)(a|v|w|mah|ah|in|s|mm|c)$/.test(w))&&overlap.length>=name.size*0.5;
   if(!part&&(!enough||(!model&&shared.length<2&&!['esc','pdb','pump','tank'].includes(shared[0]))))continue;
-  const unconfirmed=[...words].filter(w=>!target.has(w));
+  const unconfirmed=[...words].filter(w=>!target.has(w)).map(w=>w==='cw'||w==='ccw'?w.toUpperCase():w.replace(/^(\d+(?:\.\d+)?)(a|w|v|s|c|mm|mah|ah)$/,(_,n,u)=>n+' '+(u==='mm'?'mm':u==='mah'?'mAh':u==='ah'?'Ah':u.toUpperCase())));
   const verify=unconfirmed.length?'Confirm '+unconfirmed.join(', ')+' and the exact variant.':'Confirm the exact make, model and ratings.';
   const score=Number(part)*10+Number(model)*5+overlap.length/(name.size||1)+shared.length/(words.size||1)+shared.length/(target.size||1);
   suggestions.push({code:item.code,description:item.description??'',versions,shared:shared.join(', '),verify,details,score});

@@ -63,13 +63,19 @@ function cellText(value:string,row:number,column:number,header:boolean):string{
  return '<c r="'+name+'" t="inlineStr"'+(header?' s="1"':'')+
   '><is><t xml:space="preserve">'+xml(value)+'</t></is></c>';
 }
-function sheetXml(rows:readonly (readonly string[])[],maxRows=64):string{
+function sheetXml(rows:readonly (readonly string[])[],maxRows=64,numeric:readonly number[]=[]):string{
  // Fresh signed P3 LIST/REQUESTS can contain up to 50 rows plus header.
  check(rows.length<=maxRows,'EXPORT_TOO_MANY_ROWS');
  const width=Math.max(1,...rows.map(x=>x.length));
  check(width<=MAX_COLUMNS,'EXPORT_TOO_MANY_COLUMNS');
  const lines=rows.map((row,r)=>'<row r="'+(r+1)+'">'+
-  row.map((v,i)=>cellText(v,r+1,i+1,r===0)).join('')+'</row>').join('');
+  row.map((v,i)=>{
+   if(!r||!numeric.includes(i)||!v)return cellText(v,r+1,i+1,r===0);
+   check(/^-?(?:0|[1-9]\d*)(?:\.\d{1,6})?$/.test(v),'REPORT_NUMBER_INVALID');
+   // Preserve exact values beyond the precision of an Excel number as literal text.
+   if(v.replace(/\D/g,'').length>15)return cellText(v,r+1,i+1,false);
+   return '<c r="'+colName(i+1)+(r+1)+'" t="n"><v>'+v+'</v></c>';
+  }).join('')+'</row>').join('');
  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
   '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
   '<sheetViews><sheetView workbookViewId="0">'+
@@ -125,7 +131,13 @@ const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
  '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'+
  '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/></cellXfs>'+
  '</styleSheet>';
-function workbook(sheets:readonly Readonly<{name:string;rows:readonly (readonly string[])[]}>[],maxRows=64):Uint8Array{
+export type ReportSheet=Readonly<{name:string;rows:readonly (readonly string[])[];numeric?:readonly number[]}>;
+export function reportWorkbook(sheets:readonly ReportSheet[]){
+ check(sheets.every(s=>s.rows.length>0&&s.rows.every(row=>row.length===s.rows[0].length)),'REPORT_SHAPE_INVALID');
+ check(sheets.reduce((n,s)=>n+s.rows.length*s.rows[0].length,0)<=160000,'REPORT_SIZE_LIMIT');
+ return workbook(sheets,10001);
+}
+function workbook(sheets:readonly ReportSheet[],maxRows=64):Uint8Array{
  check(sheets.length>=1&&sheets.length<=MAX_SHEETS,'SHEET_COUNT_INVALID');
  const names=new Set<string>(), files:[string,string][]=[];
  const refs:string[]=[],rels:string[]=[],types:string[]=[];
@@ -140,7 +152,7 @@ function workbook(sheets:readonly Readonly<{name:string;rows:readonly (readonly 
    ' Target="worksheets/sheet'+(i+1)+'.xml"/>');
   types.push('<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml"'+
    ' ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
-  files.push(['xl/worksheets/sheet'+(i+1)+'.xml',sheetXml(sheet.rows,maxRows)]);
+  files.push(['xl/worksheets/sheet'+(i+1)+'.xml',sheetXml(sheet.rows,maxRows,sheet.numeric)]);
  });
  const header='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
  files.push(['[Content_Types].xml',header+

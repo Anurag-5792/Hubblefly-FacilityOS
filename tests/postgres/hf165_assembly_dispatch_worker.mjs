@@ -199,6 +199,17 @@ try{
  const dispatched=(await admin(owner,{action:'DISPATCH_DRAFT_LIST',...scope,query:'SHIP-165',offset:'0'})).rows[0].record;
  assert.equal(dispatched.state,'DISPATCHED');assert.equal(dispatched.releaseId,ship.requestId);
  assert.deepEqual(dispatched.picks,done.lines);
+ const {dispatchReport,dispatchSheets,selectEntries,noFilter}=await import('../../lib/hft/stores/dispatch-register.ts');
+ const at='2026-12-16T11:00:00';
+ const trace=dispatchReport([{code:review.code,record:dispatched}],scope,at);
+ assert.equal(trace[0].status,'Issued');
+ assert.equal(trace[0].total,26778n);
+ assert.equal(selectEntries(trace,{...noFilter,term:'SFG-165',by:'serial'}).length,1);
+ const sheets=dispatchSheets(trace,scope,at,noFilter);
+ assert.deepEqual(sheets.slice(1).map(sheet=>sheet.rows.length),[2,3,3]);
+ assert.equal(sheets[1].rows[1][24],'0.00');
+ assert.equal(sheets[3].rows[2][7],'LOT-138');
+ console.log('HF175_NATIVE_TRACE=PASS real stock movements joined to one invoice and Accounts value');
  assert.equal(dispatched.eway.number,'123456789012');assert.equal(dispatched.document.ewayBillNo,'');
  assert.equal(dispatched.eway.lockId,sourceInvoice.lockId);
  console.log('HF174_EWAY=PASS invoice binding, immutable lock, scope, unverified status, replay, search and single stock release');

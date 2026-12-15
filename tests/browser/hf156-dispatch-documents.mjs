@@ -515,6 +515,22 @@ try{
  await run("document.querySelector('dialog footer input').click()");
  await activate('Issue challan and post dispatch');await wait(()=>has('Challan issued'),'ISSUED');
  await activate('Done');await wait(()=>has('Print challan'),'PRINT_AVAILABLE');
+ await activate('Find serial / Accounts report');
+ await wait(()=>has('Export Accounts workbook'),'HF175_LOAD');
+ await pickField('Find by','serial');
+ await setField('Search dispatches','SN-16');await wait(()=>has('No matching invoices'),'HF175_NO_PARTIAL_SERIAL');
+ await setField('Search dispatches','SN-168');
+ await wait(()=>run("document.querySelector('dialog[open]').innerText.includes('₹118.00')"),'HF175_FULL_INVOICE');
+ await run("document.querySelector('dialog[open] button[aria-expanded]').click()");
+ await wait(()=>has('Batch LOT-165 · Serial SN-168'),'HF175_TRACE');
+ await verifyExport(byCaption('Export Accounts workbook'));
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await sleep(200);
+ assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
+ await send('Emulation.clearDeviceMetricsOverride');
+ await run("document.querySelector('dialog[open] header button').click()");
+ assert.equal(await run("window.__calls.filter(c=>c.action==='SHIP').length"),1);
+ console.log('HF175_UI=PASS exact serial, linked batch, issue total, export and mobile layout');
  await activate('Print challan');await wait(()=>has('ORIGINAL FOR CONSIGNEE'),'PRINT_OPEN');
  const checkCopies=async count=>{
   assert.equal(await run("document.querySelectorAll('dialog[open] article').length"),count);

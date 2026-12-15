@@ -1,0 +1,32 @@
+.panel{width:min(1040px,95vw);max-height:90dvh;border:none;border-radius:16px;padding:20px;color:#183747;box-shadow:0 22px 75px #1236;overflow:auto;overflow-wrap:anywhere}
+.panel::backdrop{background:#102839b3}
+.panel header,.panel footer,.filters,.totals{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.panel header{justify-content:space-between}
+.panel header h2,.panel p{margin:0!important}
+.panel small,.panel p{color:#4d6775;font-size:13px;line-height:1.5}
+.panel p[role=alert]{color:#a23812}
+.panel>:not(:first-child){margin-top:14px!important}
+.panel footer{border-top:1px solid #dee5ea;padding-top:12px}
+.filters{align-items:flex-end}
+.filters label{display:grid;font-size:13px;gap:5px;flex:1 1 115px;min-width:0}
+.filters label:nth-child(2){flex:2 1 170px}
+.filters input,.filters select{min-width:0;max-width:100%;width:100%;font-size:14px;padding:7px;border-radius:7px;border:1px solid #c5d3d8;background:white;color:#183747;height:38px}
+.panel button{padding:9px 12px;font-size:14px;border-radius:8px;cursor:pointer;min-height:38px}
+.panel button:not([class]){color:#174357;border:1px solid #bacccf;background:#fff}
+.panel button:disabled{opacity:.55;cursor:default}
+.panel button:hover:enabled{box-shadow:0 0 0 2px #16756455}
+.totals{display:grid;grid-template-columns:1fr 1.6fr 1fr 1fr}
+.totals div{background:#eef4f7;padding:10px 14px;border-radius:10px}
+.totals div:nth-child(2){background:#daefe9;color:#0f6156}
+.totals div:last-child{background:#fff3e2;color:#8d4919}
+.totals b{display:block;font-size:20px}
+.results{max-height:40vh;overflow:auto;padding:3px}
+.results section{border-bottom:1px solid #dbe6e8}
+.results .row{display:grid;width:100%;grid-template-columns:1.1fr 1.5fr 1fr .85fr;gap:9px;align-items:center;text-align:left;min-height:56px;background:#fff;color:#173a4b;border:0}
+.results .row:hover,.results .row[aria-expanded=true]{background:#f2f7f7}
+.row small{display:block}
+.row [data-stage=Issued]{color:#09604c}
+.row [data-stage=Check]{color:#9d4516}
+.detail{padding:14px;background:#f5f8fa;font-size:14px}
+.line{padding:10px 0;border-top:1px solid #d3e0e6;margin-top:8px}
+@media(max-width:690px){.panel{padding:14px}.results .row,.totals{grid-template-columns:1fr 1fr}.panel footer{gap:5px}.panel button{padding:7px 8px;font-size:13px}.totals b{font-size:17px}.filters label{flex-basis:42%}.filters label:nth-child(2){flex-basis:50%}.results{max-height:45dvh}}

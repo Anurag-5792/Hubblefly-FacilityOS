@@ -1,5 +1,6 @@
 'use client';
 import {challanCheck,type InvoiceLink,type IssuedChallan} from '../../../lib/hft/stores/challan';
+import DispatchReport from './dispatch-report';
 import WayPanel,{WayBadge,WaySummary,due} from './eway-panel';
 import {istNow,linkedReference,linkCommand,type LinkedWay,type WayReference} from '../../../lib/hft/stores/eway';
 import {ChallanPrint,TaxInputs,DraftTotals,ChallanReview} from './challan';
@@ -45,7 +46,9 @@ const dates=['documentDate','transportDocumentDate','ewayBillDate','ewayBillVali
 const lineTitles={quantity:'Invoice quantity',hsn:'HSN code',taxableValue:'Taxable value (INR)',taxDetails:'Tax rates and amounts / details',batch:'Planned batch',serial:'Planned serial'} as const;
 class Failure extends Error{constructor(readonly status:number,readonly code:string){super(code);}}
 async function post(path:string,p:unknown,signal?:AbortSignal){const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json',...((p as {source?:string}).source?{'x-hft-invoice':'attach'}:{})},body:JSON.stringify(p),signal});const v=await r.json();if(!r.ok)throw new Failure(r.status,String(v.code??'SOURCE_UNAVAILABLE'));return v;}
+const readDispatch=(p:unknown,signal:AbortSignal)=>post('/api/hft/phase1-direct',p,signal);
 export default function DispatchWorkspace(){
+ const [report,showReport]=useState(false);
  const [capture,setCapture]=useState<{reading:Reading;file:Original}|null>(null),[checked,setChecked]=useState(false);
  const [way,setWay]=useState<Saved|null>(null),[focus,setFocus]=useState(false),[now,setNow]=useState(()=>istNow());
  useEffect(()=>{const t=setInterval(()=>setNow(istNow()),30000);return()=>clearInterval(t);},[]);
@@ -59,7 +62,7 @@ export default function DispatchWorkspace(){
    for(const w of a.registrationWarehouses)add({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId:w});for(const x of a.scopes)if(x.permissions.includes('stores.transfer'))add({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId:x.warehouseId});for(const x of a.sharedScopes??[])if((x.roles??[x.role]).includes('STORES_IN_CHARGE'))add(x);
    if(!list.length)throw Error('No authorized dispatch scope.');if(!c.signal.aborted){setCtx(a);setScopes(list);setSelected(key(list[0]));}
   }).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{mounted.current=false;c.abort();};},[]);
- useEffect(()=>{if(!ctx)return;const t=setTimeout(()=>{setWay(null);setReview(null);setCtx(null);setScopes([]);setRows([]);setEditor(null);setCapture(null);setChecked(false);setItems([]);setMessage('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[ctx]);
+ useEffect(()=>{if(!ctx)return;const t=setTimeout(()=>{showReport(false);setWay(null);setReview(null);setCtx(null);setScopes([]);setRows([]);setEditor(null);setCapture(null);setChecked(false);setItems([]);setMessage('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[ctx]);
  useEffect(()=>{if(!he||!hs||!hw)return;const c=new AbortController();setRows([]);setMore(false);setFocus(false);setWay(null);setMessage('Loading document preparations…');post('/api/hft/phase1-direct',{action:'DISPATCH_DRAFT_LIST',hostEntity:he,hostSite:hs,hostWarehouse:hw,query:filter,offset:String(offset)},c.signal).then(v=>{if(c.signal.aborted)return;if(v.state!=='DISPATCH_DRAFTS_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Document list unavailable.');setCanPost(v.canPost===true);setRows(v.rows.slice(0,100));setMore(v.rows.length>100);setMessage('Only the final stock issue deducts inventory. Search by invoice or challan number.');}).catch(()=>{if(!c.signal.aborted)setMessage('Dispatch documents unavailable or access denied.');});return()=>c.abort();},[he,hs,hw,filter,offset,refresh]);
  useEffect(()=>{if(!he||!hs||!hw)return;const c=new AbortController();setItems([]);post('/api/hft/phase1-inventory',{action:'CATALOG',hostEntity:he,hostSite:hs,hostWarehouse:hw,query:itemSearch},c.signal).then(v=>{if(!c.signal.aborted&&v.state==='CATALOG_VERIFIED'&&Array.isArray(v.items))setItems(v.items.slice(0,100));}).catch(()=>{if(!c.signal.aborted)setMessage('Item lookup unavailable.');});return()=>c.abort();},[he,hs,hw,itemSearch]);
  const formRef=useRef<HTMLElement>(null),editing=!!editor;
@@ -199,10 +202,14 @@ export default function DispatchWorkspace(){
  {ctx&&scope&&<><section className="panel"><label>Warehouse<select value={selected} disabled={busy||editing} onChange={e=>{setRows([]);setItems([]);setCanPost(false);setSelected(e.target.value);setEditor(null);setCapture(null);setChecked(false);setOffset(0);}}>{scopes.map(x=><option key={key(x)} value={key(x)}>{x.legalEntityId} / {x.siteId} / {x.warehouseId}</option>)}</select></label>
  {pending&&<div className={s.notice}>Original request requires confirmation. <button type="button" disabled={busy||pending.hostEntity!==he||pending.hostSite!==hs||pending.hostWarehouse!==hw} onClick={()=>void reconcile()}>Confirm / retry original document save</button>{!pending.command&&<button type="button" disabled={busy||pending.hostEntity!==he||pending.hostSite!==hs||pending.hostWarehouse!==hw} onClick={()=>void discardLegacy()}>Clear legacy tracking after verification</button>}</div>}
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();setFilter(query.trim());setOffset(0);setRefresh(x=>x+1);}}><label>Search invoice, IRN, challan, consignee or e-way bill<input value={query} maxLength={80} onChange={e=>setQuery(e.target.value)}/></label><button>Search / refresh</button></form>
+ {report&&params&&<DispatchReport key={selected} scope={params} read={readDispatch} close={()=>showReport(false)} openInvoice={code=>{
+  showReport(false);setFilter(code);setQuery(code);setOffset(0);setRefresh(n=>n+1);
+ }}/>}
  {way&&params&&<WayPanel key={selected+way.code+way.record.revision} row={way} scope={params} canPost={canPost} busy={busy} close={()=>setWay(null)} save={recordWay}/>}
  <WaySummary rows={rows} now={now} focus={focus} onFocus={setFocus}/>
  {canPost&&!editing&&<InvoiceIntake key={selected} disabled={disabled} onRead={readInvoice} lookup={lookup}/>}
  <div className={s.actions}>
+ <button type="button" disabled={disabled||editing} onClick={()=>showReport(true)}>Find serial / Accounts report</button>
  {canPost&&!editing&&<button type="button" disabled={disabled} onClick={beginInvoice}>Enter from paper</button>}</div>
  <div className={s.tableWrap}><table><thead><tr><th>Invoice / date</th><th>Consignee</th><th>Challan</th><th>Stage</th><th>Actions</th></tr></thead><tbody>
  {!rows.length&&<tr><td colSpan={5}>No saved invoices or dispatches in this view.</td></tr>}

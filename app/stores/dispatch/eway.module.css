@@ -1,4 +1,4 @@
-.panel{width:min(660px,94vw);max-height:89dvh;overflow-y:auto;border:0;color:#183749;border-radius:16px;padding:22px;box-shadow:0 22px 75px #1236;overflow-wrap:anywhere}
+.panel{width:min(740px,94vw);max-height:92dvh;overflow-y:auto;border:0;color:#183749;border-radius:16px;padding:22px;box-shadow:0 22px 75px #1236;overflow-wrap:anywhere}
 .panel::backdrop{background:#0e263db3}
 .panel header,.panel nav,.summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .panel header,.summary{justify-content:space-between}
@@ -8,11 +8,11 @@
 .panel p,.panel label,.summary{font-size:14px;line-height:1.45}
 .panel small,.summary small,.sub,.warn{display:block;overflow-wrap:anywhere;font-size:12px}
 .panel small,.summary small,.sub{color:#486373}
-.panel>:not(:first-child),.sub,.warn{margin-top:12px!important}
+.panel>:not(:first-child),.sub,.warn{margin-top:10px!important}
 .meta,.saved,.summary{padding:14px;border-radius:10px;background:#f0f7f7;border:1px solid #d6e9e7}
 .meta>*,.saved>*{display:block;margin-top:4px!important}
 .saved{border-left:5px solid #0f7462}
-.grid{min-width:0;display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));padding:0;border:0}
+.grid{min-width:0;display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));padding:0;border:0}
 .panel label{display:grid;gap:5px;min-width:0}
 .panel input:not([type=checkbox]),.panel select{font:inherit;min-width:0;max-width:100%;width:100%;border:1px solid #bbcfd2;border-radius:7px;padding:8px;background:white;color:#143447}
 .panel input[readonly]{background:#f1f4f7}
@@ -27,3 +27,5 @@
 .panel button:disabled,.summary button:disabled{cursor:default;opacity:.55}
 .summary{margin:14px 0}.summary b{font-size:18px;color:#0b6857}
 @media(max-width:550px){.grid{grid-template-columns:minmax(0,1fr)}.panel{padding:15px}.panel nav{gap:5px}.panel nav button{flex:1}.summary{justify-content:flex-start}}
+@media(min-width:760px){.panel div.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.panel fieldset.grid{grid-template-columns:1fr 1.45fr 1.45fr}}
+@media(min-width:760px) and (max-height:840px){.panel{padding:16px}.panel>:not(:first-child){margin-top:7px!important}.panel .meta{padding:10px}.panel .meta>*{margin-top:0!important}.panel .grid{gap:7px}.panel p,.panel label{font-size:13px}}
