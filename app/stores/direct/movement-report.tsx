@@ -14,7 +14,7 @@ export default function MovementReport({scope,disabled,read}:Props){
 function Report({scope,read,close}:Omit<Props,'disabled'>&{close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);const [data,setData]=useState<{rows:Awaited<ReturnType<typeof readMovementLedger>>;at:string}|null>(null),[error,setError]=useState(''),[load,setLoad]=useState(0);
  const [filter,setFilter]=useState(movementFilter),[page,setPage]=useState(0),[detail,setDetail]=useState('');
- useEffect(()=>{dialog.current!.showModal();return()=>dialog.current?.close();},[]);
+ useEffect(()=>{const d=dialog.current!;d.showModal();return()=>d.close();},[]);
  useEffect(()=>{const c=new AbortController();setData(null);setError('');setPage(0);setDetail('');readMovementLedger(read,scope,c.signal).then(rows=>{if(!c.signal.aborted)setData({rows,at:istNow().replace('T',' ')});}).catch(e=>{if(!c.signal.aborted)setError(e instanceof Error?e.message:'Movement ledger unavailable.');});return()=>c.abort();},[scope,read,load]);
  const all=data?.rows??[],rows=selectMovements(all,filter),stock=rows.filter(x=>x.result.stockChanged===true&&!['BUILD','SHIP'].includes(x.action)),groups=rows.filter(x=>['BUILD','SHIP'].includes(x.action));
  function update(change:Partial<typeof filter>){setFilter({...filter,...change});setPage(0);setDetail('');}

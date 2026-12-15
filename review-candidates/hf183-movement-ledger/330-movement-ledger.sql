@@ -28,9 +28,9 @@ BEGIN
  $new$FROM hft_phase1_inventory.operation op WHERE ((op.host_entity,op.host_site,op.host_warehouse)=(he,hs,hw)$new$);
  definition:=replace(definition,$old$concat_ws(' ',op.payload->>'code',op.employee_id,op.action,op.result->>'reference',op.result->>'entryMethod',op.result->>'movementDate')$old$,
  $new$concat_ws(' ',op.payload->>'code',op.payload->>'batch',op.payload->>'serial',op.payload->>'locationId',op.payload->>'groupRequestId',op.employee_id,op.action,op.result->>'code',op.result->>'productVersion',op.result->>'reference',op.result->>'batch',op.result->>'serial',op.result->>'groupRequestId',op.result->>'entryMethod',op.result->>'movementDate')$new$);
- IF definition=before_definition OR position('op.action NOT IN(''BUILD'',''SHIP'')' IN definition)>0 OR position('op.payload ->> ''groupRequestId''' IN definition)=0 THEN RAISE EXCEPTION 'HF183_PATCH_DENIED'; END IF;
+ IF definition=before_definition OR position('op.action NOT IN(''BUILD'',''SHIP'')' IN definition)>0 OR position('op.payload->>''groupRequestId''' IN definition)=0 THEN RAISE EXCEPTION 'HF183_PATCH_DENIED'; END IF;
  EXECUTE definition;
- IF EXISTS(SELECT FROM pg_proc WHERE oid=fn AND (position('op.action NOT IN(''BUILD'',''SHIP'')' IN prosrc)>0 OR position('op.payload ->> ''groupRequestId''' IN prosrc)=0)) THEN RAISE EXCEPTION 'HF183_READBACK_DENIED'; END IF;
+ IF EXISTS(SELECT FROM pg_proc WHERE oid=fn AND (position('op.action NOT IN(''BUILD'',''SHIP'')' IN prosrc)>0 OR position('op.payload->>''groupRequestId''' IN prosrc)=0)) THEN RAISE EXCEPTION 'HF183_READBACK_DENIED'; END IF;
 END $patch$;
 RESET ROLE;
 DO $cleanup$ BEGIN

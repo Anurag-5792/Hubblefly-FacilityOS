@@ -228,7 +228,7 @@ try{
  assert.equal(hist.rows.length,3);
  assert.deepEqual(hist.rows.map(x=>x.action).sort(),['DISPATCH','DISPATCH','SHIP']);
  const byBuildSerial=await call(owner,{action:'HISTORY',...scope,query:'SFG-165',after:''});
- assert.deepEqual(byBuildSerial.rows.map(x=>x.action).sort(),['ASSEMBLE','BUILD']);
+ assert.deepEqual(byBuildSerial.rows.map(x=>x.action).sort(),['ASSEMBLE','BUILD','DISPATCH']);
  const byBuildGroup=await call(owner,{action:'HISTORY',...scope,query:build.requestId,after:''});
  assert.deepEqual(byBuildGroup.rows.map(x=>x.action).sort(),['ASSEMBLE','CONSUME']);
  const allHistory=[];let historyAfter='';
