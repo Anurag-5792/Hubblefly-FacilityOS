@@ -15,7 +15,7 @@ export const moduleDetails:Record<string,{label:string;icon:string;description:s
  '/masters/catalog':{label:'Master catalogue',icon:'warehouse',description:'Read items, suppliers and storage locations.'},
  '/settings/users-roles':{label:'Users & Roles',icon:'lock',description:'Manage employee access and assigned roles.'},
  '/sfg':{label:'SFG Management',icon:'boxes',description:'Assembly master, actual available stock, custody, design references and BOM revisions.'},
- '/mis':{label:'Management MIS',icon:'site',description:'Drone models, BOMs, assemblies and material requirements.'},
+ '/mis':{label:'Management MIS',icon:'site',description:'Live inventory and stock movements, migration coverage, drone models and BOM planning.'},
  '/employee/account':{label:'My account',icon:'people',description:'Profile and registered account details.'}
 };
 export function isProductContext(value:WorkspaceIdentity|null):value is ProductContext{
