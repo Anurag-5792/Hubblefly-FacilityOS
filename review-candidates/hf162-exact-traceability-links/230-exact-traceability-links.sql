@@ -128,8 +128,8 @@ BEGIN
     UNION ALL
     SELECT b.legacy,r.value->>'code' FROM trace_rows r JOIN batch_ids b USING(row_no) WHERE r.record_type='BATCH_REFERENCE'
    ), unique_ref AS MATERIALIZED (
-    SELECT legacy,min(code) code FROM ref_links WHERE coalesce(legacy,'')<>'' AND coalesce(code,'')<>''
-    GROUP BY legacy HAVING count(DISTINCT code)=1
+    SELECT rl.legacy,min(rl.code) AS code FROM ref_links AS rl WHERE coalesce(rl.legacy,'')<>'' AND coalesce(rl.code,'')<>''
+    GROUP BY rl.legacy HAVING count(DISTINCT rl.code)=1
    ), resolved AS (
     SELECT r.row_no,r.headers,
       CASE WHEN r.record_type='BATCH_REFERENCE' AND b.legacy IS NOT NULL THEN r.value||jsonb_build_object('legacy',b.legacy)
@@ -534,6 +534,6 @@ BEGIN
 END $hf162$;
 DO $postflight$
 BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='5debede29068cfb333dc6de98ce306041d1bbef02f5aa86b1680b5e9da644dff' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF162_READBACK_DENIED'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='be7a873ef9e6ed34c56cdf612372e93d92b0fc373b0a1cb2a850f9facad2fbc1' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF162_READBACK_DENIED'; END IF;
 END $postflight$;
 COMMIT;
