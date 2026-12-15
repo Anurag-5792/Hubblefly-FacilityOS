@@ -96,20 +96,21 @@ function crc32(data:Uint8Array):number{
 }
 function wr16(view:DataView,n:number,v:number){view.setUint16(n,v,true);}
 function wr32(view:DataView,n:number,v:number){view.setUint32(n,v>>>0,true);}
-function zipStore(files:readonly [string,string][]):Uint8Array{
+function zipStore(files:readonly [string,string][],compressed?:Map<string,Uint8Array>):Uint8Array{
  const local:Uint8Array[]=[],central:Uint8Array[]=[];let offset=0;
  for(const [name,text] of files){
-  const filename=bytes(name),data=bytes(text),crc=crc32(data);
+  const filename=bytes(name),raw=bytes(text),crc=crc32(raw);
+  const data=compressed?.get(name)??raw,method=data===raw?0:8;
   check(filename.length<=255,'FILE_NAME_INVALID');
   const localHeader=new Uint8Array(30+filename.length);
   const l=new DataView(localHeader.buffer);wr32(l,0,0x04034b50);
-  wr16(l,4,20);wr16(l,6,0);wr16(l,8,0);wr32(l,14,crc);
-  wr32(l,18,data.length);wr32(l,22,data.length);wr16(l,26,filename.length);
+  wr16(l,4,20);wr16(l,6,0);wr16(l,8,method);wr32(l,14,crc);
+  wr32(l,18,data.length);wr32(l,22,raw.length);wr16(l,26,filename.length);
   localHeader.set(filename,30);
   local.push(localHeader,data);
   const cd=new Uint8Array(46+filename.length),d=new DataView(cd.buffer);
   wr32(d,0,0x02014b50);wr16(d,4,20);wr16(d,6,20);
-  wr32(d,16,crc);wr32(d,20,data.length);wr32(d,24,data.length);
+  wr16(d,10,method);wr32(d,16,crc);wr32(d,20,data.length);wr32(d,24,raw.length);
   wr16(d,28,filename.length);wr32(d,42,offset);
   cd.set(filename,46);central.push(cd);
   offset+=localHeader.length+data.length;
@@ -131,13 +132,67 @@ const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
  '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'+
  '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/></cellXfs>'+
  '</styleSheet>';
-export type ReportSheet=Readonly<{name:string;rows:readonly (readonly string[])[];numeric?:readonly number[]}>;
-export function reportWorkbook(sheets:readonly ReportSheet[]){
+type ReviewLayout={widths:readonly number[];answersFrom?:number;filter?:boolean};
+export type ReportSheet=Readonly<{name:string;rows:readonly (readonly string[])[];numeric?:readonly number[];review?:ReviewLayout}>;
+
+// Review forms contain source identifiers and literal evidence, including leading zeroes.
+// Keep these separate from the numeric reports and existing import templates.
+const reviewStyles=styles
+ .replace('fonts count="2"','fonts count="4"')
+ .replace('</fonts>','<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Aptos"/></font><font><sz val="11"/><color rgb="FF145293"/><name val="Aptos"/></font></fonts>')
+ .replace('fills count="2"','fills count="6"')
+ .replace('</fills>',['163B52','EBF3F6','DBEEFF','126958'].map(hex=>'<fill><patternFill patternType="solid"><fgColor rgb="FF'+hex+'"/><bgColor indexed="64"/></patternFill></fill>').join('')+'</fills>')
+ .replace('cellXfs count="2"','cellXfs count="7"')
+ .replace('</cellXfs>',[[2,2],[0,0],[0,3],[3,4],[2,5]].map(([font,fill])=>
+  '<xf numFmtId="49" fontId="'+font+'" fillId="'+fill+'" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>').join('')+'</cellXfs>')
+ .replace('</styleSheet>','<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
+function reviewXml(sheet:ReportSheet,layout:ReviewLayout,maxRows:number){
+ const {widths,answersFrom=widths.length,filter=true}=layout,{rows}=sheet;
+ check(!sheet.numeric?.length&&rows.length<=maxRows&&widths.length===rows[0].length&&widths.length<=MAX_COLUMNS&&
+  widths.every(x=>Number.isInteger(x)&&x>=10&&x<=100)&&Number.isInteger(answersFrom)&&answersFrom>=0&&answersFrom<=widths.length,'REVIEW_LAYOUT_INVALID');
+ const columns=widths.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('');
+ const body=rows.map((row,r)=>{
+  const height=Math.min(394,Math.max(36,10+17*Math.max(...row.map((v,i)=>v.split('\n').reduce((n,s)=>n+Math.max(1,Math.ceil(s.length/(widths[i]*.78))),0)))));
+  const cells=row.map((v,i)=>{
+   const answer=i>=answersFrom,style=r===0?(answer?6:2):answer?5:r%2?3:4;
+   return '<c r="'+colName(i+1)+(r+1)+'" t="inlineStr" s="'+style+'"><is><t xml:space="preserve">'+xml(v)+'</t></is></c>';
+  }).join('');
+  return '<row r="'+(r+1)+'" ht="'+height+'" customHeight="1">'+cells+'</row>';
+ }).join('');
+ const pane=filter?'<pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/>':'<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>';
+ const filters=filter&&rows.length>1?'<autoFilter ref="A1:'+colName(widths.length)+rows.length+'"/>':'';
+ return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
+  '<sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="85">'+pane+'</sheetView></sheetViews><cols>'+columns+'</cols><sheetData>'+body+'</sheetData>'+filters+'</worksheet>';
+}
+function checkReport(sheets:readonly ReportSheet[]){
  check(sheets.every(s=>s.rows.length>0&&s.rows.every(row=>row.length===s.rows[0].length)),'REPORT_SHAPE_INVALID');
  check(sheets.reduce((n,s)=>n+s.rows.length*s.rows[0].length,0)<=160000,'REPORT_SIZE_LIMIT');
- return workbook(sheets,10001);
 }
-function workbook(sheets:readonly ReportSheet[],maxRows=64):Uint8Array{
+export function reportWorkbook(sheets:readonly ReportSheet[]){
+ checkReport(sheets);return workbook(sheets,10001);
+}
+// Keep large review downloads within the existing review reader limits without relaxing import checks.
+export async function compactReview(sheets:readonly ReportSheet[]){
+ checkReport(sheets);
+ const files=workbookParts(sheets,10001),packed=new Map<string,Uint8Array>();
+ let length=0;
+ for(const [name,text] of files){
+  const input=utf8.encode(text);
+  length+=input.length;check(length<=8*1024*1024,'REPORT_SIZE_LIMIT');
+  if(input.length<2048||typeof CompressionStream==='undefined')continue;
+  let stream;
+  try{stream=new CompressionStream('deflate-raw');}catch{continue;}
+  const result=new Uint8Array(await new Response(new Blob([input]).stream().pipeThrough(stream)).arrayBuffer());
+  if(result.length<input.length&&input.length<=result.length*450+4096)packed.set(name,result);
+ }
+ const file=zipStore(files,packed);
+ check(file.length<=MAX_XLSX_INPUT,'REPORT_SIZE_LIMIT');
+ return file;
+}
+function workbook(sheets:readonly ReportSheet[],maxRows=64){
+ return zipStore(workbookParts(sheets,maxRows));
+}
+function workbookParts(sheets:readonly ReportSheet[],maxRows:number){
  check(sheets.length>=1&&sheets.length<=MAX_SHEETS,'SHEET_COUNT_INVALID');
  const names=new Set<string>(), files:[string,string][]=[];
  const refs:string[]=[],rels:string[]=[],types:string[]=[];
@@ -152,7 +207,7 @@ function workbook(sheets:readonly ReportSheet[],maxRows=64):Uint8Array{
    ' Target="worksheets/sheet'+(i+1)+'.xml"/>');
   types.push('<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml"'+
    ' ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
-  files.push(['xl/worksheets/sheet'+(i+1)+'.xml',sheetXml(sheet.rows,maxRows,sheet.numeric)]);
+  files.push(['xl/worksheets/sheet'+(i+1)+'.xml',sheet.review?reviewXml(sheet,sheet.review,maxRows):sheetXml(sheet.rows,maxRows,sheet.numeric)]);
  });
  const header='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
  files.push(['[Content_Types].xml',header+
@@ -175,8 +230,8 @@ function workbook(sheets:readonly ReportSheet[],maxRows=64):Uint8Array{
   rels.join('')+
   '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"'+
   ' Target="styles.xml"/></Relationships>']);
- files.push(['xl/styles.xml',styles]);
- return zipStore(files);
+ files.push(['xl/styles.xml',sheets.some(s=>s.review)?reviewStyles:styles]);
+ return files;
 }
 function guide(kind:DraftTransferKind):string[][]{
  return [['field','classification','validation / purpose'],

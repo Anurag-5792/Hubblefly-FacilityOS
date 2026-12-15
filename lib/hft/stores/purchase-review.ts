@@ -63,6 +63,6 @@ export function purchaseSheets(r:Reading,h:Header,scope:ReceiptScope,saved:Saved
   if(!src)checks.push('Verify details against original.');
   return [String(n),src?.name??'',src?.hsn??'',src?.qty??'',src?.unit??'',x?.code??'',x?.productVersion??'',qty,x?.uom??'',x?.invoiceDate??'',x?.status??'Not registered',checks.join(' '),''];
  });
- return [{name:'Review',rows:summary},{name:'Lines',rows:[['Line','Source item','HSN','Source quantity','Unit','Saved item code','Version','Saved quantity','UOM','Saved date','Status','Check','Accounts response'],...lines]}];
+ return [{name:'Review',review:{widths:[32,90],filter:false},rows:summary},{name:'Lines',review:{widths:[12,33,14,18,14,21,15,18,15,18,21,52,38],answersFrom:12},rows:[['Line','Source item','HSN','Source quantity','Unit','Saved item code','Version','Saved quantity','UOM','Saved date','Status','Check','Accounts response'],...lines]}];
 }
 export const purchaseWorkbook=(...args:Parameters<typeof purchaseSheets>)=>reportWorkbook(purchaseSheets(...args));

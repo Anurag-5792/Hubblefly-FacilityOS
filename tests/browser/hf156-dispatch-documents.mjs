@@ -107,7 +107,8 @@ const mock='('+(()=>{
  if(path.endsWith('/phase1-direct')&&p.action==='SFG_DIRECTORY')return Response.json({state:'SFG_DIRECTORY_VERIFIED',canEditDefinitions:true,canPost:true,sourceRevision:'2026-12-14T00:00:00Z',sourceSha256:'a'.repeat(64),items:[{code:'SFG-FIXTURE',description:'Synthetic assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',goodMicro:'0',availableMicro:'0',custodyMicro:'0',revisions:[]},{code:'SFG-BUILD',description:'Test assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',goodMicro:'0',availableMicro:'0',custodyMicro:'0',revisions:[{revision:1,revisionId:'12345678-1234-4234-8234-123456789abc',activated:true,latest:true}]}],source:{sourceTitle:'Synthetic design source',designs:[{row:6,status:'DESIGN MASTER',code:'SFG-FIXTURE',name:'Synthetic assembly',family:'Fixture',stage:'DESIGN DEFINED',note:''}],components:[{row:6,status:'DESIGN MASTER',parentCode:'SFG-FIXTURE',parentName:'Synthetic assembly',name:'Synthetic component',quantity:'',uom:'Nos',childCode:'',definitionStatus:'QTY TO VERIFY',itemReference:'',note:'Fixture only'}]}});
  if(path.endsWith('/phase1-direct')&&p.action==='OPENING_REVIEW'){
   const one={row:612,no:'10',name:'Sample rating check',size:'40 A',code:'CHECK-A',qty:'1',unit:'Pcs',condition:'',location:'',date:'',tracking:'',batch:'',label:'',catalogueUnit:'Nos',catalogueName:'Sample',test:false,notes:''};
-  const document=JSON.stringify({schema:'OPENING_V1',opening:[one,{...one,row:613,size:'20 A'}],movements:[],variances:[],comparableMatches:0,pack:null});
+  const clue={sheet:'Out',row:11,name:one.name,size:one.size,qty:'1',unit:'Pcs',date:'2026-11-02',bin:'22',possible:'612',notes:'Check receipt reference'};
+  const document=JSON.stringify({schema:'OPENING_V1',opening:[{...one,location:'Store / Box / 22'},{...one,row:613,size:'20 A'}],movements:[clue,{...clue,sheet:'HFT',row:18}],variances:[],comparableMatches:0,pack:null});
   const reviewHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(document))),n=>n.toString(16).padStart(2,'0')).join('');
   return Response.json({state:'OPENING_REVIEW_VERIFIED',revision:'2026-12-15T00:00:00Z',scope:[p.hostEntity,p.hostSite,p.hostWarehouse],workbookHash:'a'.repeat(64),reviewHash,document});
  }
@@ -293,7 +294,7 @@ try{
  }
  await misTab('Overview');
  const verifyExport=async expr=>{
-  const result=await run("(async()=>{const make=URL.createObjectURL,press=HTMLAnchorElement.prototype.click;let blob,filename;try{URL.createObjectURL=b=>{blob=b;return make.call(URL,b)};HTMLAnchorElement.prototype.click=function(){filename=this.download};("+expr+").click();return [filename,...new Uint8Array(await blob.slice(0,2).arrayBuffer())]}finally{URL.createObjectURL=make;HTMLAnchorElement.prototype.click=press}})()");
+  const result=await run("(async()=>{const make=URL.createObjectURL,press=HTMLAnchorElement.prototype.click;let blob,filename;try{URL.createObjectURL=b=>{blob=b;return make.call(URL,b)};HTMLAnchorElement.prototype.click=function(){filename=this.download};("+expr+").click();for(let i=0;!blob&&i<150;i++)await new Promise(r=>setTimeout(r,20));window.__testBook=blob;return [filename,...new Uint8Array(await blob.slice(0,2).arrayBuffer())]}finally{URL.createObjectURL=make;HTMLAnchorElement.prototype.click=press}})()");
   assert.match(result[0],/\.xlsx$/);assert.deepEqual(result.slice(1),[80,75]);
  };
  await verifyExport('document.querySelector(\'[aria-label="Export MIS to Excel"]\')');
@@ -388,6 +389,40 @@ try{
  await wait(()=>has('Sample rating check'),'REPEATED_VARIANT');
  assert.equal(await has('Unclassified'),true);
  assert.equal(await has('Export variant worksheet (2)'),true);
+ await verifyExport(byCaption('Export opening evidence'));
+ const book179=Buffer.from(await run("(async()=>btoa(String.fromCharCode(...new Uint8Array(await window.__testBook.arrayBuffer()))))()"),'base64');
+ const answer179=async mode=>{
+  const answered=execFileSync('python3',['-c',`
+import io,sys,zipfile
+src=io.BytesIO(sys.stdin.buffer.read())
+dst=io.BytesIO()
+with zipfile.ZipFile(src) as source,zipfile.ZipFile(dst,'w',compression=zipfile.ZIP_DEFLATED) as target:
+ for path in source.namelist():
+  data=source.read(path)
+  if path=='xl/worksheets/sheet4.xml':
+   k=b'<c r="W2" t="inlineStr" s="5"><is><t xml:space="preserve"></t></is></c>'
+   assert k in data
+   data=data.replace(k,b'<c r="W2"><f>1+1</f><v>2</v></c>' if sys.argv[1]=='formula' else k.replace(b'></t>',b'>Good condition</t>'))
+   if sys.argv[1]=='edit':data=data.replace(b'Sample rating check',b'Changed item')
+  target.writestr(path,data)
+sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
+  await run("(()=>{const el=document.querySelector('[aria-label=\"Completed opening evidence\"]'),dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(atob("+JSON.stringify(answered.toString('base64'))+"),c=>c.charCodeAt(0))],'returned.xlsx'));el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ };
+ await answer179('formula');await wait(()=>has('Formulas cannot be checked'),'HF179_NO_FORMULA');
+ await answer179('edit');await wait(()=>has('changed or repeated source value'),'HF179_NO_EDIT');
+ await answer179('reply');await wait(()=>has('Good condition'),'HF179_PREVIEW');
+ assert.equal(await has('Add the supporting reference.'),true);
+ await run(byCaption('Clear preview')+'.click()');await wait(async()=>!(await has('Good condition')),'HF179_CLEAR');
+ console.log('HF179_ANSWERS_UI=PASS real exported workbook, formula and changed source refusal, evidence preview, clear');
+ await run(byCaption('Possible movements (2)')+'.click()');
+ await wait(()=>has('Also check HFT 18'),'HF179_TRACE');
+ await verifyExport(byCaption('Export selected evidence'));
+ await run("[...document.querySelectorAll('summary')].find(x=>x.textContent.includes('Compare count rows')).click()");
+ await wait(()=>has('Bin or box number matches'),'HF179_BOX');
+ await run(byCaption('Review row 612')+'.click()');
+ await wait(()=>has('Export review (1)'),'HF179_BACK');
+ assert.equal(await run("window.__calls.some(c=>['OPENING','RECEIVE','ISSUE','RETURN','COUNT','RECONCILE_COUNT'].includes(c.action))"),false);
+ console.log('HF179_TRACE_UI=PASS opening and movement navigation, shared box warning, full and selected evidence exports, no posts');
  await send('Page.navigate',{url:base+'/masters/direct?item=T%20Motor%2040A%20ESC'});
  await wait(()=>has('HF170-FIXTURE'),'LOOKUP_BY_RATINGS');
  for(const field of ['T-Motor','PN-123','40 A','24 V','500 W','35 mm'])assert.equal(await has(field),true,field);

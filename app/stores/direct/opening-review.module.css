@@ -28,3 +28,8 @@
 .scroll details>summary{cursor:pointer;font-weight:600;color:var(--teal)}
 .scroll details p{font-size:13px}
 @media(max-width:740px){.wrap{padding:12px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.cards button{font-size:12px}.wrap .tabs button{flex:1;padding:7px}.foot button{flex:1}.foot span{flex-basis:100%;text-align:center;order:-1}}
+.controls select{max-width:100%;padding:9px;background:white;color:var(--ink);border:1px solid #b6cdd5;border-radius:8px;font:inherit}
+.linked{padding:9px 0;border-bottom:1px solid #c2d2d9}
+.linked button,.scroll details+button{margin-top:6px}
+.answers{background:white;border:1px solid #d6e1ea;border-radius:10px;padding:12px;margin:12px 0;min-width:0}
+.answers input[hidden]{display:none!important}
