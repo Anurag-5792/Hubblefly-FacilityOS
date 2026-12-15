@@ -239,6 +239,7 @@ try{
  assert.equal(await run("document.querySelector('[data-nav-path=\"/stores/receiving\"]').tagName==='A'"),true);
  await send('Page.navigate',{url:base+'/stores/count'});
  await wait(()=>has('Physical count: select an existing balance'),'LEGACY_COUNT_REDIRECT');
+ await wait(()=>run("Array.from(document.querySelectorAll('button')).some(b=>b.innerText==='Inventory register'&&!b.disabled)"),'REGISTER_BUTTON_READY');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Inventory register').click()");
  await wait(()=>has('Synthetic pending source item'),'INVENTORY_REGISTER');
  await wait(()=>run("window.__calls.some(c=>c.action==='INVENTORY_REGISTER'&&c.recordType==='ALL')"),'COMMON_REGISTER_READ');
