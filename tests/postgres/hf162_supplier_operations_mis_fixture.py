@@ -25,6 +25,10 @@ test=r'''
             ('HF101-HFT','HF133-BATCH','V2','ACTIVE','fixture'),
             ('HF101-HFT','HF133-SERIAL','V1','ACTIVE','fixture'),
             ('HF101-HFT','HF134-RECV','V1','ACTIVE','fixture');
+            INSERT INTO hft.item(legal_entity_id,item_code,uom,control_type,description)
+             SELECT 'HF101-HFT','ZZ173-'||n,'Nos','BATCH','Synthetic large BOM item '||n FROM generate_series(1,201) n;
+            INSERT INTO hft.item_version_catalog(legal_entity_id,item_code,version_code,state,created_by)
+             SELECT 'HF101-HFT','ZZ173-'||n,'V1','ACTIVE','fixture' FROM generate_series(1,201) n;
             INSERT INTO hft.location(legal_entity_id,warehouse_id,location_id,parent_location_id) VALUES
             ('HF101-HFT','HF101-WH','RACK1',NULL),('HF101-HFT','HF101-WH','BIN1','RACK1'),('HF101-HFT','HF101-WH','BIN2','RACK1');""")
         # A genuine second synthetic warehouse in the same legal entity.
@@ -38,7 +42,7 @@ test=r'''
         req=str(uuid.uuid4());event={"requestId":req,"after":snapshot,"actorSubject":"HF101-OWNER-SUB","actorSessionId":"FIXTURE","reason":"Synthetic destination owner"}
         q("BEGIN; INSERT INTO hft_app_roles.assignment VALUES('HF101-HFT','HF101-SITE','HF136-WH','HF101-OWNER',1,'"+json.dumps(snapshot)+"'); INSERT INTO hft_app_roles.assignment_event(request_id,legal_entity_id,site_id,warehouse_id,employee_id,revision,event,event_sha256) VALUES('"+req+"','HF101-HFT','HF101-SITE','HF136-WH','HF101-OWNER',1,'"+json.dumps(event)+"',repeat('a',64)); COMMIT;")
         oid=q("SELECT oid FROM pg_database WHERE datname=current_database();").stdout.strip()
-        for num,path in [(132,"hf132-phase1-direct/10-phase1-direct.sql"),(133,"hf133-phase1-inventory/10-direct-inventory.sql"),(134,"hf134-phase1-receiving/20-direct-receiving.sql"),(135,"hf135-phase1-custody/30-direct-custody.sql"),(136,"hf136-phase1-transfer/40-warehouse-transfer.sql"),(137,"hf137-phase1-serial/50-serial-reconciliation.sql"),(138,"hf138-phase1-stock-masters/60-stock-masters.sql"),(139,"hf139-phase1-planning/70-direct-planning.sql"),(141,"hf141-phase1-master-lifecycle/80-master-lifecycle.sql"),(142,"hf142-phase1-shared-custody/90-shared-custody.sql"),(145,"hf145-combined-tracking/100-combined-tracking.sql"),(147,"hf147-scoped-stores/110-scoped-stores.sql"),(149,"hf149-shared-role-sets/120-shared-role-sets.sql"),(150,"hf150-shared-qr/130-shared-qr.sql"),(152,"hf152-inventory-source/140-inventory-source.sql"),(154,"hf154-sfg-management/150-sfg-management.sql"),(155,"hf155-source-attributes/160-source-attributes.sql"),(156,"hf156-dispatch-documents/170-dispatch-document-drafts.sql"),(157,"hf157-operational-corrections/180-operational-read-scope.sql"),(158,"hf158-operational-review/190-master-availability-and-contacts.sql"),(159,"hf159-movement-evidence/200-movement-evidence.sql"),(160,"hf160-operational-workflow/210-item-opening-cutover.sql"),(161,"hf161-complete-inventory-reference/220-traceability-reference.sql"),(162,"hf162-supplier-operations-mis/230-supplier-operations-mis.sql"),(163,"hf163-integrated-operations/240-integrated-operations.sql"),(165,"hf165-assembly-dispatch/250-assembly-dispatch.sql"),(167,"hf167-delivery-challan/260-delivery-challan.sql"),(168,"hf168-invoice-challan/270-invoice-challan.sql"),(169,"hf169-accounts-invoice/280-accounts-invoice.sql"),(170,"hf170-opening-review/290-opening-review.sql")]:
+        for num,path in [(132,"hf132-phase1-direct/10-phase1-direct.sql"),(133,"hf133-phase1-inventory/10-direct-inventory.sql"),(134,"hf134-phase1-receiving/20-direct-receiving.sql"),(135,"hf135-phase1-custody/30-direct-custody.sql"),(136,"hf136-phase1-transfer/40-warehouse-transfer.sql"),(137,"hf137-phase1-serial/50-serial-reconciliation.sql"),(138,"hf138-phase1-stock-masters/60-stock-masters.sql"),(139,"hf139-phase1-planning/70-direct-planning.sql"),(141,"hf141-phase1-master-lifecycle/80-master-lifecycle.sql"),(142,"hf142-phase1-shared-custody/90-shared-custody.sql"),(145,"hf145-combined-tracking/100-combined-tracking.sql"),(147,"hf147-scoped-stores/110-scoped-stores.sql"),(149,"hf149-shared-role-sets/120-shared-role-sets.sql"),(150,"hf150-shared-qr/130-shared-qr.sql"),(152,"hf152-inventory-source/140-inventory-source.sql"),(154,"hf154-sfg-management/150-sfg-management.sql"),(155,"hf155-source-attributes/160-source-attributes.sql"),(156,"hf156-dispatch-documents/170-dispatch-document-drafts.sql"),(157,"hf157-operational-corrections/180-operational-read-scope.sql"),(158,"hf158-operational-review/190-master-availability-and-contacts.sql"),(159,"hf159-movement-evidence/200-movement-evidence.sql"),(160,"hf160-operational-workflow/210-item-opening-cutover.sql"),(161,"hf161-complete-inventory-reference/220-traceability-reference.sql"),(162,"hf162-supplier-operations-mis/230-supplier-operations-mis.sql"),(163,"hf163-integrated-operations/240-integrated-operations.sql"),(165,"hf165-assembly-dispatch/250-assembly-dispatch.sql"),(167,"hf167-delivery-challan/260-delivery-challan.sql"),(168,"hf168-invoice-challan/270-invoice-challan.sql"),(169,"hf169-accounts-invoice/280-accounts-invoice.sql"),(170,"hf170-opening-review/290-opening-review.sql"),(173,"hf173-bom-review/300-bom-review.sql")]:
             if num==145:
                 q("CREATE ROLE hft_r1_qr_media_owner NOLOGIN NOINHERIT; CREATE ROLE hft_r1_qr_media_np_login LOGIN NOINHERIT; GRANT CREATE ON DATABASE "+DB+" TO hft_r1_qr_media_owner;")
                 q("""GRANT USAGE ON SCHEMA hft,hft_app_roles,hft_employee_login TO hft_r1_qr_media_owner;
@@ -70,7 +74,18 @@ test=r'''
             assert guard is not None and migration.count(guard.group())==1
             assert q("SELECT current_database();").stdout.strip()==DB
             fixture_guard="DO $fixture$ BEGIN IF current_database()<> '"+DB+"' OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>'"+oid+"' OR current_setting('server_version_num')<>'180007' THEN RAISE EXCEPTION 'HF133_FIXTURE_TARGET_DENIED'; END IF; END $fixture$;"
-            if num==170:
+            if num==173:
+                reverse173=(ROOT/"review-candidates/hf173-bom-review/rollback-to-hf170.sql").read_text()
+                assert guard.group() in reverse173 and 'HF173_TARGET_DENIED' in q(reverse173,check=False).stderr
+                hf173reverse=reverse173.replace(guard.group(),fixture_guard)
+                hf173forward=migration.replace(guard.group(),fixture_guard)
+                q(hf173forward)
+                assert "HF173_BASELINE_DENIED" in q(hf173forward,check=False).stderr
+                q(hf173reverse)
+                assert "HF173_BASELINE_DENIED" in q(hf173reverse,check=False).stderr
+                q(hf173forward)
+                print("HF173_RECOVERY=PASS",flush=True)
+            elif num==170:
                 reverse170=(ROOT/"review-candidates/hf170-opening-review/rollback-to-hf169.sql").read_text()
                 assert guard.group() in reverse170 and 'HF170_TARGET_DENIED' in q(reverse170,check=False).stderr
                 hf170reverse=reverse170.replace(guard.group(),fixture_guard)
@@ -212,19 +227,19 @@ test=r'''
         assert q("SELECT count(*) FROM hft.serial_registry WHERE serial_no='SERIAL1';").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft.item_version_catalog WHERE item_code='HF138-STOCK' AND version_code='STOCK' AND identity_kind='STOCK' AND state='ACTIVE';").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft.item_version_catalog WHERE item_code='HF138-REVISION' AND version_code='REV-A' AND identity_kind='STOCK_REVISION' AND state='ACTIVE' AND phase1_creation_request_id<>phase1_state_request_id;").stdout.strip()=="1"
-        assert q("SELECT count(*) FROM hft.item_version_catalog WHERE identity_kind='LEGACY_ENGINEERING' AND phase1_creation_request_id IS NULL;").stdout.strip()=="4"
+        assert q("SELECT count(*) FROM hft.item_version_catalog WHERE identity_kind='LEGACY_ENGINEERING' AND phase1_creation_request_id IS NULL;").stdout.strip()=="205"
         assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF138-STOCK' AND product_version_code='STOCK' AND location_key='HF138-BIN' AND qty_micro=2500000;").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft.stock_account WHERE item_code='HF138-REVISION' AND product_version_code='REV-A' AND location_key='HF138-BIN' AND qty_micro=1000000;").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft.location WHERE location_id='HF138-BIN' AND display_name='Renamed synthetic bin' AND version=2;").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft.warehouse WHERE warehouse_id='HF101-WH' AND name='Renamed synthetic warehouse' AND version=2;").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft_phase1.operation WHERE result->>'action' IN('CREATE_VERSION','ACTIVATE_VERSION');").stdout.strip()=="7"
-        assert q("SELECT count(*) FROM hft.planning_drone_model;").stdout.strip()=="2"
+        assert q("SELECT count(*) FROM hft.planning_drone_model;").stdout.strip()=="3"
         assert q("SELECT count(*) FROM hft.planning_drone_label_revision WHERE model_name='Synthetic revised drone A' AND revision_no=2;").stdout.strip()=="1"
-        assert q("SELECT count(*) FROM hft.planning_bom_subject WHERE subject_kind='DRONE';").stdout.strip()=="2"
+        assert q("SELECT count(*) FROM hft.planning_bom_subject WHERE subject_kind='DRONE';").stdout.strip()=="3"
         assert q("SELECT count(*) FROM hft.planning_bom_subject WHERE subject_kind='SFG';").stdout.strip()=="1"
-        assert q("SELECT count(*) FROM hft.planning_bom_revision;").stdout.strip()=="5"
-        assert q("SELECT count(*) FROM hft.planning_bom_activation;").stdout.strip()=="5"
-        assert q("SELECT count(*) FROM hft.planning_effective_interval_v1;").stdout.strip()=="4"
+        assert q("SELECT count(*) FROM hft.planning_bom_revision;").stdout.strip()=="7"
+        assert q("SELECT count(*) FROM hft.planning_bom_activation;").stdout.strip()=="6"
+        assert q("SELECT count(*) FROM hft.planning_effective_interval_v1;").stdout.strip()=="5"
         assert q("SELECT to_regclass('hft.planning_bom_decision') IS NULL;").stdout.strip()=="t"
         assert q("SELECT count(*) FROM hft.warehouse WHERE warehouse_id='HF141-WH' AND site_id='HF101-SITE';").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft_app_roles.assignment WHERE warehouse_id='HF141-WH' AND employee_id='HF101-OWNER' AND snapshot->'periods'->0->'roles' @> '[\"OWNER_ADMIN\"]'::jsonb;").stdout.strip()=="1"

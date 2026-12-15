@@ -3,7 +3,10 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {WorkspaceShell,accountNavigation} from '../workspace-shell';
 import {loadProductContext,type ProductContext} from '../product-session';
-import {formatQuantity} from '../../lib/hft/domain/quantity';
+import {BOM_LINE_LIMIT,largePlanningRequest} from '../../lib/hft/planning/bom-limits';
+import reviewStyles from './bom-review.module.css';
+import BomReview from './bom-review';
+import {formatQuantity,parseQuantity} from '../../lib/hft/domain/quantity';
 import {directPlan,type ShortageRow} from '../../lib/hft/planning/direct-plan';
 import {PORTFOLIO_LIMIT,type PortfolioSelection} from '../../lib/hft/planning/portfolio-demand';
 import type {Scope} from '../../lib/hft/roles/role-assignment';
@@ -24,11 +27,22 @@ type Pending={requestId:string;hostEntity:string;hostSite:string;hostWarehouse:s
 const blankLine:Line={itemCode:'',versionCode:'',uom:'',quantity:'',childRevisionId:null};
 const itemKey=(x:{itemCode:string;versionCode:string})=>JSON.stringify([x.itemCode,x.versionCode]);
 const blankEditor:Editor={subjectKind:'DRONE',droneModelId:'',subjectItem:'',modelIds:[],prior:null,lines:[{...blankLine}]};
-const messages:Record<string,string>={HF132_ACCESS_DENIED:'Owner Admin access is required in this workspace.',HF132_REVISION_OR_DUPLICATE:'The record changed or already exists. Refresh before saving.',HF132_COMMIT_UNCONFIRMED_NO_RETRY:'The original save needs confirmation. Do not resubmit.',HF132_INPUT_DENIED:'Check the required fields and actual item identities.'};
+const messages:Record<string,string>={
+ HF173_VERSION_LIMIT:'Too many active versions. Resolve inactive catalogue entries before importing.',
+ PLANNING_BOM_CANONICAL_LINE_DENIED:'An item, version or unit changed. Recheck the active catalogue.',
+ PLANNING_SFG_CHILD_SCOPE_DENIED:'The assembly revision must apply to this drone.',
+ PLANNING_SFG_REVISION_REQUIRED:'Choose a revision for each assembly.',
+ HF139_BOM_GRAPH_NOT_ACTIVE:'Activate the linked assembly revisions first.',
+ PLANNING_BOM_CYCLE:'A linked assembly refers back to itself. Check the nested BOMs.',
+ HF132_ACCESS_DENIED:'Owner Admin access is required in this workspace.',HF132_REVISION_OR_DUPLICATE:'The record changed or already exists. Refresh before saving.',HF132_COMMIT_UNCONFIRMED_NO_RETRY:'The original save needs confirmation. Do not resubmit.',HF132_INPUT_DENIED:'Check the required fields and actual item identities.'};
 class Failure extends Error{constructor(readonly status:number,readonly code:string){super(messages[code]??'Planning data unavailable or the selected BOM is incomplete.');}}
-async function post(p:unknown,signal?:AbortSignal){const r=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(p),signal});const v=await r.json();if(!r.ok)throw new Failure(r.status,String(v.code));return v;}
-export default function DirectPlanning({sfgOnly=false,initialSfgCode='',initialScope=''}:{sfgOnly?:boolean;initialSfgCode?:string;initialScope?:string}={}){
- const [area,setArea]=useState<'MIS'|'Models'|'BOM'|'Demand'>(sfgOnly?'BOM':'MIS');
+async function post(p:unknown,signal?:AbortSignal){
+ const q=p as {action?:string;codes?:string};
+ const r=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json',...(largePlanningRequest(q.action,q.codes)?{'x-hft-planning':'bom'}:{})},body:JSON.stringify(p),signal});const v=await r.json();if(!r.ok)throw new Failure(r.status,String(v.code));return v;}
+export default function DirectPlanning({sfgOnly=false,initialReview=false,initialSfgCode='',initialScope=''}:{sfgOnly?:boolean;initialReview?:boolean;initialSfgCode?:string;initialScope?:string}={}){
+ const [area,setArea]=useState<'MIS'|'Models'|'BOM'|'Demand'|'Review'>(sfgOnly?'BOM':initialReview?'Review':'MIS');
+ const checking=area==='Review';
+ const [linePage,setLinePage]=useState(0);
  const onDashboard=area==='MIS'&&!sfgOnly;
  const [ctx,setCtx]=useState<ProductContext|null>(null),[warehouse,setWarehouse]=useState(''),[planningScopes,setPlanningScopes]=useState<PlanningScope[]>([]),[dir,setDir]=useState<Directory|null>(null),[catalog,setCatalog]=useState<ReturnType<typeof directPlan>['catalog']|null>(null);
  const [message,setMessage]=useState('Checking authorized management access…'),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0),[itemQuery,setItemQuery]=useState(initialSfgCode.slice(0,80)),[itemSearch,setItemSearch]=useState(initialSfgCode.slice(0,80));
@@ -49,12 +63,13 @@ export default function DirectPlanning({sfgOnly=false,initialSfgCode='',initialS
  },[initialScope,sfgOnly]);
  useEffect(()=>{if(!ctx)return;const t=setTimeout(()=>{work.current?.abort();setCtx(null);setPlanningScopes([]);setDir(null);setCatalog(null);setReport(null);setEditor(null);setMessage('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[ctx]);
  useEffect(()=>{const selectedScope=planningScopes.find(x=>scopeKey(x)===warehouse);if(!ctx||!selectedScope||onDashboard)return;const c=new AbortController(),p={hostEntity:selectedScope.legalEntityId,hostSite:selectedScope.siteId,hostWarehouse:selectedScope.warehouseId};setDir(null);setCatalog(null);setReport(null);if(!selectedScope.planning){setMessage('Operational MIS access verified. Planning and BOM editing require their assigned roles.');return()=>c.abort();}
+  if(checking){setMessage('Review a workbook against the active catalogue. No changes are made until you save a draft.');return()=>c.abort();}
   (async()=>{const d=await post({action:'PLAN_DIRECTORY',...p,query:itemSearch},c.signal);if(d.state!=='PLANNING_DIRECTORY'||![d.models,d.revisions,d.items].every(Array.isArray))throw Error('Planning directory unavailable.');
    const source=await post({action:'PLAN_SOURCE',...p,selection:'[]'},c.signal);const v=directPlan(source,{legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.hostWarehouse},[]);
    if(!c.signal.aborted){setDir(d);setCatalog(v.catalog);setMessage('Planning records loaded. Select a model or create a new one.');}
   })().catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>c.abort();
- },[ctx,warehouse,itemSearch,refresh,planningScopes,onDashboard]);
- function clear(){setModelForm(null);setEditor(null);}
+ },[ctx,warehouse,itemSearch,refresh,planningScopes,onDashboard,checking]);
+ function clear(){setModelForm(null);setEditor(null);setLinePage(0);}
  async function save(action:string,code:string,expectedVersion:number,payload:unknown){
   if(!canEdit||!params||pending||lock.current||!ctx||ctx.expiresAt<=Date.now()/1000)return false;
   const requestId=crypto.randomUUID(),original={requestId,...params};
@@ -74,12 +89,22 @@ export default function DirectPlanning({sfgOnly=false,initialSfgCode='',initialS
  async function revise(r:Revision){
   if(!canEdit||!params||busy||pending||lock.current)return;lock.current=true;setBusy(true);const c=new AbortController();work.current=c;
   try{const detail=await post({action:'PLAN_DETAIL',...params,revisionId:r.revisionId},c.signal);if(c.signal.aborted)return;if(detail.state!=='PLANNING_DETAIL'||detail.revisionId!==r.revisionId||!Array.isArray(detail.lines)||!Array.isArray(detail.modelIds))throw Error('Revision unavailable.');
-   setModelForm(null);setEditor({subjectKind:r.subjectKind,droneModelId:r.droneModelId??'',subjectItem:r.itemCode&&r.versionCode?itemKey({itemCode:r.itemCode,versionCode:r.versionCode}):'',modelIds:detail.modelIds,prior:r,lines:detail.lines.map((l:Omit<Line,'quantity'>&{quantityMicro:string})=>({itemCode:l.itemCode,versionCode:l.versionCode,uom:l.uom,childRevisionId:l.childRevisionId,quantity:formatQuantity(BigInt(l.quantityMicro))}))});
+   setModelForm(null);setLinePage(0);setEditor({subjectKind:r.subjectKind,droneModelId:r.droneModelId??'',subjectItem:r.itemCode&&r.versionCode?itemKey({itemCode:r.itemCode,versionCode:r.versionCode}):'',modelIds:detail.modelIds,prior:r,lines:detail.lines.map((l:Omit<Line,'quantity'>&{quantityMicro:string})=>({itemCode:l.itemCode,versionCode:l.versionCode,uom:l.uom,childRevisionId:l.childRevisionId,quantity:formatQuantity(BigInt(l.quantityMicro))}))});
   }catch(e){if(!c.signal.aborted)setMessage(e instanceof Error?e.message:'Revision unavailable.');}finally{lock.current=false;if(!c.signal.aborted)setBusy(false);}
  }
  async function saveBom(){
   if(!editor)return;let itemCode:null|string=null,versionCode:null|string=null;
   if(editor.subjectKind==='SFG'){try{[itemCode,versionCode]=JSON.parse(editor.subjectItem);}catch{setMessage('Select the exact SFG stock identity.');return;}}
+  const seen=new Set<string>();
+  for(const [i,line] of editor.lines.entries()){
+   const key=itemKey(line);
+   let valid=false;
+   try{valid=line.quantity.length<=32&&parseQuantity(line.quantity)>0n;}catch{/* Show the exact row below. */}
+   if(!line.itemCode||!line.versionCode||!line.uom||!valid||seen.has(key)){
+    setLinePage(Math.floor(i/10));setMessage('Check component '+(i+1)+(seen.has(key)?'. This item version is repeated.':'. Select the item version and a positive quantity.'));return;
+   }
+   seen.add(key);
+  }
   const payload={subjectKind:editor.subjectKind,droneModelId:editor.subjectKind==='DRONE'?editor.droneModelId:null,itemCode,versionCode,priorRevisionId:editor.prior?.revisionId??null,modelIds:editor.subjectKind==='DRONE'?[editor.droneModelId]:editor.modelIds,lines:editor.lines};
   await save(editor.prior?'BOM_REVISE':'BOM_CREATE',editor.prior?.revisionId??'BOM',editor.prior?.revision??0,payload);
  }
@@ -109,23 +134,29 @@ export default function DirectPlanning({sfgOnly=false,initialSfgCode='',initialS
  }}>{planningScopes.map(w=><option key={scopeKey(w)} value={scopeKey(w)}>{w.legalEntityId} / {w.siteId} / {w.warehouseId}{w.owner?'':w.planning?' · read only':' · operations MIS'}</option>)}</select>;
  return <WorkspaceShell session={ctx} title={sfgOnly?"SFG Definitions":"Management MIS"} section={sfgOnly?"Planning / SFG Definitions":onDashboard?"Management / MIS":"Management / Planning"} description={sfgOnly?"Create, revise and activate actual assembly component definitions.":"Live inventory, transaction activity, migration coverage, drone models and BOM planning."} active={sfgOnly?"/sfg":"/mis"} links={[...accountNavigation(owner,ctx?.masterReadEnabled===true,owner,owner,ctx?.qrMediaEnabled===true,ctx?.grnWorkflowAvailable===true,ctx?.stockReadEnabled===true,ctx?.employeeCountEnabled===true),{label:'Employee & master administration',href:'/masters/direct',icon:'people'},{label:'Inventory operations',href:'/stores/direct',icon:'warehouse'},{label:'Management MIS',href:'/mis',icon:'site'}]}>
  {onDashboard&&ctx&&scope&&!pending?<OperationalSummary key={scopeKey(scope)} scope={scope} refresh={refresh} warehouse={warehouseSelector} planner={scope.planning?()=>{setArea('Models');setMessage('Loading planning records…');}:undefined}/>:
- <div className={s.stack}><div className={s.notice} role="status" aria-live="polite">{message} {!ctx&&message.startsWith("Sign in")&&<Link href="/">Open sign-in</Link>}</div>
+ <div className={checking&&scope?.planning&&!pending?reviewStyles.frame:s.stack} data-bom-review={checking&&scope?.planning&&!pending?'active':undefined}><div hidden={checking&&message.startsWith('Review a workbook')} className={s.notice} role="status"  aria-live="polite">{message} {!ctx&&message.startsWith("Sign in")&&<Link href="/">Open sign-in</Link>}</div>
  {pending&&<section className="panel"><p>Original operation: {pending.requestId}</p><button disabled={busy} type="button" onClick={()=>void reconcile()}>Confirm original result</button></section>}
  {ctx&&scope&&<>
- <section className="panel"><div className={s.actions}>
+ <section className={checking?reviewStyles.nav:"panel"}><div className={s.actions}>
  {!sfgOnly&&<button type="button" disabled={disabled} onClick={()=>setArea('MIS')}>← Back to MIS</button>}
  <label>Warehouse{warehouseSelector}</label><button disabled={disabled} type="button" onClick={()=>setRefresh(x=>x+1)}>Refresh</button>
  </div>
- {!sfgOnly&&<div className={s.tabBar} role="group" aria-label="Planning sections">{(['Models','BOM','Demand'] as const).map(x=><button key={x} type="button" aria-pressed={area===x} disabled={disabled} onClick={()=>setArea(x)}>{x==='Models'?'Drone Master':x==='BOM'?'BOM & SFG':'Material demand'}</button>)}</div>}
+ {!sfgOnly&&<div className={s.tabBar} role="group" aria-label="Planning sections">{(['Models','Review','BOM','Demand'] as const).map(x=><button key={x} type="button" aria-pressed={area===x} disabled={disabled} onClick={()=>setArea(x)}>{x==='Models'?'Drone Master':x==='BOM'?'BOM & SFG':x==='Review'?'BOM review':'Material demand'}</button>)}</div>}
  </section>
  {sfgOnly&&<p><Link href="/sfg">Back to SFG management</Link> · <Link href="/mis">Manage applicable drone models</Link>{initialSfgCode?' · Requested assembly: '+initialSfgCode:''}</p>}
 
+ {checking&&scope.planning&&params&&<BomReview key={warehouse+'-'+refresh} scope={params} canEdit={canEdit} disabled={disabled} read={post}
+  submit={async(modelId,lines,prior)=>{
+   if(await save(prior?'BOM_REVISE':'BOM_CREATE',prior?.revisionId??'BOM',prior?.revision??0,{
+    subjectKind:'DRONE',droneModelId:modelId,itemCode:null,versionCode:null,priorRevisionId:prior?.revisionId??null,modelIds:[modelId],lines
+   })){setArea('BOM');}
+  }}/>}
  {dir&&!sfgOnly&&area==='Models'&&<section className="panel"><h2>Drone Master</h2><button disabled={disabled||!canEdit} type="button" className={s.primary} onClick={()=>{setEditor(null);setModelForm({model:null,name:'',variant:''});}}>Add drone model</button>
  <div className={s.tableWrap}><table><thead><tr><th>Model</th><th>Variant</th><th>Record revision</th><th>Action</th></tr></thead><tbody>{!dir.models.length&&<EmptyRows columns={4} state="ready" title="No drone models recorded" description="Add an actual drone model to begin BOM planning."/>}{dir.models.map(m=><tr key={m.modelId}><td>{m.name}</td><td>{m.variant}</td><td>{m.revision}</td><td><button disabled={disabled||!canEdit} type="button" onClick={()=>{setEditor(null);setModelForm({model:m,name:m.name,variant:m.variant});}}>Edit</button></td></tr>)}</tbody></table></div>
  {canEdit&&modelForm&&<form className={s.form} onSubmit={e=>{e.preventDefault();void save(modelForm.model?'DRONE_EDIT':'DRONE_CREATE',modelForm.model?.modelId??'DRONE',modelForm.model?.revision??0,{name:modelForm.name,variant:modelForm.variant});}}><label>Model name<input required maxLength={160} value={modelForm.name} onChange={e=>setModelForm({...modelForm,name:e.target.value})}/></label><label>Variant<input required maxLength={160} value={modelForm.variant} onChange={e=>setModelForm({...modelForm,variant:e.target.value})}/></label><div className={s.actions}><button className={s.primary} disabled={disabled}>Save model</button><button type="button" disabled={disabled} onClick={()=>setModelForm(null)}>Cancel</button></div></form>}
  </section>}
  {dir&&area==='BOM'&&<section className="panel"><h2>{sfgOnly?"SFG BOM revisions":"BOM and SFG revisions"}</h2><p>Creating or editing a BOM saves an immutable draft revision. Activate it directly when the actual component list is ready; a new revision does not rewrite previous revisions.</p>
- <button type="button" disabled={disabled||!canEdit||!dir.models.length} className={s.primary} onClick={()=>{setModelForm(null);setEditor({...blankEditor,subjectKind:sfgOnly?'SFG':'DRONE',subjectItem:sfgOnly&&preferredSfg.length===1?itemKey(preferredSfg[0]):'',lines:[{...blankLine}]});if(sfgOnly&&!initialSfgCode){setItemQuery('SFG-');setItemSearch('SFG-');}}}>{sfgOnly?'Create SFG definition':'Create BOM / SFG'}</button>
+ <button type="button" disabled={disabled||!canEdit||!dir.models.length} className={s.primary} onClick={()=>{setModelForm(null);setLinePage(0);setEditor({...blankEditor,subjectKind:sfgOnly?'SFG':'DRONE',subjectItem:sfgOnly&&preferredSfg.length===1?itemKey(preferredSfg[0]):'',lines:[{...blankLine}]});if(sfgOnly&&!initialSfgCode){setItemQuery('SFG-');setItemSearch('SFG-');}}}>{sfgOnly?'Create SFG definition':'Create BOM / SFG'}</button>
  <div className={s.tableWrap}><table><thead><tr><th>Subject</th><th>Revision</th><th>State</th><th>Actions</th></tr></thead><tbody>{!displayedRevisions.length&&<EmptyRows columns={4} state="ready" title="No BOM or SFG revisions recorded" description="Create a model and its actual component list."/>}{displayedRevisions.map(r=><tr key={r.revisionId}><td>{r.subjectKind==='DRONE'?modelName(r.droneModelId):r.itemCode+' / '+r.versionCode+' (SFG)'}</td><td>{r.revision}</td><td><StatePill active={r.active}>{r.active?'Activated':'Draft'}</StatePill>{r.latest?' · Latest':''}</td><td><button type="button" disabled={disabled||!canEdit||!r.latest} onClick={()=>void revise(r)}>Revise</button>{canEdit&&r.latest&&!r.active&&<button type="button" disabled={disabled} onClick={()=>{if(window.confirm('Activate this actual BOM revision? All referenced assemblies must already be activated.'))void save('BOM_ACTIVATE',r.revisionId,r.revision,{});}}>Activate</button>}</td></tr>)}</tbody></table></div>
  {canEdit&&editor&&<><h3>{editor.prior?'Create successor revision '+(editor.prior.revision+1):'New BOM draft'}</h3>
  <form className={s.form} onSubmit={e=>{e.preventDefault();setItemSearch(itemQuery.trim().slice(0,80));}}><label>Search active item identities<input value={itemQuery} maxLength={80} onChange={e=>setItemQuery(e.target.value)}/></label><button disabled={disabled}>Find items</button></form>
@@ -134,11 +165,16 @@ export default function DirectPlanning({sfgOnly=false,initialSfgCode='',initialS
  {editor.subjectKind==='DRONE'?<label>Drone model<select required disabled={!!editor.prior||disabled} value={editor.droneModelId} onChange={e=>setEditor({...editor,droneModelId:e.target.value})}><option value="">Select model</option>{dir.models.map(m=><option key={m.modelId} value={m.modelId}>{m.name} / {m.variant}</option>)}</select></label>:<>
  <label>Assembly stock identity<select required disabled={!!editor.prior||disabled} value={editor.subjectItem} onChange={e=>setEditor({...editor,subjectItem:e.target.value})}><option value="">Select exact item version</option>{editor.subjectItem&&!selectable.some(x=>itemKey(x)===editor.subjectItem)&&<option value={editor.subjectItem}>{JSON.parse(editor.subjectItem).join(' / ')}</option>}{selectable.map(x=><option key={itemKey(x)} value={itemKey(x)}>{x.itemCode} / {x.versionCode}</option>)}</select></label>
  <label>Applicable model{editor.prior?'s':''}<select required multiple={!!editor.prior} value={editor.prior?editor.modelIds:editor.modelIds[0]??''} onChange={e=>setEditor({...editor,modelIds:Array.from(e.target.selectedOptions).map(x=>x.value).filter(Boolean)})}>{!editor.prior&&<option value="">Select model</option>}{dir.models.map(m=><option key={m.modelId} value={m.modelId}>{m.name} / {m.variant}</option>)}</select></label></>}
- <h3>Actual component lines</h3>{editor.lines.map((line,i)=><div key={i} className={s.stack}><label>Component {i+1}<select required value={line.itemCode?itemKey(line):''} onChange={e=>{const item=selectable.find(x=>itemKey(x)===e.target.value);if(item)changeLine(i,{itemCode:item.itemCode,versionCode:item.versionCode,uom:item.uom,childRevisionId:null});}}><option value="">Select actual stock identity</option>{line.itemCode&&!selectable.some(x=>itemKey(x)===itemKey(line))&&<option value={itemKey(line)}>{line.itemCode} / {line.versionCode}</option>}{selectable.map(x=><option key={itemKey(x)} value={itemKey(x)}>{x.itemCode} / {x.versionCode} · {x.uom}</option>)}</select></label>
+ <h3>Actual component lines · {editor.lines.length} / {BOM_LINE_LIMIT}</h3>
+ {editor.lines.length>10&&<div className={s.actions}>
+ <button type="button" disabled={linePage===0||disabled} onClick={()=>setLinePage(n=>n-1)}>Previous 10</button>
+ <label>Components <select disabled={disabled} value={linePage} onChange={e=>setLinePage(Number(e.target.value))}>{Array.from({length:Math.ceil(editor.lines.length/10)},(_,n)=><option key={n} value={n}>{n*10+1} – {Math.min(editor.lines.length,(n+1)*10)}</option>)}</select></label>
+ <button type="button" disabled={disabled||(linePage+1)*10>=editor.lines.length} onClick={()=>setLinePage(n=>n+1)}>Next 10</button></div>}
+ {editor.lines.map((line,i)=>Math.floor(i/10)===linePage&&<div key={i} className={s.stack}><label>Component {i+1}<select required value={line.itemCode?itemKey(line):''} onChange={e=>{const item=selectable.find(x=>itemKey(x)===e.target.value);if(item)changeLine(i,{itemCode:item.itemCode,versionCode:item.versionCode,uom:item.uom,childRevisionId:null});}}><option value="">Select actual stock identity</option>{line.itemCode&&!selectable.some(x=>itemKey(x)===itemKey(line))&&<option value={itemKey(line)}>{line.itemCode} / {line.versionCode}</option>}{selectable.map(x=><option key={itemKey(x)} value={itemKey(x)}>{x.itemCode} / {x.versionCode} · {x.uom}</option>)}</select></label>
  <label>Quantity per assembly / drone ({line.uom||'UOM'})<input required inputMode="decimal" pattern="(0|[1-9][0-9]*)(\.[0-9]{1,6})?" value={line.quantity} onChange={e=>changeLine(i,{quantity:e.target.value})}/></label>
  <label>Child SFG revision (if this component is an assembly)<select value={line.childRevisionId??''} onChange={e=>changeLine(i,{childRevisionId:e.target.value||null})}><option value="">Leaf component</option>{dir.revisions.filter(r=>r.subjectKind==='SFG'&&r.itemCode===line.itemCode&&r.versionCode===line.versionCode&&r.active).map(r=><option key={r.revisionId} value={r.revisionId}>{r.itemCode} / {r.versionCode} revision {r.revision}</option>)}</select></label>
- <button type="button" disabled={disabled||editor.lines.length===1} onClick={()=>setEditor({...editor,lines:editor.lines.filter((_,j)=>j!==i)})}>Remove line</button></div>)}
- <div className={s.actions}><button type="button" disabled={disabled||editor.lines.length>=50} onClick={()=>setEditor({...editor,lines:[...editor.lines,{...blankLine}]})}>Add component</button><button className={s.primary} disabled={disabled}>Save draft revision</button><button type="button" disabled={disabled} onClick={()=>setEditor(null)}>Cancel</button></div>
+ <button type="button" disabled={disabled||editor.lines.length===1} onClick={()=>{setLinePage(Math.min(linePage,Math.floor((editor.lines.length-2)/10)));setEditor({...editor,lines:editor.lines.filter((_,j)=>j!==i)});}}>Remove line</button></div>)}
+ <div className={s.actions}><button type="button" disabled={disabled||editor.lines.length>=BOM_LINE_LIMIT} onClick={()=>{setLinePage(Math.floor(editor.lines.length/10));setEditor({...editor,lines:[...editor.lines,{...blankLine}]});}}>Add component</button><button className={s.primary} disabled={disabled}>Save draft revision</button><button type="button" disabled={disabled} onClick={()=>setEditor(null)}>Cancel</button></div>
  </form></>}
  </section>}
  {catalog&&!sfgOnly&&area==='Demand'&&<section className="panel"><h2>Material requirements and stock shortages</h2><p>Enter planned units for up to six activated drone models. Gross component demand assumes all assemblies are built. Availability is current unreserved GOOD stock in this warehouse, excluding active holds. Gross shortage is not a net purchase quantity or capacity estimate.</p>

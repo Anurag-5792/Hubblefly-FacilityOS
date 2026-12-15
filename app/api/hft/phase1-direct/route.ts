@@ -3,6 +3,7 @@ import {phase1DirectProfileAdmitted} from '../../../../lib/hft/live/employee-log
 import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {phase1Direct} from '../../../../lib/hft/live/phase1-direct-backend.ts';
 import {parsePhase1Command} from '../../../../lib/hft/live/phase1-direct-contract.ts';
+import {largePlanningRequest} from '../../../../lib/hft/planning/bom-limits.ts';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff'};
@@ -12,11 +13,14 @@ export async function POST(req:Request){
  try{readEmployeeSession(req,process.env);}catch{return fail(401,'HF132_SESSION_REQUIRED');}
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'HF132_JSON_REQUIRED');
  const upload=req.headers.get('x-hft-invoice')==='attach';
- const limit=upload?4210000:8192;
+ const planning=req.headers.get('x-hft-planning')==='bom';
+ if(upload&&planning)return fail(422,'HF132_INPUT_DENIED');
+ const limit=upload?4210000:planning?131072:8192;
  let input;
  try{const reader=req.body?.getReader();if(!reader)return fail(400,'HF132_INPUT_DENIED');let n=0;const parts:Uint8Array[]=[];
   try{for(;;){const x=await reader.read();if(x.done)break;n+=x.value.length;if(n>limit){await reader.cancel();return fail(413,'HF132_INPUT_DENIED');}parts.push(x.value);}}finally{reader.releaseLock();}
   input=parsePhase1Command(JSON.parse(Buffer.concat(parts).toString('utf8')));
+  if(planning&&!largePlanningRequest(input.action,input.codes))return fail(422,'HF132_INPUT_DENIED');
   if(upload!==Boolean(input.source))return fail(422,'HF132_INPUT_DENIED');
   if(upload){
    const file=JSON.parse(input.source);
@@ -31,6 +35,8 @@ export async function POST(req:Request){
  }catch(e){return fail(422,e instanceof Error&&e.message==='HF170_SPEC_DENIED'?'HF170_SPEC_DENIED':e instanceof Error&&e.message==='HF158_CONTACT_DENIED'?'HF158_CONTACT_DENIED':'HF132_INPUT_DENIED');}
  try{return Response.json(await phase1Direct(req,process.env,input),{headers});}
  catch(error){const e=error as {code?:string;message?:string};
+  if(e.message==='PLANNING_BOM_REVISION_CONFLICT')return fail(409,'HF132_REVISION_OR_DUPLICATE');
+  if(e.message&&['HF173_VERSION_LIMIT','PLANNING_BOM_CANONICAL_LINE_DENIED','PLANNING_SFG_CHILD_SCOPE_DENIED','PLANNING_SFG_REVISION_REQUIRED','HF139_BOM_GRAPH_NOT_ACTIVE','PLANNING_BOM_CYCLE'].includes(e.message))return fail(422,e.message);
   if(e.message==='HF132_COMMIT_UNCONFIRMED_NO_RETRY')return fail(409,'HF132_COMMIT_UNCONFIRMED_NO_RETRY');
   if(e.code==='42501')return fail(403,'HF132_ACCESS_DENIED');
   if(e.message&&['HF169_SOURCE_INVALID','HF169_SOURCE_MISSING','HF169_SOURCE_DUPLICATE','HF169_SOURCE_MISMATCH','HF169_TOTAL_MISMATCH','HF168_INVOICE_STATE','HF168_INVOICE_ITEM','HF168_INVOICE_DATE','HF168_INVOICE_DUPLICATE'].includes(e.message))return fail(422,e.message);

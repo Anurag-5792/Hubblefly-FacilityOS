@@ -28,6 +28,17 @@ const mock='('+(()=>{
  if(path.endsWith('/qr-media')&&p.action==='ISSUE_LABEL'){return Response.json({state:'LABEL_ISSUED',kind:'ITEM',code:'HFTQ2-12345678-1234-4234-8234-123456789abc',legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.warehouseId,fields:{itemCode:p.identity.itemCode,productVersion:p.identity.productVersion,uom:'Nos',controlType:'BATCH_SERIAL'},stockChanged:false,qrDataUrl:'data:image/png;base64,iVBORw0KGgo='});}
  if(window.__deny)return Response.json({state:'UNAVAILABLE',code:'HF101_SESSION_REQUIRED'},{status:401});
  if(path.endsWith('/settings/roles')&&p.action==='BOOTSTRAP')return Response.json({state:'CONNECTED',actorEmployeeId:'OWNER-A',scopes:[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1'}]});
+ if(location.search==='?view=bom-review'&&path.endsWith('/phase1-direct')){
+  if(p.action==='PLAN_DIRECTORY'){
+   const items=JSON.parse(p.codes||'[]').filter(x=>x!=='MISSING').map(itemCode=>({itemCode,versionCode:'V1',uom:'Nos',tracking:'BATCH',description:'Test part'}));
+   return Response.json({state:'PLANNING_DIRECTORY',models:[{modelId:'a17e1bda-1027-4227-a244-51b031eb12a0',name:'Synthetic model',variant:'Trial',revision:1}],revisions:[],items});
+  }
+  if(p.action==='BOM_CREATE'){
+   window.__draft173=options.headers['x-hft-planning']==='bom'&&JSON.parse(p.payload);
+   return Response.json({state:'COMMITTED',durable:true,requestId:p.requestId});
+  }
+  if(p.action==='PLAN_SOURCE')return Response.json({state:'PLANNING_SOURCE',sources:[],stock:[],catalog:{state:'CATALOG',scope:{legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.hostWarehouse},scopeName:{companyName:'Sample',siteName:'Test',warehouseName:'Store'},asOf:new Date().toISOString(),models:[],rootRevisionId:null,nodes:null,stockAdmitted:false,sourceEpoch:'d'.repeat(64)}});
+ }
  if(path.endsWith('/phase1-direct')&&p.action==='SHARE_ROLE'){sharedRoleList=JSON.parse(p.ordinaryRoles);sharedRevision++;return Response.json({state:'COMMITTED',durable:true,requestId:p.requestId,kind:'EMPLOYEE',action:p.action,code:p.code,after:{employee_id:p.code,home_entity:p.homeEntity,host_entity:p.hostEntity,host_site:p.hostSite,host_warehouse:p.hostWarehouse,active:true,ordinary_roles:sharedRoleList,revision:sharedRevision}});}
  if(path.endsWith('employee-account')&&p.action==='CONTEXT'&&sessionStorage.getItem('fixture.shared')==='1')return Response.json({state:'PENDING_ROLE',employeeId:'SHARED-A',fullName:'Synthetic Shared',email:'shared@example.invalid',legalEntityId:'FIX-HOME',siteId:'HOME',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:[],scopes:[],phase1DirectEnabled:true,phase1InventoryEnabled:true,qrMediaEnabled:true});
  if(path.endsWith('employee-account')&&p.action==='CONTEXT')return Response.json({state:'ROLE_ASSIGNED',employeeId:'OWNER-A',fullName:'Synthetic Owner',email:'owner@example.invalid',legalEntityId:'FIX111',siteId:'SITE1',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:['WH1'],scopes:[{warehouseId:'WH1',permissions:['roles.read','stock.read']}],governedMastersEnabled:false,employeeMasterEnabled:false,masterReadEnabled:true,grnWorkflowAvailable:false,stockReadEnabled:false,employeeCountEnabled:false,phase1DirectEnabled:true,phase1InventoryEnabled:true,qrMediaEnabled:false});
@@ -261,6 +272,42 @@ try{
  console.log('HF164_OPERATIONAL_MIS_UI=PASS; scoped charts, figures, register and mobile navigation');
  const setField=(label,value)=>run("(()=>{const el=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.trim().startsWith("+JSON.stringify(label)+")).querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,"+JSON.stringify(value)+");el.dispatchEvent(new Event('input',{bubbles:true}));})()");
  const byCaption=label=>"Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+")";
+ await send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});
+ await send('Page.navigate',{url:base+'/mis?view=bom-review'});await wait(()=>has('Choose workbook'),'HF173_START');
+ const uploadReview=async mode=>{
+  const bytes=execFileSync('python3',['tests/browser/hf173-workbook.py',mode],{cwd:ROOT}).toString('base64');
+  await run("(()=>{const input=document.querySelector('[aria-label=\"BOM workbook\"]'),d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob("+JSON.stringify(bytes)+"),c=>c.charCodeAt(0))],'Test.xlsx'));input.files=d.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ };
+ await uploadReview('formula');await wait(()=>has('literal value in E87'),'HF173_NO_FORMULAS');
+ await uploadReview('bad');await wait(()=>has('84 matched'),'HF173_LAST_LINE');
+ await verifyExport(byCaption('Export model checks'));
+ await verifyExport(byCaption('Catalogue gaps · 1 codes'));
+ const target173=()=>run("(()=>{const t=document.querySelector('[aria-label=\"Target drone\"]');t.selectedIndex=1;t.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await target173();
+ await run(byCaption('Next')+'.click()');await wait(()=>run('!'+byCaption('Previous')+'.disabled'),'HF173_NEXT');
+ await run("document.querySelector('input[type=checkbox]').click()");
+ await wait(()=>has('Sample 87'),'HF173_FILTER');
+ await run("document.querySelector('[aria-label^=\"Check E87 \"]').click()");
+ await wait(()=>has('E87 needs a positive quantity'),'HF173_DETAILS');
+ await run("document.querySelector('dialog[open]').close()");
+ assert.equal(await run(byCaption('Save model draft')+'.disabled'),true);
+ assert.equal(await run("window.__calls.some(x=>x.action?.startsWith('BOM_'))"),false);
+ await uploadReview('ok');await wait(()=>has('85 matched'),'HF173_CLEAN');
+ await target173();await wait(()=>run('!'+byCaption('Save model draft')+'.disabled'),'HF173_READY');
+ for(const [width,height] of [[390,844],[1280,720]]){
+  await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width===390});
+  await sleep(300);
+  assert.equal(await run("Array.from(document.querySelectorAll('main,[aria-label=\"Component checks\"]')).every(x=>x.scrollHeight<=x.clientHeight+2&&x.scrollWidth<=x.clientWidth+2)"),true);
+ }
+ await run("window.confirm=()=>false;"+byCaption('Save model draft')+'.click()');
+ assert.equal(await run('!!window.__draft173'),false);
+ await run("window.confirm=()=>true;"+byCaption('Save model draft')+'.click()');
+ await wait(()=>run('window.__draft173?.lines.length===85'),'HF173_SUBMIT');
+ assert.equal(await run("window.__calls.filter(x=>x.action?.startsWith('BOM_')).length"),1);
+ assert.equal(await run("window.__draft173.lines.at(-1).itemCode"),'PART-87');
+ await wait(()=>has('BOM and SFG revisions'),'HF173_RETURN');
+ await send('Emulation.clearDeviceMetricsOverride');
+ console.log('HF173_REVIEW_UI=PASS workbook, formula refusal, export, filters, 85 lines, phone, desktop, cancellation and explicit draft only');
  await send('Page.navigate',{url:base+'/stores/direct?view=invoices&qa166=1'});
  await wait(()=>has('Record GRN / QC'),'HF166_GRN');
  await verifyExport(byCaption('Export invoice lines on this page'));

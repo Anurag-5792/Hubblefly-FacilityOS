@@ -207,7 +207,7 @@ export function exportP3Xlsx(kind:DraftTransferKind,scope:TransferScope,
 const sig=(v:DataView,n:number)=>v.getUint32(n,true);
 type ZipEntry=Readonly<{name:string;offset:number;size:number;
  compressed:number;method:number;crc:number}>;
-async function unzip(input:Uint8Array):Promise<Map<string,string>>{
+async function unzip(input:Uint8Array,limit=MAX_XLSX_UNCOMPRESSED):Promise<Map<string,string>>{
  check(input.length>40&&input.length<=MAX_XLSX_INPUT,'INPUT_SIZE_INVALID');
  const data=new DataView(input.buffer,input.byteOffset,input.byteLength);
  let end=-1;
@@ -236,10 +236,10 @@ async function unzip(input:Uint8Array):Promise<Map<string,string>>{
    !name.startsWith('/')&&name.length<=180,'ZIP_ENTRY_PATH_INVALID');
   check(!/vbaProject|externalLink|activeX|embeddings|oleObject/i.test(name),
    'MACRO_OR_EXTERNAL_CONTENT_DENIED');
-  check(size<=MAX_XLSX_UNCOMPRESSED&&
+  check(size<=limit&&
    (compressed>0||size===0)&&
    (size<=compressed*450+4096),'ZIP_COMPRESSION_RATIO_EXCEEDED');
-  total+=size;check(total<=MAX_XLSX_UNCOMPRESSED,'ZIP_DECOMPRESSED_LIMIT');
+  total+=size;check(total<=limit,'ZIP_DECOMPRESSED_LIMIT');
   names.add(name);entries.push({name,offset,size,compressed,method,crc});
   cursor+=46+nameLen+extraLen+commentLen;
  }
@@ -269,7 +269,7 @@ async function unzip(input:Uint8Array):Promise<Map<string,string>>{
       if(next.done)break;
       const chunk=new Uint8Array(next.value);
       length+=chunk.length;
-      check(length<=e.size&&length<=MAX_XLSX_UNCOMPRESSED,
+      check(length<=e.size&&length<=limit,
        'ZIP_DEFLATE_EXPANSION_REJECTED');
       chunks.push(chunk);
      }
@@ -279,12 +279,15 @@ async function unzip(input:Uint8Array):Promise<Map<string,string>>{
   }
   check(decoded.length===e.size&&crc32(decoded)===e.crc,'ZIP_CRC_OR_LENGTH_MISMATCH');
   if(e.name.endsWith('.xml')||e.name.endsWith('.rels')){
-   check(decoded.length<=MAX_XLSX_UNCOMPRESSED,'XML_OVERSIZE');
+   check(decoded.length<=limit,'XML_OVERSIZE');
    result.set(e.name,decoder.decode(decoded));
   }
  }
  return result;
 }
+// Google Sheets exports include calculated views. The review reader only consumes
+// literal input cells on the named tab. Ordinary master imports retain their limits.
+export function reviewWorkbookXml(input:Uint8Array){return unzip(input,8*1024*1024);}
 function readStrings(xmlText:string|undefined):string[]{
  if(!xmlText)return [];
  const out:string[]=[];

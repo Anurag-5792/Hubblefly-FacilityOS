@@ -5,6 +5,7 @@ import {literalUom} from '../domain/uom.ts';
 import {parsePortfolioSelection} from '../planning/portfolio-demand.ts';
 import {parseDispatchPayload} from '../stores/dispatch-document.ts';
 import {parseSupplierContact} from '../masters/supplier-contact.ts';
+import {BOM_LINE_LIMIT,largePlanningRequest} from '../planning/bom-limits.ts';
 export const ordinaryRoles=['STORES_OPERATOR','STORES_IN_CHARGE','VIEWER','PROCUREMENT','QC_INSPECTOR','INVENTORY_AUDITOR','PLANNING_VIEWER'] as const;
 export type OrdinaryRole=typeof ordinaryRoles[number];
 /** Canonical shared-company role sets. No administrative role is admissible. */
@@ -22,12 +23,12 @@ const text=(v:unknown,n:number,empty=false)=>{if(typeof v!=='string'||v.length>n
 const planningActions=['DRONE_CREATE','DRONE_EDIT','BOM_CREATE','BOM_REVISE','BOM_ACTIVATE'];
 function planUuid(v:unknown,nullable=false){if(nullable&&v===null)return null;if(typeof v!=='string'||!nativeUuid.test(v))throw Error('HF132_INPUT_DENIED');return v;}
 function planPayload(act:string,raw:unknown){
- if(typeof raw!=='string'||raw.length>6500)throw Error('HF132_INPUT_DENIED');
+ if(typeof raw!=='string'||raw.length>(largePlanningRequest(act)?100000:6500))throw Error('HF132_INPUT_DENIED');
  const p=object(JSON.parse(raw));
  if(act==='DRONE_CREATE'||act==='DRONE_EDIT'){exactKeys(p,['name','variant']);return {name:text(p.name,160).trim(),variant:text(p.variant,160).trim()};}
  if(act==='BOM_ACTIVATE'){exactKeys(p,[]);return {};}
  exactKeys(p,['subjectKind','droneModelId','itemCode','versionCode','priorRevisionId','modelIds','lines']);
- if(!['DRONE','SFG'].includes(String(p.subjectKind))||!Array.isArray(p.modelIds)||p.modelIds.length<1||p.modelIds.length>100||!Array.isArray(p.lines)||p.lines.length<1||p.lines.length>50)throw Error('HF132_INPUT_DENIED');
+ if(!['DRONE','SFG'].includes(String(p.subjectKind))||!Array.isArray(p.modelIds)||p.modelIds.length<1||p.modelIds.length>100||!Array.isArray(p.lines)||p.lines.length<1||p.lines.length>BOM_LINE_LIMIT)throw Error('HF132_INPUT_DENIED');
  const subjectKind=String(p.subjectKind),droneModelId=planUuid(p.droneModelId,true),priorRevisionId=planUuid(p.priorRevisionId,true);
  const version=(v:unknown)=>{const s=text(v,64);if(!/^[A-Z0-9][A-Z0-9._-]{0,63}$/.test(s))throw Error('HF132_INPUT_DENIED');return s;};
  if((subjectKind==='DRONE'&&(droneModelId===null||p.itemCode!==null||p.versionCode!==null))||(subjectKind==='SFG'&&droneModelId!==null)||(act==='BOM_CREATE')!==(priorRevisionId===null))throw Error('HF132_INPUT_DENIED');
@@ -71,6 +72,12 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
  if(action==='OPENING_REVIEW'){exactKeys(p,common);return {action,...scope};}
  if(action==='INVENTORY_REGISTER'){exactKeys(p,[...common,'recordType','query','itemCode','offset']);if(!['ALL','ITEM','OPENING','BALANCE','RECEIPT','ISSUE','INTERNAL_ISSUE','SERIAL_REFERENCE','BATCH_REFERENCE','LEGACY_STICKER'].includes(String(p.recordType))||typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,5})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,recordType:String(p.recordType),query:text(p.query,80,true),itemCode:p.itemCode===''?'':identifier(p.itemCode),offset:p.offset};}
  if(action==='SOURCE_RECONCILIATION'){exactKeys(p,[...common,'sheet','query','offset']);if(!['Candidates','Opening','IN','Out','Current Stock','HFT'].includes(String(p.sheet))||typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,sheet:p.sheet as string,query:text(p.query,80,true),offset:p.offset};}
+ if(action==='PLAN_DIRECTORY'&&Object.hasOwn(p,'codes')){
+  exactKeys(p,[...common,'query','codes']);
+  const codes:unknown=JSON.parse(text(p.codes,27000));
+  if(p.query!==''||!Array.isArray(codes)||codes.length>BOM_LINE_LIMIT||new Set(codes).size!==codes.length)throw Error('HF132_INPUT_DENIED');
+  return {action,...scope,query:'',codes:JSON.stringify(codes.map(identifier))};
+ }
  if(action==='PLAN_DIRECTORY'){exactKeys(p,[...common,'query']);return {action,...scope,query:text(p.query,80,true)};}
  if(action==='PLAN_DETAIL'){exactKeys(p,[...common,'revisionId']);return {action,...scope,revisionId:planUuid(p.revisionId)!};}
  if(action==='PLAN_SOURCE'){
