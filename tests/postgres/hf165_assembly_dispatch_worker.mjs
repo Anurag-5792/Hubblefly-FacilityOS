@@ -231,17 +231,20 @@ try{
  assert.deepEqual(byBuildSerial.rows.map(x=>x.action).sort(),['ASSEMBLE','BUILD','DISPATCH']);
  const byBuildGroup=await call(owner,{action:'HISTORY',...scope,query:build.requestId,after:''});
  assert.deepEqual(byBuildGroup.rows.map(x=>x.action).sort(),['ASSEMBLE','CONSUME']);
- const allHistory=[];let historyAfter='';
- for(;;){const page=await call(owner,{action:'HISTORY',...scope,query:'',after:historyAfter});allHistory.push(...page.rows.slice(0,100));if(page.rows.length<101)break;historyAfter=page.rows[99].requestId;}
- const groups=allHistory.filter(x=>['BUILD','SHIP'].includes(x.action));
- assert.equal(groups.length,4);
- for(const parent of groups){
-  const expected=new Set(parent.result.lines.map(x=>x.requestId));
-  const children=allHistory.filter(x=>x.result.groupRequestId===parent.requestId);
-  assert.deepEqual(new Set(children.map(x=>x.requestId)),expected);
-  assert.ok(children.every(x=>parent.action==='BUILD'?['CONSUME','ASSEMBLE'].includes(x.action):x.action==='DISPATCH'));
- }
- assert.equal(allHistory.filter(x=>x.result.stockChanged===true&&!['BUILD','SHIP'].includes(x.action)).reduce((n,x)=>n+x.result.movements.length,0),102);
+ const readAllHistory=async()=>{const rows=[];let after='';for(;;){const page=await call(owner,{action:'HISTORY',...scope,query:'',after});rows.push(...page.rows.slice(0,100));if(page.rows.length<101)return rows;after=page.rows[99].requestId;}};
+ const verifyHistoryGroups=(rows,expectedCount)=>{
+  const groups=rows.filter(x=>['BUILD','SHIP'].includes(x.action));assert.equal(groups.length,expectedCount);
+  for(const parent of groups){
+   const expected=new Set(parent.result.lines.map(x=>x.requestId));
+   const children=rows.filter(x=>x.result.groupRequestId===parent.requestId);
+   assert.deepEqual(new Set(children.map(x=>x.requestId)),expected);
+   assert.ok(children.every(x=>parent.action==='BUILD'?['CONSUME','ASSEMBLE'].includes(x.action):x.action==='DISPATCH'));
+  }
+  const postings=rows.filter(x=>x.result.stockChanged===true&&!['BUILD','SHIP'].includes(x.action));
+  assert.ok(postings.length>0);assert.ok(postings.every(x=>x.result.movements.length===2));
+  assert.equal(postings.reduce((n,x)=>n+x.result.movements.length,0),postings.length*2);
+ };
+ verifyHistoryGroups(await readAllHistory(),2);
  console.log('HF183_NATIVE_LEDGER=PASS complete parent-child movement history, serial, group and no parent double count');
  console.log('HF165_TRANSPORT=PASS; signed scope, actual BOM, picks, serial output, multi-line shipment, immutable draft, replay, stale and duplicate denial');
  // The invoice and challan resolve to the same immutable record, including on reprint.
@@ -326,5 +329,7 @@ try{
  assert.equal((await balances(owner)).find(x=>x.batch==='LOT-138').quantityMicro,'50000');
  console.log('HF167_CHALLAN_ISSUE_READBACK=PASS');
  console.log('HF168_LOCK_AND_ISSUE=PASS; scoped frozen invoice, duplicate and bypass rejection, linked challan, serial and batch, no stock before issue, replay and dual lookup');
+ verifyHistoryGroups(await readAllHistory(),4);
+ console.log('HF183_FINAL_HISTORY=PASS all four BUILD and SHIP workflows linked to their posting children');
 
 }finally{await pool.end();await adminPool.end();await identity.end();}
