@@ -91,7 +91,8 @@ BEGIN
  IF action='OPERATIONAL_MIS' THEN
   IF (SELECT count(*) FROM jsonb_object_keys(p))<>4 THEN RAISE EXCEPTION 'HF132_INPUT_DENIED'; END IF;
   SELECT v.document,v.source_revision,v.snapshot_sha256 INTO source_document,source_revision,source_digest FROM hft_phase1.inventory_source_snapshot v WHERE (v.host_entity,v.host_site,v.host_warehouse)=(he,hs,hw) ORDER BY v.source_revision DESC LIMIT 1;
-  SELECT c.document INTO trace_manifest FROM hft_phase1.inventory_traceability_chunk c WHERE (c.host_entity,c.host_site,c.host_warehouse)=(he,hs,hw) AND c.record_type='MANIFEST' AND c.chunk_no=0 AND c.source_revision=source_revision;
+  trace_revision:=source_revision;
+  SELECT c.document INTO trace_manifest FROM hft_phase1.inventory_traceability_chunk c WHERE (c.host_entity,c.host_site,c.host_warehouse)=(he,hs,hw) AND c.record_type='MANIFEST' AND c.chunk_no=0 AND c.source_revision=trace_revision;
   WITH actual AS MATERIALIZED (
    SELECT a.item_code,i.uom,a.account_kind,a.condition,a.qty_micro::numeric AS qty,a.reserved_micro::numeric AS reserved,
     (i.active AND v.state='ACTIVE' AND a.account_kind='AVAILABLE' AND a.condition='GOOD' AND a.custodian_employee_id='' AND NOT EXISTS(SELECT 1 FROM hft.stock_hold sh WHERE (sh.legal_entity_id,sh.site_id,sh.warehouse_id)=(he,hs,hw) AND sh.active AND (sh.item_code IS NULL OR sh.item_code=a.item_code))) AS eligible
@@ -569,6 +570,6 @@ BEGIN
 END $hf162$;
 DO $postflight$
 BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='d9afc14a070bbf09784e698a833e0109bcfb955fccf73589b5aea859b13a69a3' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF162_READBACK_DENIED'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('hft_phase1.dispatch_v1(jsonb,jsonb)') AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='a2bddfe00b10337473826e35fba4c5c75e0aca9d8880a3051fcbd0391d024fde' AND prosecdef AND pg_get_userbyid(proowner)='hft_r1_phase1_owner' AND proconfig=ARRAY['search_path=pg_catalog, pg_temp'] AND has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE') AND NOT has_function_privilege('hft_r1_phase1_np_login',oid,'EXECUTE WITH GRANT OPTION')) THEN RAISE EXCEPTION 'HF162_READBACK_DENIED'; END IF;
 END $postflight$;
 COMMIT;
