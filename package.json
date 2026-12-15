@@ -24,7 +24,9 @@
     "verify:hygiene": "node tools/hft_verify_repository_hygiene.mjs && tsc --noEmit --incremental false --noUnusedLocals --noUnusedParameters"
   },
   "dependencies": {
+    "jsqr": "1.4.0",
     "next": "15.5.29",
+    "pdfjs-dist": "5.4.624",
     "pg": "8.23.1",
     "qrcode": "1.5.4",
     "react": "19.3.1",

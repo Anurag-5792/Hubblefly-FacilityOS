@@ -1,3 +1,4 @@
+import {readStructured} from '../../../../lib/hft/stores/accounts-invoice.ts';
 import {phase1DirectProfileAdmitted} from '../../../../lib/hft/live/employee-login-profile.ts';
 import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {phase1Direct} from '../../../../lib/hft/live/phase1-direct-backend.ts';
@@ -10,16 +11,29 @@ export async function POST(req:Request){
  if(!phase1DirectProfileAdmitted(process.env))return fail(503,'HF132_PROFILE_DENIED');
  try{readEmployeeSession(req,process.env);}catch{return fail(401,'HF132_SESSION_REQUIRED');}
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'HF132_JSON_REQUIRED');
+ const upload=req.headers.get('x-hft-invoice')==='attach';
+ const limit=upload?4210000:8192;
  let input;
  try{const reader=req.body?.getReader();if(!reader)return fail(400,'HF132_INPUT_DENIED');let n=0;const parts:Uint8Array[]=[];
-  try{for(;;){const x=await reader.read();if(x.done)break;n+=x.value.length;if(n>8192){await reader.cancel();return fail(413,'HF132_INPUT_DENIED');}parts.push(x.value);}}finally{reader.releaseLock();}
+  try{for(;;){const x=await reader.read();if(x.done)break;n+=x.value.length;if(n>limit){await reader.cancel();return fail(413,'HF132_INPUT_DENIED');}parts.push(x.value);}}finally{reader.releaseLock();}
   input=parsePhase1Command(JSON.parse(Buffer.concat(parts).toString('utf8')));
+  if(upload!==Boolean(input.source))return fail(422,'HF132_INPUT_DENIED');
+  if(upload){
+   const file=JSON.parse(input.source);
+   if(file.kind==='QR'&&Buffer.byteLength(file.body,'base64')>32768)return fail(422,'HF169_SOURCE_INVALID');
+   if(file.kind==='QR'||file.kind==='JSON'){
+    const raw=Buffer.from(file.body,'base64').toString('utf8').trim();
+    if(file.kind==='JSON'&&!/^[\[{]/.test(raw))return fail(422,'HF169_SOURCE_INVALID');
+    const read=readStructured(raw);
+    if(read.direction==='inward'||Object.entries(read.facts).some(([field,value])=>value&&file[field]!==value))return fail(422,'HF169_SOURCE_MISMATCH');
+   }
+  }
  }catch(e){return fail(422,e instanceof Error&&e.message==='HF158_CONTACT_DENIED'?'HF158_CONTACT_DENIED':'HF132_INPUT_DENIED');}
  try{return Response.json(await phase1Direct(req,process.env,input),{headers});}
  catch(error){const e=error as {code?:string;message?:string};
   if(e.message==='HF132_COMMIT_UNCONFIRMED_NO_RETRY')return fail(409,'HF132_COMMIT_UNCONFIRMED_NO_RETRY');
   if(e.code==='42501')return fail(403,'HF132_ACCESS_DENIED');
-  if(e.message&&['HF168_INVOICE_STATE','HF168_INVOICE_ITEM','HF168_INVOICE_DATE','HF168_INVOICE_DUPLICATE'].includes(e.message))return fail(422,e.message);
+  if(e.message&&['HF169_SOURCE_INVALID','HF169_SOURCE_MISSING','HF169_SOURCE_DUPLICATE','HF169_SOURCE_MISMATCH','HF169_TOTAL_MISMATCH','HF168_INVOICE_STATE','HF168_INVOICE_ITEM','HF168_INVOICE_DATE','HF168_INVOICE_DUPLICATE'].includes(e.message))return fail(422,e.message);
   if(e.message==='HF158_SUPPLIER_DUPLICATE'||e.message==='HF158_CONTACT_DENIED')return fail(422,e.message);
    if(e.code==='23505')return fail(409,'HF132_REVISION_OR_DUPLICATE');
   if(e.message?.includes('HF132_HOME_EMPLOYER_SITE_REQUIRED'))return fail(422,'HF132_HOME_EMPLOYER_SITE_REQUIRED');

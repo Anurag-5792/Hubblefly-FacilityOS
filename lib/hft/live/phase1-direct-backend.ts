@@ -74,7 +74,7 @@ export async function admitPhase1Catalog(c:RoleSqlClient,e:Env,target:{db:string
  if(pt.rows.length!==tables.length*2||tables.some(rel=>!['immutable_','no_truncate_'].every((prefix,i)=>pt.rows.some(v=>v.relation===rel&&v.name===prefix+rel&&v.type===(i?34:27)&&v.enabled==='A'&&v.schema==='hft'&&v.fn==='deny_fact_mutation'&&v.pin==='72020861294d9bc338ca4c426b604fd45c1b28c35251e8ede3bba8170394b0e9'))))throw Error('HF139_PLANNING_IMMUTABILITY_DENIED');
 }
 function envelope(a:Session){return {legalEntityId:a.legalEntityId,employeeId:a.employeeId,subject:a.subject,personId:a.personId,siteId:a.siteId,employeeVersion:String(a.employeeVersion),loginVersion:String(a.loginVersion),sessionId:a.jti,expiresAt:String(a.exp)};}
-const readActions=['CONTEXT','LIST','RECONCILE','PLAN_DIRECTORY','PLAN_DETAIL','PLAN_SOURCE','SOURCE_RECONCILIATION','INVENTORY_REGISTER','SFG_DIRECTORY','DISPATCH_DRAFT_LIST','OPERATIONAL_MIS'];
+const readActions=['CONTEXT','LIST','RECONCILE','PLAN_DIRECTORY','PLAN_DETAIL','PLAN_SOURCE','SOURCE_RECONCILIATION','INVENTORY_REGISTER','SFG_DIRECTORY','DISPATCH_DRAFT_LIST','DISPATCH_SOURCE','OPERATIONAL_MIS'];
 export async function executePhase1OnPool(pool:RoleSqlPool,a:Session,p:DirectCommand,admit:(c:RoleSqlClient)=>Promise<void>){
  const actor=envelope(a);
  let committing=false;

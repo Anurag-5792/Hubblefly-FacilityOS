@@ -28,11 +28,17 @@ export function valueLine(line:DispatchLine,supply:boolean){
  }else if(line.taxDetails!=='NONE')throw Error('Review the movement type and tax treatment.');
  return {base,taxes,tax:taxes.reduce((t,x)=>t+x.amount,0n)};
 }
+export function freightPaise(d:DispatchDocument){
+ if(!d.freight)return 0n;
+ if(!/^(0|[1-9]\d{0,11})(\.\d{1,2})?$/.test(d.freight))throw Error('Check freight.');
+ return fixed(d.freight,2);
+}
 export function challanCheck(d:DispatchDocument):string{
  if(/^TDC\//i.test(d.documentNumber.trim()))return 'TDC is reserved for generated test challans.';
  if(d.documentType==='ISSUE_CHALLAN')return 'Create a challan from a locked outward invoice.';
  if(d.documentType!=='TAX_INVOICE')return '';
  if(!/^[A-Za-z0-9][A-Za-z0-9/-]{0,15}$/.test(d.documentNumber)||!d.documentDate)return 'Enter an invoice number of up to 16 letters, digits, slashes or hyphens and an invoice date.';
+ try{freightPaise(d);}catch{return 'Enter the separate freight charge in rupees and paise.';}
  if(!d.placeOfSupply.trim()||d.transportMode==='NOT_DECIDED')return 'Complete the place of supply and transport mode.';
  if(!d.ewayBillNo&&(d.ewayBillDate||d.ewayBillValidUntil))return 'Include the existing e-way bill number or clear its dates.';
  if(!d.lines.length||d.lines.length>12)return 'Use 1 to 12 goods lines.';

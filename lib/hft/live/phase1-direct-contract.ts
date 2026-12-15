@@ -42,8 +42,30 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
  const common=['action','hostEntity','hostSite','hostWarehouse'];
  if(action==='OPERATIONAL_MIS'){exactKeys(p,common);return {action,...scope};}
  if(action==='RECONCILE'){exactKeys(p,[...common,'requestId']);if(typeof p.requestId!=='string'||!uuid.test(p.requestId))throw Error('HF132_INPUT_DENIED');return {action,...scope,requestId:p.requestId};}
+ if(action==='DISPATCH_SOURCE'){
+  exactKeys(p,[...common,'code','requestId']);
+  if(typeof p.requestId!=='string'||!uuid.test(p.requestId))throw Error('HF132_INPUT_DENIED');
+  return {action,...scope,requestId:p.requestId,code:identifier(p.code)};
+ }
  if(action==='DISPATCH_DRAFT_LIST'){exactKeys(p,[...common,'query','offset']);if(typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,query:text(p.query,80,true),offset:p.offset};}
- if(action==='DISPATCH_DRAFT_SAVE'){exactKeys(p,[...common,'kind','code','requestId','expectedVersion','payload']);if(p.kind!=='DISPATCH_DOCUMENT'||typeof p.requestId!=='string'||!uuid.test(p.requestId)||typeof p.expectedVersion!=='string'||!/^(0|[1-9][0-9]{0,6})$/.test(p.expectedVersion)||Number(p.expectedVersion)>1000000||typeof p.payload!=='string'||p.payload.length>6500)throw Error('HF132_INPUT_DENIED');const payload=JSON.stringify(parseDispatchPayload(JSON.parse(p.payload)));if(payload.length>6500)throw Error('HF132_INPUT_DENIED');return {action,...scope,kind:'DISPATCH_DOCUMENT',code:identifier(p.code),requestId:p.requestId,expectedVersion:p.expectedVersion,payload};}
+ if(action==='DISPATCH_DRAFT_SAVE'){
+  const extra:DirectCommand={};
+  exactKeys(p,[...common,'kind','code','requestId','expectedVersion','payload',...('source'in p?['source']:[])]);
+  if(p.kind!=='DISPATCH_DOCUMENT'||typeof p.requestId!=='string'||!uuid.test(p.requestId)||typeof p.expectedVersion!=='string'||!/^(0|[1-9][0-9]{0,6})$/.test(p.expectedVersion)||Number(p.expectedVersion)>1000000||typeof p.payload!=='string'||p.payload.length>6500)throw Error('HF132_INPUT_DENIED');
+  const doc=parseDispatchPayload(JSON.parse(p.payload));
+  if('source'in p){
+   if(p.expectedVersion!=='0'||typeof p.source!=='string'||p.source.length>4196000||!('documentType'in doc)||doc.documentType!=='TAX_INVOICE')throw Error('HF132_INPUT_DENIED');
+   const meta=object(JSON.parse(p.source));
+   const keys=['kind','body','sha256','irn','count','total','number','date','seller','buyer'];
+   exactKeys(meta,keys);
+   for(const k of keys)if(typeof meta[k]!=='string'||(k!=='body'&&(meta[k] as string).length>64))throw Error('HF132_INPUT_DENIED');
+   if(typeof meta.body!=='string'||meta.body.length>4194304||meta.body.length%4!==0||/[^A-Za-z0-9+/=]/.test(meta.body)||
+      !['PNG','JPG','PDF','QR','JSON'].includes(String(meta.kind))||!/^[a-f0-9]{64}$/.test(String(meta.sha256)))throw Error('HF132_INPUT_DENIED');
+   extra.source=JSON.stringify(meta);
+  }
+  const payload=JSON.stringify(doc);
+  if(payload.length>6500)throw Error('HF132_INPUT_DENIED');return {action,...scope,kind:'DISPATCH_DOCUMENT',code:identifier(p.code),requestId:p.requestId,expectedVersion:p.expectedVersion,payload,...extra};
+ }
  if(action==='SFG_DIRECTORY'){exactKeys(p,[...common,'query','offset']);if(typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,query:text(p.query,80,true),offset:p.offset};}
  if(action==='INVENTORY_REGISTER'){exactKeys(p,[...common,'recordType','query','itemCode','offset']);if(!['ALL','ITEM','OPENING','BALANCE','RECEIPT','ISSUE','INTERNAL_ISSUE','SERIAL_REFERENCE','BATCH_REFERENCE','LEGACY_STICKER'].includes(String(p.recordType))||typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,5})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,recordType:String(p.recordType),query:text(p.query,80,true),itemCode:p.itemCode===''?'':identifier(p.itemCode),offset:p.offset};}
  if(action==='SOURCE_RECONCILIATION'){exactKeys(p,[...common,'sheet','query','offset']);if(!['Candidates','Opening','IN','Out','Current Stock','HFT'].includes(String(p.sheet))||typeof p.offset!=='string'||!/^(0|[1-9][0-9]{0,3})$/.test(p.offset))throw Error('HF132_INPUT_DENIED');return {action,...scope,sheet:p.sheet as string,query:text(p.query,80,true),offset:p.offset};}

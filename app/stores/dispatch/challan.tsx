@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';
 import {createPortal} from 'react-dom';
-import {money,valueLine,verifiedChallan} from '../../../lib/hft/stores/challan';
+import {freightPaise,money,valueLine,verifiedChallan} from '../../../lib/hft/stores/challan';
 import type {DispatchDocument,DispatchLine} from '../../../lib/hft/stores/dispatch-document';
 import {humanQty,type PostedLine} from '../../../lib/hft/stores/completion';
 import css from './challan.module.css';
@@ -18,12 +18,13 @@ export function TaxInputs({line,disabled,change}:{line:DispatchLine;disabled:boo
  </>;
 }
 function Totals({doc}:{doc:DispatchDocument}){
- let base=0n,tax=0n;
+ let base=0n,tax=0n,freight=0n;
  try{
+  freight=freightPaise(doc);
   for(const l of doc.lines){const v=valueLine(l,doc.documentType==='TAX_INVOICE');base+=v.base;tax+=v.tax;}
  }catch{return <p>Enter the full taxable value for each line and any applicable tax rates to see totals.</p>;}
  return <div className={css.total}>
-  <span>Taxable value <b>₹{money(base)}</b></span><span>Tax <b>₹{money(tax)}</b></span><strong>Total ₹{money(base+tax)}</strong>
+  <span>Taxable value <b>₹{money(base)}</b></span><span>Tax <b>₹{money(tax)}</b></span>{freight>0n&&<span>Freight <b>₹{money(freight)}</b></span>}<strong>Total ₹{money(base+tax+freight)}</strong>
  </div>;
 }
 function Goods({doc,picks}:{doc:DispatchDocument;picks?:PostedLine[]}){

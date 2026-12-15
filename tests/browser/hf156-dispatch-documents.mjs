@@ -1,4 +1,5 @@
 /** Mounted Next/Chromium employee account and real HTTP deny tests. No live credentials or provider session. */
+import QRCode from 'qrcode';
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -39,7 +40,8 @@ const mock='('+(()=>{
    const value=JSON.parse(p.payload),r=window.__outward;
    if(!value.transition){
     window.__number=p.code;
-    window.__outward={state:'DRAFT',stockChanged:false,revision:1,externalEwayBillStatus:'NOT_RECORDED',document:value};
+    const {body,...source}=JSON.parse(p.source);window.__attached=options.headers['x-hft-invoice']==='attach'&&!!body;
+    window.__outward={source:{...source,requestId:p.requestId},state:'DRAFT',stockChanged:false,revision:1,externalEwayBillStatus:'NOT_RECORDED',document:value};
    }else if(value.transition==='LOCK_INVOICE'&&r.state==='DRAFT'){
     r.state='LOCKED';r.revision=2;
     r.invoice={code:p.code,revision:'2',lockId:p.requestId,lockedBy:'OWNER-A',employer:'FIX111',lockedAt:'2026-12-15',number:r.document.documentNumber,date:r.document.documentDate,entity:p.hostEntity,site:p.hostSite,warehouse:p.hostWarehouse};
@@ -333,9 +335,27 @@ try{
  console.log('HF166_HANDOVER_VISIBLE=PASS');
  await send('Page.navigate',{url:base+'/stores/dispatch?qa168'});
  const dispatchButton=name=>run("[...document.querySelectorAll('button')].some(b=>b.innerText==="+JSON.stringify(name)+"&&!b.disabled)");
- await wait(()=>dispatchButton('New outward invoice'),'INVOICE_REGISTER');
+ await wait(()=>dispatchButton('Enter from paper'),'INVOICE_REGISTER');
  assert.equal(await dispatchButton('Create delivery challan'),false);
- await activate('New outward invoice');
+ await activate('Enter from paper');await wait(()=>has('Outward tax invoice draft'),'PAPER_FORM');await activate('Cancel');
+ await wait(()=>dispatchButton('Upload invoice'),'UPLOAD_READY');
+ const attach=async (bytes,name)=>run("(()=>{const el=document.querySelector('input[type=file]'),dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(atob("+JSON.stringify(bytes.toString('base64'))+"),c=>c.charCodeAt(0))],"+JSON.stringify(name)+"));el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ // Minimal generated text PDF exercises the real Next.js worker without customer data.
+ const stream='BT /F1 12 Tf 50 710 Td (Invoice No. : SYN-169 Date 14/12/2026) Tj ET';
+ let pdf='%PDF-1.4\n';
+ const sections=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream'];
+ const offsets=sections.map((section,i)=>{const n=pdf.length;pdf+=(i+1)+' 0 obj\n'+section+'\nendobj\n';return String(n).padStart(10,'0')+' 00000 n \n';});
+ pdf+='xref\n0 6\n0000000000 65535 f \n'+offsets.join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+pdf.length+'\n%%EOF\n';
+ await attach(Buffer.from(pdf),'sample.pdf');await wait(()=>has('SYN-169'),'READ_PDF');await activate('Cancel');await wait(()=>dispatchButton('Upload invoice'),'PDF_CLOSED');
+ const fields={SellerGstin:'06AAAAA1111A1Z0',BuyerGstin:'27AAAAA2222A1Z0',DocNo:'INV/168/001',DocDt:'14/12/2026',DocTyp:'INV',TotInvVal:118,ItemCnt:1,Irn:'c'.repeat(64)};
+ const qrText='e30.'+Buffer.from(JSON.stringify({data:JSON.stringify(fields)})).toString('base64url')+'.Zml4dHVyZQ';
+ const qrImage=await QRCode.toBuffer(qrText,{width:850});
+ await attach(qrImage,'test.png');await wait(()=>dispatchButton('Add matching PDF or JSON'),'QR_DECODED');
+ assert.equal(await has('Summary only'),true);assert.equal(await has('Outward tax invoice draft'),false);
+ const gst={DocDtls:{Typ:'INV',No:fields.DocNo,Dt:fields.DocDt},SellerDtls:{Gstin:fields.SellerGstin,LglNm:'Synthetic origin',Addr1:'Fixture workshop'},BuyerDtls:{Gstin:fields.BuyerGstin,LglNm:'Fixture buyer',Addr1:'Fixture premises',Pos:'27'},ItemList:[{PrdDesc:'Fixture part',Qty:1,Unit:'Nos',HsnCd:'8534',GstRt:18,CgstAmt:9,SgstAmt:9,AssAmt:100}],ValDtls:{TotInvVal:118}};
+ await attach(Buffer.from(JSON.stringify({...gst,ValDtls:{TotInvVal:119}})),'wrong.json');
+ await wait(()=>has('do not match'),'QR_MISMATCH');assert.equal(await run("window.__calls.some(c=>c.action==='DISPATCH_DRAFT_SAVE')"),false);
+ await attach(Buffer.from(JSON.stringify(gst)),'test.json');
  await wait(()=>has('Outward tax invoice draft'),'INVOICE_DRAFT');
  assert.equal(await has('Outward invoice number'),true);
  assert.equal(await has('Existing e-way bill number'),true);
@@ -344,6 +364,9 @@ try{
  assert.deepEqual(await run(navPaths),menu);
  console.log('HF156_DISPATCH_DOCUMENT_UI=PASS; mounted document register, linked invoice, transport and external EWB draft fields');
  const pickField=(label,value)=>run("(()=>{const el=[...document.querySelectorAll('label')].find(l=>l.textContent.trim().startsWith("+JSON.stringify(label)+")).querySelector('select');el.value="+JSON.stringify(value)+";el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ assert.equal(await run("document.querySelector('input[type=date]').value"),'2026-12-14');
+ assert.equal(await run("window.__calls.some(c=>c.action==='DISPATCH_DRAFT_SAVE')"),false);
+ assert.equal(await dispatchButton('Save invoice draft'),false);
  await pickField('Transport mode','ROAD');
  await setField('Outward invoice number','INV/168/001');await setField('Invoice date','2026-12-14');
  await pickField('Tax treatment','SGST');
@@ -352,8 +375,15 @@ try{
  await pickField('Item name / identity',JSON.stringify(['PART-A','V1']));
  for(const [label,value] of [['Consignor legal name','Synthetic origin'],['Consignor address','Fixture workshop'],['Consignee legal name','Fixture buyer'],['Delivery address','Fixture premises'],['Place of supply','Fixture destination'],['HSN code','8534'],['Invoice quantity','1'],['Taxable line value','100'],['Rate for each half','9']])await setField(label,value);
  await wait(()=>has('118.00'),'DRAFT_TOTAL');
+ await run("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('I checked the parties')).querySelector('input').click()");
+ await wait(()=>dispatchButton('Save invoice draft'),'CHECKED_FILE');
  await activate('Save invoice draft');await wait(()=>dispatchButton('Review and lock'),'SAVED_INVOICE');
  assert.equal(await dispatchButton('Create delivery challan'),false);assert.equal(await dispatchButton('Issue stock for dispatch'),false);
+ assert.equal(await run("window.__attached&&window.__outward.source.irn==="+JSON.stringify(fields.Irn)+"&&!('body' in window.__outward.source)"),true);
+ assert.equal(await dispatchButton('Download original'),true);
+ await attach(qrImage,'rescan.png');await wait(()=>has('Existing invoice found'),'RESCAN_MATCH');
+ assert.equal(await run("window.__calls.filter(c=>c.action==='DISPATCH_DRAFT_SAVE').length"),1);
+ console.log('HF169_QR_INVOICE_UI=PASS; PDF worker, invoice PNG, mismatch rejection, full JSON, confirmation and duplicate lookup');
  await activate('Review and lock');await wait(()=>dispatchButton('Lock invoice'),'LOCK_REVIEW');
  assert.equal(await run("document.querySelector('dialog[open]').innerText.includes('INV/168/001')"),true);
  await activate('Lock invoice');await wait(()=>dispatchButton('Create delivery challan'),'LOCKED');

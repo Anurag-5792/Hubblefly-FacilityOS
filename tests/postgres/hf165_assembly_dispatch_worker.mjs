@@ -1,6 +1,6 @@
 import {assemblyCoverage,matchesShipment} from '../../lib/hft/stores/operations-review.ts';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,randomUUID} from 'node:crypto';
+import {generateKeyPairSync,randomUUID,createHash} from 'node:crypto';
 import fs from 'node:fs';
 import pg from 'pg';
 import {admitInventoryCatalog,executeInventoryOnPool} from '../../lib/hft/stores/phase1-inventory-backend.ts';
@@ -52,7 +52,26 @@ try{
  const review={action:'SHIP_PLAN',code:'SHIP-165',...scope,revision:'3'};
  const prepare=async (doc,code)=>{
   const before=await balances(owner);
-  const saved=await admin(owner,{...save(doc),code});
+  const uploaded=code==='SHIP-165';
+  const bytes=Buffer.from(JSON.stringify({DocDtls:{No:doc.documentNumber},ItemList:doc.lines}));
+  const sha256=createHash('sha256').update(bytes).digest('hex');
+  const source={kind:'JSON',body:bytes.toString('base64'),sha256,irn:'1'.repeat(64),seller:'',buyer:'',number:doc.documentNumber,date:doc.documentDate,total:'267.78',count:'2'};
+  const request={...save(uploaded?{...doc,freight:'30.00'}:doc),code,...(uploaded?{source:JSON.stringify(source)}:{})};
+  if(uploaded){
+   for(const patch of [{sha256:'b'.repeat(64)},{kind:'PDF'},{number:'OTHER'},{total:'900'},{count:'1'}])
+    await assert.rejects(()=>admin(owner,{...request,source:JSON.stringify({...source,...patch})}),/HF169_(SOURCE_INVALID|SOURCE_MISMATCH|TOTAL_MISMATCH)/);
+  }
+  const saved=await admin(owner,request);
+  if(uploaded){
+   assert.equal(saved.after.source.sha256,sha256);assert.ok(!JSON.stringify(saved).includes(source.body));
+   assert.deepEqual(saved,await admin(owner,request));
+   const get={...scope,action:'DISPATCH_SOURCE',code,requestId:request.requestId};
+   assert.equal((await admin(owner,get)).body,source.body);
+   await assert.rejects(()=>admin(owner,{...get,hostWarehouse:'HF136-WH'}),/HF169_SOURCE_MISSING/);
+   await assert.rejects(()=>admin(owner,{...get,code:'SOME-OTHER'}),/HF169_SOURCE_MISSING/);
+   await assert.rejects(()=>admin(owner,{...request,code:'DUPE-169',requestId:randomUUID()}),/HF169_SOURCE_DUPLICATE/);
+   await assert.rejects(()=>admin(owner,{...save({...doc,documentNumber:'OTHER'},'1'),code}),/HF169_SOURCE_MISMATCH/);
+  }
   const plan={...review,code};
   const lock={...save({transition:'LOCK_INVOICE'},'1'),code};
   const ready={...save({transition:'CREATE_CHALLAN'},'2'),code};
@@ -71,6 +90,7 @@ try{
   assert.equal(made.after.state,'CHALLAN_READY');
   assert.equal(made.after.challanId,ready.requestId);
   assert.deepEqual(made.after.document,saved.after.document);
+  if(uploaded)assert.deepEqual(made.after.source,saved.after.source);
   assert.deepEqual(made.after.invoice,locked.after.invoice);
   assert.deepEqual(await admin(owner,ready),made);
   await assert.rejects(()=>admin(owner,{...ready,requestId:randomUUID(),expectedVersion:'3'}),/HF168_INVOICE_STATE/);
@@ -103,6 +123,10 @@ try{
  const dispatched=(await admin(owner,{action:'DISPATCH_DRAFT_LIST',...scope,query:'SHIP-165',offset:'0'})).rows[0].record;
  assert.equal(dispatched.state,'DISPATCHED');assert.equal(dispatched.releaseId,ship.requestId);
  assert.deepEqual(dispatched.picks,done.lines);
+ const byIrn=await admin(owner,{action:'DISPATCH_DRAFT_LIST',...scope,query:dispatched.source.irn,offset:'0'});
+ assert.equal(byIrn.rows.length,1);assert.equal(byIrn.rows[0].record.invoice.number,'INV-165');
+ assert.equal((await admin(owner,{action:'DISPATCH_SOURCE',...scope,code:'SHIP-165',requestId:dispatched.source.requestId})).source.sha256,dispatched.source.sha256);
+ console.log('HF169_ACCOUNTS_INVOICE_NATIVE=PASS; immutable file, bound hash and totals, IRN lookup, scoped retrieval after dispatch, replay and duplicate rejection');
  assert.equal(matchesShipment(dispatched.document.lines,dispatched.picks),true);
  assert.equal(matchesShipment(dispatched.document.lines,dispatched.picks.slice(1)),false);
  console.log('HF166_KIT_AND_HANDOVER_READBACK=PASS');

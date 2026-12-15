@@ -5,6 +5,9 @@ import {useEffect,useRef,useState} from 'react';
 import {formatQuantity} from '../../../lib/hft/domain/quantity';
 import s from '../../administration.module.css';
 import {EmptyRows,type ListState} from '../../operational-ui';
+import {InvoiceIntake,SourceFacts} from '../invoice-intake';
+import type {Reading} from '../../../lib/hft/stores/accounts-invoice';
+import intake from '../invoice-intake.module.css';
 import InlineSupplier from './inline-supplier';
 import MovementEvidenceFields,{newMovementDetails} from './movement-evidence-fields';
 type Scope={legalEntityId:string;siteId:string;warehouseId:string;roles:string[]};
@@ -30,9 +33,20 @@ export default function ReceivingWorkspace({scope,items,locations,suppliers,refr
  useEffect(()=>{const c=new AbortController();setRows([]);setMore(false);setListState('loading');setMessage('Loading invoice lines…');
   fetch('/api/hft/phase1-inventory',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'INVOICES',hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId,query,after}),signal:c.signal}).then(async r=>{const v=await r.json();if(!r.ok||v.state!=='INVOICES_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Invoice lines unavailable.');if(!c.signal.aborted){setRows(v.rows.slice(0,100));setMore(v.rows.length>100);setListState('ready');setMessage(v.rows.length?'Invoice lines loaded.':'No matching invoices.');}}).catch(e=>{if(!c.signal.aborted){setListState('error');setMessage(e.message);}});return()=>c.abort();
  },[legalEntityId,siteId,warehouseId,query,after,refresh]);
+ const [purchase,setPurchase]=useState<Reading|null>(null),[verified,setVerified]=useState(false);
+ function fillLine(r:Reading,index:number,keep=false){
+  const matches=suppliers.filter(x=>x.name.trim().toLowerCase()===r.doc.consignorName.trim().toLowerCase());
+  const supplierId=matches.length===1?matches[0].code:'';
+  setPurchase(r);setVerified(false);
+  setInvoice(old=>({...emptyInvoice,invoiceNumber:keep?old.invoiceNumber:r.facts.number,invoiceDate:keep?old.invoiceDate:r.facts.date,supplierId:keep?old.supplierId:supplierId,lineNumber:String(index+1),quantity:r.lines[index]?.qty??''}));
+ }
  const selectedItem=items.find(x=>key(x)===invoice.itemKey);
- async function saveInvoice(){if(!selectedItem||!canProcure||disabled)return;const {itemKey,...details}=invoice;void itemKey;
+ async function saveInvoice(){if(!selectedItem||!canProcure||disabled||purchase&&!verified)return;const {itemKey,...details}=invoice;void itemKey;
   if(await write('INVOICE_LINE',selectedItem.code,{...details,productVersion:selectedItem.productVersion,uom:selectedItem.uom})){
+   if(purchase&&Number(invoice.lineNumber)<purchase.lines.length){
+    fillLine(purchase,Number(invoice.lineNumber),true);setMessage('Reference saved. Confirm the next item. Stock remains unchanged.');return;
+   }
+   setPurchase(null);setVerified(false);
    setFilter(invoice.invoiceNumber);setQuery(invoice.invoiceNumber.slice(0,80));setInvoice(x=>({...x,itemKey:'',lineNumber:String(Number(x.lineNumber)+1),quantity:''}));setAfter('');setMode('LIST');
    if(canReceive){try{const r=await fetch('/api/hft/phase1-inventory',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'INVOICES',hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId,query:invoice.invoiceNumber.slice(0,80),after:''})});const v=await r.json();if(!r.ok||v.state!=='INVOICES_VERIFIED'||!Array.isArray(v.rows))throw Error('Readback unavailable');
     const matches=(v.rows as InvoiceLine[]).filter(x=>x.supplierId===invoice.supplierId&&x.invoiceNumber===invoice.invoiceNumber&&x.invoiceDate===invoice.invoiceDate&&x.lineNumber===Number(invoice.lineNumber)&&x.code===selectedItem.code&&x.productVersion===selectedItem.productVersion&&x.status==='VERIFIED');
@@ -53,6 +67,14 @@ export default function ReceivingWorkspace({scope,items,locations,suppliers,refr
  <p role="status">{message}</p>{!!rows.length&&listState==="ready"&&<button type="button" disabled={disabled} onClick={exportLines}>Export invoice lines on this page</button>}<div className={s.tableWrap}><table><thead><tr><th>Invoice / line</th><th>Supplier</th><th>Item / version</th><th>Ordered</th><th>Accepted</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{!rows.length&&<EmptyRows columns={7} state={listState} title="No supplier invoices in this view" description="Register a genuine invoice line when supplier and item masters are available."/>}{rows.map(x=><tr key={x.invoiceLineId}><td>{x.invoiceNumber} / {x.lineNumber}<br/>{x.invoiceDate}</td><td>{x.supplierName} ({x.supplierId})</td><td>{x.code} / {x.productVersion}</td><td>{amount(x.orderedMicro)} {x.uom}</td><td>{amount(x.receivedMicro)}</td><td>{amount(x.remainingMicro)}</td><td>{canReceive&&x.status==='VERIFIED'&&<button type="button" disabled={disabled||x.remainingMicro==='0'} onClick={()=>chooseReceipt(x)}>Record GRN / QC</button>}</td></tr>)}</tbody></table></div>{more&&<button type="button" onClick={()=>setAfter(rows[rows.length-1].invoiceLineId)}>Next page</button>}{after&&<button type="button" onClick={()=>setAfter('')}>First page</button>}</>}
  {mode==='ADD'&&canProcure&&<>
  <h3>Register actual supplier invoice line</h3>
+ <InvoiceIntake inward disabled={disabled} onRead={async r=>fillLine(r,0)}/>
+ {purchase&&<div className={intake.summary}>
+  <SourceFacts reading={purchase}/>
+  <p>Check every line against the supplier invoice. Receipt and QC are separate.</p>
+  <div className={s.actions}>{purchase.lines.map((l,i)=><button type="button" key={i} disabled={disabled} aria-pressed={Number(invoice.lineNumber)===i+1} onClick={()=>fillLine(purchase,i,true)}>{i+1} · {l.name} · {l.qty} {l.unit}</button>)}</div>
+  <label><input type="checkbox" disabled={disabled} checked={verified} onChange={e=>setVerified(e.target.checked)}/>I confirmed this reference, supplier, line and quantity and resolved any discrepancies.</label>
+  <button type="button" disabled={disabled} onClick={()=>{setPurchase(null);setVerified(false);setInvoice(emptyInvoice);}}>Clear invoice</button>
+ </div>}
  {canCreateSupplier&&<InlineSupplier scope={scope} disabled={disabled} onCreated={supplier=>{onSupplierCreated(supplier);setInvoice(x=>({...x,supplierId:supplier.code}));}}/>}
  <form className={s.form} onSubmit={e=>{e.preventDefault();onSearchItems(itemQuery.trim());}}><label>Find item version<input value={itemQuery} maxLength={80} onChange={e=>setItemQuery(e.target.value)}/></label><button type="submit">Search items</button></form>
  <form className={s.form} onSubmit={e=>{e.preventDefault();void saveInvoice();}}>
@@ -62,7 +84,7 @@ export default function ReceivingWorkspace({scope,items,locations,suppliers,refr
  <label>Actual line number<input required inputMode="numeric" pattern="[1-9][0-9]{0,3}" value={invoice.lineNumber} onChange={e=>setInvoice({...invoice,lineNumber:e.target.value})}/></label>
  <label>Item / version<select required value={invoice.itemKey} onChange={e=>setInvoice({...invoice,itemKey:e.target.value})}><option value="">Select active version</option>{items.map(x=><option key={key(x)} value={key(x)}>{x.description||'Name not recorded'} — {x.code} / {x.productVersion}</option>)}</select></label>
  <label>Invoice quantity ({selectedItem?.uom??'UOM'})<input required inputMode="decimal" pattern="(0|[1-9][0-9]*)(\.[0-9]{1,6})?" value={invoice.quantity} onChange={e=>setInvoice({...invoice,quantity:e.target.value})}/></label>
- <button type="submit" className={s.primary} disabled={disabled||!selectedItem}>Save invoice line</button></form></>}
+ <button type="submit" className={s.primary} disabled={disabled||!selectedItem||!!purchase&&!verified}>Save invoice line</button></form></>}
  {mode==='RECEIVE'&&line&&canReceive&&<>
  <h3>Physical delivery and QC</h3><p>{line.supplierName} · Invoice {line.invoiceNumber}, line {line.lineNumber} · {line.code} / {line.productVersion} · Outstanding {amount(line.remainingMicro)} {line.uom}.</p>
  <form className={s.form} onSubmit={e=>{e.preventDefault();void saveReceipt();}}>
