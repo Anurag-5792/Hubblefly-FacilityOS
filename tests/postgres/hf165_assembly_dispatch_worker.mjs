@@ -1,3 +1,4 @@
+import {assemblyCoverage,matchesShipment} from '../../lib/hft/stores/operations-review.ts';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomUUID} from 'node:crypto';
 import fs from 'node:fs';
@@ -31,6 +32,8 @@ try{
  await assert.rejects(()=>call(other,{...q,hostWarehouse:'HF141-WH'}),/HF133_ACTION_DENIED/);
  const preview=await call(owner,q);
  assert.equal(preview.lines[0].quantityMicro,'2000000');
+ const estimate=assemblyCoverage(preview.lines,'1');
+ assert.deepEqual(estimate,{kits:'1',limiter:'HF138-STOCK',short:false});
  const source=preview.lines[0].options.find(x=>x.batch==='LOT-138');
  const picks=(x,quantity='1',line='1')=>({accountId:x.accountId,version:x.version,quantity,line});
  const build={...q,action:'BUILD',kind:'INVENTORY',requestId:randomUUID(),reference:'JOB-165-A',batch:'',serial:'SFG-165',locationId:'BIN1',picks:JSON.stringify([picks(source,'2')])};
@@ -64,6 +67,9 @@ try{
  const dispatched=(await admin(owner,{action:'DISPATCH_DRAFT_LIST',...scope,query:'SHIP-165',offset:'0'})).rows[0].record;
  assert.equal(dispatched.state,'DISPATCHED');assert.equal(dispatched.releaseId,ship.requestId);
  assert.deepEqual(dispatched.picks,done.lines);
+ assert.equal(matchesShipment(dispatched.document.lines,dispatched.picks),true);
+ assert.equal(matchesShipment(dispatched.document.lines,dispatched.picks.slice(1)),false);
+ console.log('HF166_KIT_AND_HANDOVER_READBACK=PASS');
  const balancesNow=await balances(owner);
  assert.equal(balancesNow.find(x=>x.serial==='SFG-165').serialState,'DISPATCHED');
  assert.equal(balancesNow.find(x=>x.batch==='LOT-138').quantityMicro,'250000');

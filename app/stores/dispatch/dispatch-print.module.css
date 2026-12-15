@@ -1,0 +1,7 @@
+.page{position:fixed;inset:0;margin:auto;max-height:90dvh;width:min(930px,94vw);border:0;border-radius:12px;padding:24px;background:white;color:#162b40;font:14px/1.4 Arial,sans-serif;overflow-wrap:anywhere}.page::backdrop{background:#102a4370}.page nav{display:flex;justify-content:flex-end;gap:12px}.page nav button{padding:10px 16px;color:white;background:#125780;border:0;border-radius:6px}.page h1{font-size:24px}.page h2{font-size:18px}.page p{margin:9px 0;white-space:pre-line}.pair{display:grid;grid-template-columns:1fr 1fr;gap:20px}.pair section{border-top:1px solid #8699ab;padding-top:8px}.page table{width:100%;min-width:0;border-collapse:collapse;table-layout:fixed}.page th,.page td{border:1px solid #98afbf;white-space:normal;overflow-wrap:anywhere;text-align:left;padding:6px 5px;font-size:inherit}.page th{position:static;background:#f1f5f8;color:inherit}.page th:first-child{width:8%}.page th:nth-child(2),.page th:last-child{width:23%}.page footer .pair{margin-top:48px}.page tr,.page footer{break-inside:avoid}
+@media print{
+ :global(html):has(.page[open]),:global(body):has(.page[open]){height:auto!important;overflow:visible!important;display:block!important}
+ :global(body):has(.page[open])>:not(.page){display:none!important}
+ .page[open]{display:block;position:static;inset:auto;width:100%;max-height:none;max-width:none;margin:0;padding:0;overflow:visible;color:black;font:10pt/1.3 Arial,sans-serif}
+ .page::backdrop,.page nav{display:none}.page table{font-size:9pt}.page thead{display:table-header-group}
+}

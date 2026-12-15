@@ -20,6 +20,10 @@ const mock='('+(()=>{
  const path=typeof input==='string'?input:new URL(input.url).pathname;
  if(!['/api/hft/employee-account','/api/hft/masters/catalog','/api/hft/employee-master','/api/hft/governed-masters','/api/hft/phase1-direct','/api/hft/phase1-inventory','/api/hft/qr-media','/api/hft/settings/roles'].includes(path))return original(input,options);
  const p=JSON.parse(options.body);window.__calls.push({path,...p});
+ if(path.endsWith('/qr-media')&&['RESOLVE','REPRINT'].includes(p.action)){
+  const code='HFTQ2-12345678-1234-4234-8234-123456789ab'+(p.code==='new-alias'||p.code.endsWith('d')?'d':'c');
+  return Response.json({state:p.action==='REPRINT'?'LABEL_REPRINTED':'LABEL_RESOLVED',kind:'SERIAL',code,legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.warehouseId,fields:{itemCode:'ITEM-A',productVersion:'STOCK',uom:'Nos',controlType:'BATCH_SERIAL',batchNo:'QR-LOT',serialNo:'QR-SERIAL'},stockChanged:false,qrDataUrl:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='});
+ }
  if(path.endsWith('/qr-media')&&p.action==='ISSUE_LABEL'){return Response.json({state:'LABEL_ISSUED',kind:'ITEM',code:'HFTQ2-12345678-1234-4234-8234-123456789abc',legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.warehouseId,fields:{itemCode:p.identity.itemCode,productVersion:p.identity.productVersion,uom:'Nos',controlType:'BATCH_SERIAL'},stockChanged:false,qrDataUrl:'data:image/png;base64,iVBORw0KGgo='});}
  if(window.__deny)return Response.json({state:'UNAVAILABLE',code:'HF101_SESSION_REQUIRED'},{status:401});
  if(path.endsWith('/settings/roles')&&p.action==='BOOTSTRAP')return Response.json({state:'CONNECTED',actorEmployeeId:'OWNER-A',scopes:[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1'}]});
@@ -29,6 +33,7 @@ const mock='('+(()=>{
  if(path.endsWith('employee-account')&&p.action==='DIRECTORY'){const rows=[{employeeId:'EMP-A',fullName:'Synthetic Colleague',department:'QA',designation:'Operator',active:true,email:null,registrationStatus:'UNREGISTERED'}];return Response.json({state:'DIRECTORY_VERIFIED',employees:rows.filter(x=>x.employeeId.toLowerCase().includes(p.query.toLowerCase())||x.fullName.toLowerCase().includes(p.query.toLowerCase())),limit:30});}
  if(path.endsWith('/phase1-direct')&&p.kind==='SUPPLIER'&&['CREATE','EDIT'].includes(p.action)){const rows=JSON.parse(sessionStorage.getItem('hf162.fixture.suppliers')??'[]'),previous=rows.find(x=>x.code===p.code),contact=p.supplierContact?JSON.parse(p.supplierContact):previous?.contact??{contactPerson:'',mobile:'',email:'',address:'',gstNumber:''},version=String(Number(previous?.version??0)+1);const row={code:p.code,legalName:p.legalName,active:true,version,contact};sessionStorage.setItem('hf162.fixture.suppliers',JSON.stringify([...rows.filter(x=>x.code!==p.code),row]));return Response.json({state:'COMMITTED',requestId:p.requestId,kind:p.kind,code:p.code,action:p.action,durable:true,after:{legal_entity_id:p.hostEntity,supplier_id:p.code,legal_name:p.legalName,active:true,version:Number(version),contact}});}
  if(path.endsWith('/phase1-direct')&&p.action==='OPERATIONAL_MIS')return Response.json({state:'OPERATIONAL_MIS_VERIFIED',asOf:new Date().toISOString(),scope:{legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.hostWarehouse},metrics:{activeItems:180,activeIdentities:179,suppliers:1,employees:2,availableItems:1,positiveAccounts:1,serials:0,movements:3,recentMovements:3,models:1,bomRevisions:0,bomActivations:0},stockByUom:[{uom:'Nos',availableMicro:'1000000',custodyMicro:'0',exceptionMicro:'0'}],movementCounts:[{kind:'OPENING',total:1,recent:1},{kind:'ISSUE',total:1,recent:1},{kind:'RETURN',total:1,recent:1}],sourceRevision:'2026-12-14T15:34:09.610Z',sourceBaselineVerified:true,sourceCounts:{Opening:777,IN:1,Out:164,'Current Stock':616,HFT:139,SERIAL_REFERENCE:9537,BATCH_REFERENCE:462,LEGACY_STICKER:9997},unresolvedCandidates:541});
+ if(path.endsWith('/phase1-direct')&&p.action==='DISPATCH_DRAFT_LIST'&&window.__calls.some(c=>c.action==='SHIP'))return Response.json({state:'DISPATCH_DRAFTS_VERIFIED',canPost:true,rows:[{code:'DRAFT-165',record:{state:'DISPATCHED',stockChanged:true,revision:1,releaseId:'release-166',releasedAt:'2026-12-14T10:30:00Z',externalEwayBillStatus:'NOT_RECORDED',document:{consigneeName:'Fixture buyer',documentType:'DELIVERY_CHALLAN',documentNumber:'DC-165',movementReason:'Dispatch',lines:[{itemCode:'PART-A',productVersion:'V1',uom:'Nos',quantity:'1.25',batch:'LOT-165',serial:''}]},picks:[{line:1,name:'Fixture part',code:'PART-A',requestId:'test-release-line',productVersion:'V1',stockKind:'DISPATCH',locationId:'BIN2',batch:'LOT-165',serial:'',quantityMicro:'1250000',uom:'Nos'}]}}]});
  if(path.endsWith('/phase1-direct')&&p.action==='DISPATCH_DRAFT_LIST')return Response.json({state:'DISPATCH_DRAFTS_VERIFIED',canPost:true,rows:[{code:'DRAFT-165',record:{state:'DRAFT',revision:1,externalEwayBillStatus:'NOT_RECORDED',document:{consigneeName:'Fixture buyer',documentType:'DELIVERY_CHALLAN',documentNumber:'DC-165',movementReason:'Dispatch',lines:[]}}}]});
  if(path.endsWith('/phase1-direct')&&p.action==='SFG_DIRECTORY')return Response.json({state:'SFG_DIRECTORY_VERIFIED',canEditDefinitions:true,canPost:true,sourceRevision:'2026-12-14T00:00:00Z',sourceSha256:'a'.repeat(64),items:[{code:'SFG-FIXTURE',description:'Synthetic assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',goodMicro:'0',availableMicro:'0',custodyMicro:'0',revisions:[]},{code:'SFG-BUILD',description:'Test assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',goodMicro:'0',availableMicro:'0',custodyMicro:'0',revisions:[{revision:1,revisionId:'12345678-1234-4234-8234-123456789abc',activated:true,latest:true}]}],source:{sourceTitle:'Synthetic design source',designs:[{row:6,status:'DESIGN MASTER',code:'SFG-FIXTURE',name:'Synthetic assembly',family:'Fixture',stage:'DESIGN DEFINED',note:''}],components:[{row:6,status:'DESIGN MASTER',parentCode:'SFG-FIXTURE',parentName:'Synthetic assembly',name:'Synthetic component',quantity:'',uom:'Nos',childCode:'',definitionStatus:'QTY TO VERIFY',itemReference:'',note:'Fixture only'}]}});
  if(path.endsWith('/phase1-direct')&&p.action==='INVENTORY_REGISTER')return Response.json({state:'REGISTER_VERIFIED',capturedAt:'2026-12-14T00:00:00Z',revision:'a'.repeat(64),counts:{Opening:1,IN:0,Out:0,'Current Stock':0,HFT:0,Candidates:1},matchedRows:1,rows:[{recordKey:'1',recordType:p.recordType==='ALL'?'OPENING':p.recordType,code:'DRAFT-A',name:'Synthetic pending source item',dimensions:'',tracking:'Batch',quantity:'2',date:'',location:'',status:'DRAFT — UOM required',detail:'Fixture only',masterPresent:false,masterUom:null,masterTracking:null,activeStockIdentity:false,attributes:[{position:1,label:'Item Name',value:'Synthetic pending source item'},{position:2,label:'Position',value:'A'},{position:3,label:'Position',value:'B'},{position:4,label:'Item Status',value:'Damaged'},{position:5,label:'Qty',value:2},{position:6,label:null,value:'Trailing value'}]}]});
@@ -49,6 +54,7 @@ const mock='('+(()=>{
  if(path.endsWith('/phase1-inventory')&&p.action==='ISSUE')return Response.json({state:'COMMITTED',durable:true,requestId:p.requestId,stockChanged:true});
  if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES')return Response.json({state:'BALANCES_VERIFIED',rows:Array.from({length:36},(_,i)=>({accountId:String(i+1),code:'FIXTURE-'+(i+1),description:'Synthetic stock fixture',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',locationId:'BIN1',batch:'FIX-BATCH',serial:'FIX-'+(i+1),bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',custodianHomeEntity:null,quantityMicro:'1000000',reservedMicro:'0',accountVersion:'1',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialRegistryVersion:'1'}))});
  if(path.endsWith('/phase1-inventory')&&p.action==='HISTORY')return Response.json({state:'HISTORY_VERIFIED',rows:[]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES'&&location.search.includes('qa166'))return Response.json({state:'INVOICES_VERIFIED',rows:[{invoiceLineId:'12345678-1234-4234-8234-123456789abc',invoiceId:'QA166',supplierId:'HF147-SUP',supplierName:'Test Supplier',invoiceNumber:'IN-166',invoiceDate:'2026-10-23',status:'VERIFIED',lineNumber:1,code:'ITEM-A',productVersion:'STOCK',uom:'Nos',tracking:'BATCH',orderedMicro:'7000000',receivedMicro:'0',remainingMicro:'7000000'}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES')return Response.json({state:'INVOICES_VERIFIED',rows:[]});
  if(path.endsWith('/phase1-inventory')&&p.action==='CUSTODY')return Response.json({state:'CUSTODY_VERIFIED',rows:[]});
  if(path.endsWith('/masters/catalog')){const rows=p.kind==='ITEM'?[{code:'ITEM-A',name:null,uom:'Nos',tracking:'BATCH',parent:null,active:true,revision:'1'}]:[];return Response.json({state:'READ_VERIFIED',kind:p.kind,legalEntityId:'FIX111',siteId:'SITE1',warehouseId:p.warehouseId,rows:rows.filter(x=>!p.recordId||x.code===p.recordId),nextAfter:null});}
@@ -175,11 +181,37 @@ try{
  await misTab('Register');await wait(()=>has('Traceability records'),'MIS_REGISTER');
  await misTab('Numbers');await wait(()=>has('Coverage'),'MIS_NUMBERS');assert.equal(await run(dashboardFits),true);
  await misTab('Charts');await misTab('Overview');await wait(()=>has('Posted stock'),'MIS_RESTORED');
+ for(const tab of ['Overview','Stock','Activity','Register','Planning']){
+  await misTab(tab);
+  for(const mode of ['Numbers','Charts']){
+   await misTab(mode);
+   await wait(()=>run("!!document.querySelector('[data-mis-board] button[aria-pressed=true]')&&Array.from(document.querySelectorAll('[data-mis-board] button[aria-pressed=true]')).some(el=>el.textContent.trim()==="+JSON.stringify(tab)+")&&Array.from(document.querySelectorAll('[data-mis-board] button[aria-pressed=true]')).some(el=>el.textContent.trim()==="+JSON.stringify(mode)+")&&("+dashboardFits+")"),'HF166_MIS_FIT_'+tab+'_'+mode,6000);
+  }
+ }
+ await misTab('Overview');
+ const verifyExport=async expr=>{
+  const result=await run("(async()=>{const make=URL.createObjectURL,press=HTMLAnchorElement.prototype.click;let blob,filename;try{URL.createObjectURL=b=>{blob=b;return make.call(URL,b)};HTMLAnchorElement.prototype.click=function(){filename=this.download};("+expr+").click();return [filename,...new Uint8Array(await blob.slice(0,2).arrayBuffer())]}finally{URL.createObjectURL=make;HTMLAnchorElement.prototype.click=press}})()");
+  assert.match(result[0],/\.xlsx$/);assert.deepEqual(result.slice(1),[80,75]);
+ };
+ await verifyExport('document.querySelector(\'[aria-label="Export MIS to Excel"]\')');
+ console.log('HF166_MIS_EXCEL_AND_LAYOUT=PASS');
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await wait(()=>run("!!document.querySelector('[aria-label=\"Next charts\"]')"),'MIS_PHONE_PAGER');
  assert.equal(await run(dashboardFits),true);
  await send('Emulation.clearDeviceMetricsOverride');
  console.log('HF164_OPERATIONAL_MIS_UI=PASS; scoped charts, figures, register and mobile navigation');
+ const setField=(label,value)=>run("(()=>{const el=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.trim().startsWith("+JSON.stringify(label)+")).querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,"+JSON.stringify(value)+");el.dispatchEvent(new Event('input',{bubbles:true}));})()");
+ const byCaption=label=>"Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+")";
+ await send('Page.navigate',{url:base+'/stores/direct?view=invoices&qa166=1'});
+ await wait(()=>has('Record GRN / QC'),'HF166_GRN');
+ await verifyExport(byCaption('Export invoice lines on this page'));
+ await run(byCaption('Record GRN / QC')+'.click()');await wait(()=>has('Physical delivery and QC'),'HF166_QC');
+ await setField('Actually delivered','3');await setField('QC accepted','4');
+ await wait(()=>has('Accepted quantity exceeds delivery'),'QC_OVER');
+ await setField('QC accepted','2');await wait(()=>has('Rejected 1 · Outstanding after QC 5'),'QC_PARTIAL');
+ await setField('QC accepted','0');await wait(()=>has('Record QC rejection without stock'),'QC_REJECTION');
+ assert.equal(await run("window.__calls.some(c=>c.action==='RECEIVE')"),false);
+ console.log('HF166_QC_PREVIEW=PASS');
  await send('Page.navigate',{url:base+'/stores/inventory'});
  await wait(()=>has('No recorded operations in this view'),'LEGACY_INVENTORY_REDIRECT');
  assert.equal(await run("location.pathname==='/stores/direct'&&new URLSearchParams(location.search).get('view')==='history'"),true);
@@ -235,6 +267,7 @@ try{
  console.log('HF154_SFG_MANAGEMENT_UI=PASS; dedicated SFG register, stock and definition status, source review and issue links');
  const activate=label=>run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==="+JSON.stringify(label)+").click()");
  await activate('Complete assembly');
+ await wait(()=>has('Complete kits covered · 1'),'KIT_SUMMARY');
  await wait(()=>has('Batch LOT-165'),'BUILD_PREVIEW');
  assert.equal(await run("document.querySelector('dialog button[type=submit]').disabled"),true);
  await run("(()=>{const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;for(const [name,val] of [['Completion slip','JOB/165'],['Output batch','BATCH-165'],['Output serial','S165']]){const el=[...document.querySelectorAll('dialog label')].find(l=>l.textContent.startsWith(name)).querySelector('input');set.call(el,val);el.dispatchEvent(new Event('input',{bubbles:true}));}const sel=document.querySelector('dialog select');sel.value='BIN1';sel.dispatchEvent(new Event('change',{bubbles:true}));})()");
@@ -253,6 +286,12 @@ try{
  await wait(()=>has('Dispatch recorded'),'SHIP_RESULT');
  assert.equal(await run("window.__calls.filter(c=>c.action==='SHIP'&&c.code==='DRAFT-165'&&c.revision==='1').length"),1);
  await activate('Done');
+ await wait(()=>has('Print handover'),'HANDOVER_AVAILABLE');
+ await activate('Print handover');await wait(()=>has('Stock release release-166'),'HANDOVER_POSTED');
+ assert.equal(await run("document.querySelector('dialog[open]').innerText.includes('LOT-165')"),true);
+ await run("document.querySelector('dialog[open] nav button').click()");
+ await wait(()=>run("!document.querySelector('dialog[open]')"),'HANDOVER_CLOSED');
+ console.log('HF166_HANDOVER_VISIBLE=PASS');
  console.log('HF165_ASSEMBLY_DISPATCH_UI=PASS; input selection, output tracking, confirmation and posted receipts');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='New dispatch preparation').click()");
  await wait(()=>has('Existing e-way bill number'),'DISPATCH_EWAY_FIELDS');
@@ -289,6 +328,16 @@ try{
  assert.equal(await has('Revoke label'),false);assert.equal(await has('Item-version photographs'),false);
  assert.equal(await run("document.querySelector('[data-nav-path=\"/stores/identity\"]').tagName==='A'"),true);
  assert.equal(await run("Array.from(document.querySelectorAll('option')).some(o=>o.textContent==='FIX111 / SITE1 / WH1')"),true);
+ await setField('Registered code or alias','old-alias');await activate('Resolve scan');await wait(()=>has('QR-SERIAL'),'QR_RESOLVED');
+ await setField('Reason','Reprint fixture');await activate('Reprint registered label');await wait(()=>has('Download printable QR PNG'),'QR_PRINTABLE');
+ await setField('Registered code or alias','new-alias');
+ await wait(async()=>!(await has('Download printable QR PNG')),'QR_OLD_PRINT_CLEARED');
+ await activate('Resolve scan');await wait(()=>has('HFTQ2-12345678-1234-4234-8234-123456789abd'),'QR_NEW_TARGET');
+ await activate('Reprint registered label');
+ await wait(()=>run("window.__calls.some(c=>c.action==='REPRINT'&&c.code.endsWith('abd'))"),'QR_SECOND_REPRINT');
+ await wait(()=>has('Download printable QR PNG'),'QR_SECOND_READY');
+ await activate('Clear / new line');await wait(()=>run(byCaption('Reprint registered label')+'.disabled'),'QR_PREVIOUS_TARGET_CLEARED');
+ console.log('HF166_QR_REPRINT=PASS');
  console.log('HF150_SHARED_QR_UI=PASS; shared warehouse selection, label controls, no administrative media controls');
  console.log('HF149_ROLE_SET_DISPLAY=PASS; all effective shared roles displayed in dashboard and My access');
  console.log('HF148_OPERATIONAL_NAVIGATION=PASS; exact legacy GET redirects, blocked POSTs, canonical tabs, verified shared-account status and invariant sidebar');

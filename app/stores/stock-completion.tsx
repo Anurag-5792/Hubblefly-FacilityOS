@@ -1,4 +1,5 @@
 'use client';
+import {assemblyCoverage} from '../../lib/hft/stores/operations-review';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {humanQty,reviewPicks,selectionKey,suggestedPicks,type CompletionPlan,type PostedLine} from '../../lib/hft/stores/completion';
@@ -36,6 +37,14 @@ async function call(body:Command,signal?:AbortSignal){
   throw Error('The server could not confirm the request.');
  }
  return value;
+}
+function KitSummary({lines,units}:{lines:CompletionPlan['lines'];units:string}){
+ const result=assemblyCoverage(lines,units);
+ if(!result)return null;
+ return <div className={result.short?styles.warn:styles.title} role="status">
+  <strong>Complete kits covered · {result.kits}</strong> · Limiting part {result.limiter}
+  <small> Based on these eligible bins. Serialized output requires one completion per unit.</small>
+ </div>;
 }
 export function StockCompletion(props:Props){
  const [opened,setOpened]=useState(false);
@@ -120,6 +129,7 @@ function Panel({scope,actor,mode,revision,code,dismiss,onPosted}:Props&{dismiss:
        {tracking?.includes('SERIAL')&&<label>Output serial<input required maxLength={128} value={serial} onChange={e=>setSerial(e.target.value.trim())}/></label>}
       </div></div>:<h3>{plan.reference} · {plan.consignee}</h3>}
      <div><h3>{building?'Components to consume':'Items to send'}</h3><p>Check the bin, batch and serial against the items in hand. Only usable, unreserved stock appears.</p></div>
+     {building&&<KitSummary lines={plan.lines} units={units}/>}
      {plan.lines.map(line=><section className={styles.line} key={line.line}>
       <div className={styles.title}><strong>{line.line}. {line.name||line.code}</strong><b>{humanQty(line.quantityMicro)} {line.uom}</b></div>
       <small>{[line.code,line.productVersion,line.batch,line.serial].filter(Boolean).join(' · ')}</small>

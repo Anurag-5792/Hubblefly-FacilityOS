@@ -1,4 +1,6 @@
 'use client';
+import {receiptReview} from '../../../lib/hft/stores/operations-review';
+import {downloadWorkbook} from '../../masters/direct/workbook-download';
 import {useEffect,useRef,useState} from 'react';
 import {formatQuantity} from '../../../lib/hft/domain/quantity';
 import s from '../../administration.module.css';
@@ -38,12 +40,17 @@ export default function ReceivingWorkspace({scope,items,locations,suppliers,refr
    }catch{setMessage('Reference committed. Select its verified line from the invoice list to complete receipt.');}}
   }
  }
- async function saveReceipt(){if(!line||!canReceive||disabled||photoBusy||!evidence.date)return;if(await write('RECEIVE',line.code,{...delivery,invoiceLineId:line.invoiceLineId,productVersion:line.productVersion,uom:line.uom,movementDetails:JSON.stringify({...evidence,reference:evidence.reference||delivery.physicalReceiptId})})){closeReceipt();setAfter('');}}
+ const review=line?receiptReview(delivery.deliveredQuantity,delivery.quantity,line.remainingMicro,line.tracking):null;
+ function exportLines(){
+  downloadWorkbook('HFT-receiving-'+warehouseId,['Company','Site','Warehouse','Supplier code','Supplier','Invoice','Date','Line','Item','Version','Unit','Ordered','Accepted','Outstanding','Tracking','Status','Line ID'],
+   rows.map(x=>[legalEntityId,siteId,warehouseId,x.supplierId,x.supplierName,x.invoiceNumber,x.invoiceDate,String(x.lineNumber),x.code,x.productVersion,x.uom,amount(x.orderedMicro),amount(x.receivedMicro),amount(x.remainingMicro),x.tracking,x.status,x.invoiceLineId]));
+ }
+ async function saveReceipt(){if(!line||!review?.ok||!canReceive||disabled||photoBusy||!evidence.date)return;if(await write('RECEIVE',line.code,{...delivery,invoiceLineId:line.invoiceLineId,productVersion:line.productVersion,uom:line.uom,movementDetails:JSON.stringify({...evidence,reference:evidence.reference||delivery.physicalReceiptId})})){closeReceipt();setAfter('');}}
  return <div className={s.stack}>
  <h3>Manual inward / supplier receipts</h3><p>Use an actual supplier invoice or delivery reference, then record delivered and QC-accepted quantities. Returns from employee custody and transfers have their own operations. Complete an item's initial opening admission before its first routine stock movement. Other untouched items can still be migrated.</p><p>Register actual invoice lines, then record the delivered and QC-accepted quantities against each line. Rejected quantities do not enter available stock. No separate approval is required.</p>
  <div className={s.actions}>{canProcure&&<button type="button" className={s.primary} disabled={disabled} onClick={()=>{const matches=items.filter(x=>x.code===initialItem);if(matches.length===1)setInvoice(v=>({...v,itemKey:key(matches[0])}));setMode('ADD');}}>Register invoice line</button>}{mode!=='LIST'&&<button type="button" onClick={closeReceipt} disabled={disabled}>Back to invoice list</button>}</div>
  {mode==='LIST'&&<><form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();setQuery(filter.trim());setAfter('');}}><label>Invoice, supplier or item<input value={filter} maxLength={80} onChange={e=>setFilter(e.target.value)}/></label><button>Search</button></form>
- <p role="status">{message}</p><div className={s.tableWrap}><table><thead><tr><th>Invoice / line</th><th>Supplier</th><th>Item / version</th><th>Ordered</th><th>Accepted</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{!rows.length&&<EmptyRows columns={7} state={listState} title="No supplier invoices in this view" description="Register a genuine invoice line when supplier and item masters are available."/>}{rows.map(x=><tr key={x.invoiceLineId}><td>{x.invoiceNumber} / {x.lineNumber}<br/>{x.invoiceDate}</td><td>{x.supplierName} ({x.supplierId})</td><td>{x.code} / {x.productVersion}</td><td>{amount(x.orderedMicro)} {x.uom}</td><td>{amount(x.receivedMicro)}</td><td>{amount(x.remainingMicro)}</td><td>{canReceive&&x.status==='VERIFIED'&&<button type="button" disabled={disabled||x.remainingMicro==='0'} onClick={()=>chooseReceipt(x)}>Record GRN / QC</button>}</td></tr>)}</tbody></table></div>{more&&<button type="button" onClick={()=>setAfter(rows[rows.length-1].invoiceLineId)}>Next page</button>}{after&&<button type="button" onClick={()=>setAfter('')}>First page</button>}</>}
+ <p role="status">{message}</p>{!!rows.length&&listState==="ready"&&<button type="button" disabled={disabled} onClick={exportLines}>Export invoice lines on this page</button>}<div className={s.tableWrap}><table><thead><tr><th>Invoice / line</th><th>Supplier</th><th>Item / version</th><th>Ordered</th><th>Accepted</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{!rows.length&&<EmptyRows columns={7} state={listState} title="No supplier invoices in this view" description="Register a genuine invoice line when supplier and item masters are available."/>}{rows.map(x=><tr key={x.invoiceLineId}><td>{x.invoiceNumber} / {x.lineNumber}<br/>{x.invoiceDate}</td><td>{x.supplierName} ({x.supplierId})</td><td>{x.code} / {x.productVersion}</td><td>{amount(x.orderedMicro)} {x.uom}</td><td>{amount(x.receivedMicro)}</td><td>{amount(x.remainingMicro)}</td><td>{canReceive&&x.status==='VERIFIED'&&<button type="button" disabled={disabled||x.remainingMicro==='0'} onClick={()=>chooseReceipt(x)}>Record GRN / QC</button>}</td></tr>)}</tbody></table></div>{more&&<button type="button" onClick={()=>setAfter(rows[rows.length-1].invoiceLineId)}>Next page</button>}{after&&<button type="button" onClick={()=>setAfter('')}>First page</button>}</>}
  {mode==='ADD'&&canProcure&&<>
  <h3>Register actual supplier invoice line</h3>
  {canCreateSupplier&&<InlineSupplier scope={scope} disabled={disabled} onCreated={supplier=>{onSupplierCreated(supplier);setInvoice(x=>({...x,supplierId:supplier.code}));}}/>}
@@ -67,7 +74,8 @@ export default function ReceivingWorkspace({scope,items,locations,suppliers,refr
  <label>QC accepted ({line.uom}; enter 0 if rejected)<input required inputMode="decimal" pattern="(0|[1-9][0-9]*)(\.[0-9]{1,6})?" value={delivery.quantity} onChange={e=>setDelivery({...delivery,quantity:e.target.value})}/></label>
  <label>Actual QC observation<textarea required maxLength={500} rows={3} value={delivery.qcNote} onChange={e=>setDelivery({...delivery,qcNote:e.target.value})}/></label>
  <MovementEvidenceFields key={line.invoiceLineId} value={evidence} onChange={setEvidence} disabled={disabled} onBusy={setPhotoBusy}/>
-  <button type="submit" className={s.primary} disabled={disabled||photoBusy||!evidence.date}>Record QC and post accepted stock</button>
+  <p role="status" className={s.notice}>{review?.message}{review?.ok?' · '+line.uom:''}</p>
+  <button type="submit" className={s.primary} disabled={disabled||photoBusy||!evidence.date||!review?.ok}>{review?.ok&&Number(delivery.quantity)===0?'Record QC rejection without stock':'Record QC and post accepted stock'}</button>
  </form></>}
  </div>;
 }

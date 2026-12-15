@@ -10,6 +10,7 @@ import type {Scope} from '../../lib/hft/roles/role-assignment';
 import {csvCell} from '../../lib/hft/planning/management-report';
 import s from '../administration.module.css';
 import {EmptyRows,StatePill} from '../operational-ui';
+import PriorityCoverage from './priority-coverage';
 import OperationalSummary from './operational-summary';
 type PlanningScope=Scope&{owner:boolean;planning:boolean};
 const scopeKey=(x:Scope)=>JSON.stringify([x.legalEntityId,x.siteId,x.warehouseId]);
@@ -38,7 +39,7 @@ export default function DirectPlanning({sfgOnly=false,initialSfgCode='',initialS
  const canEdit=scope?.owner===true;
  const params=scope?{hostEntity:scope.legalEntityId,hostSite:scope.siteId,hostWarehouse:scope.warehouseId}:null;
  useEffect(()=>{const c=new AbortController();try{const p=sessionStorage.getItem('hf139.pending');if(p){setPending(JSON.parse(p));if(!sfgOnly)setArea('BOM');}}catch{setMessage('Browser reconciliation storage unavailable.');}
-  loadProductContext(c.signal).then(async x=>{if(!x||!x.phase1DirectEnabled)throw Error('No authorized planning workspace.');
+  loadProductContext(c.signal).then(async x=>{if(!x)throw Error('Sign in to view management reports.');if(!x.phase1DirectEnabled)throw Error('No authorized planning workspace.');
    const scopes:PlanningScope[]=x.registrationWarehouses.map(w=>({legalEntityId:x.legalEntityId,siteId:x.siteId,warehouseId:w,owner:true,planning:true}));
    for(const a of x.scopes)if((a.permissions.includes('planning.read')||!sfgOnly&&a.permissions.includes('stores.transfer'))&&!scopes.some(s=>s.warehouseId===a.warehouseId))scopes.push({legalEntityId:x.legalEntityId,siteId:x.siteId,warehouseId:a.warehouseId,owner:false,planning:a.permissions.includes('planning.read')});
    const direct=x.sharedScopes!==undefined?{state:'CONTEXT_VERIFIED',sharedScopes:x.sharedScopes}:await post({action:'CONTEXT'},c.signal);if(direct.state!=='CONTEXT_VERIFIED'||!Array.isArray(direct.sharedScopes))throw Error('Planning access unavailable.');
@@ -108,7 +109,7 @@ export default function DirectPlanning({sfgOnly=false,initialSfgCode='',initialS
  }}>{planningScopes.map(w=><option key={scopeKey(w)} value={scopeKey(w)}>{w.legalEntityId} / {w.siteId} / {w.warehouseId}{w.owner?'':w.planning?' · read only':' · operations MIS'}</option>)}</select>;
  return <WorkspaceShell session={ctx} title={sfgOnly?"SFG Definitions":"Management MIS"} section={sfgOnly?"Planning / SFG Definitions":onDashboard?"Management / MIS":"Management / Planning"} description={sfgOnly?"Create, revise and activate actual assembly component definitions.":"Live inventory, transaction activity, migration coverage, drone models and BOM planning."} active={sfgOnly?"/sfg":"/mis"} links={[...accountNavigation(owner,ctx?.masterReadEnabled===true,owner,owner,ctx?.qrMediaEnabled===true,ctx?.grnWorkflowAvailable===true,ctx?.stockReadEnabled===true,ctx?.employeeCountEnabled===true),{label:'Employee & master administration',href:'/masters/direct',icon:'people'},{label:'Inventory operations',href:'/stores/direct',icon:'warehouse'},{label:'Management MIS',href:'/mis',icon:'site'}]}>
  {onDashboard&&ctx&&scope&&!pending?<OperationalSummary key={scopeKey(scope)} scope={scope} refresh={refresh} warehouse={warehouseSelector} planner={scope.planning?()=>{setArea('Models');setMessage('Loading planning records…');}:undefined}/>:
- <div className={s.stack}><div className={s.notice} role="status" aria-live="polite">{message}</div>
+ <div className={s.stack}><div className={s.notice} role="status" aria-live="polite">{message} {!ctx&&message.startsWith("Sign in")&&<Link href="/">Open sign-in</Link>}</div>
  {pending&&<section className="panel"><p>Original operation: {pending.requestId}</p><button disabled={busy} type="button" onClick={()=>void reconcile()}>Confirm original result</button></section>}
  {ctx&&scope&&<>
  <section className="panel"><div className={s.actions}>
@@ -141,8 +142,8 @@ export default function DirectPlanning({sfgOnly=false,initialSfgCode='',initialS
  </form></>}
  </section>}
  {catalog&&!sfgOnly&&area==='Demand'&&<section className="panel"><h2>Material requirements and stock shortages</h2><p>Enter planned units for up to six activated drone models. Gross component demand assumes all assemblies are built. Availability is current unreserved GOOD stock in this warehouse, excluding active holds. Gross shortage is not a net purchase quantity or capacity estimate.</p>
- {!catalog.models.length?<p>No activated drone BOMs in this workspace.</p>:<form className={s.form} onSubmit={e=>{e.preventDefault();void calculate();}}>{catalog.models.map(m=><label key={m.id}>{m.name} / {m.variant} · BOM revision {m.revision}<input type="number" min="1" max="100000" step="1" value={planned[m.id]??''} onChange={e=>{setPlanned(x=>({...x,[m.id]:e.target.value}));setReport(null);}}/></label>)}<div className={s.actions}><button className={s.primary} disabled={disabled}>Calculate requirements</button><button type="button" disabled={disabled||!report} onClick={()=>void calculate(true)}>Refresh and export CSV</button></div></form>}
- {report?.portfolio&&<><p>Verified snapshot: {new Date(report.catalog.asOf).toLocaleString()}</p><h3>Gross leaf components</h3>{reportTable(report.grossLeaf)}<h3>Assembly demand (separate)</h3>{reportTable(report.assemblies)}</>}
+ {!catalog.models.length?<p>No activated drone BOMs in this workspace.</p>:<form className={s.form} onSubmit={e=>{e.preventDefault();void calculate();}}>{catalog.models.map(m=><label key={m.id}>{m.name} / {m.variant} · BOM revision {m.revision}<input type="number" min="1" max="100000" step="1" value={planned[m.id]??''} disabled={disabled} onChange={e=>{setPlanned(x=>({...x,[m.id]:e.target.value}));setReport(null);}}/></label>)}<div className={s.actions}><button className={s.primary} disabled={disabled}>Calculate requirements</button><button type="button" disabled={disabled||!report} onClick={()=>void calculate(true)}>Refresh and export CSV</button></div></form>}
+ {report?.portfolio&&<><PriorityCoverage key={report.catalog.asOf} portfolio={report.portfolio} stock={report.grossLeaf}/><p>Verified snapshot: {new Date(report.catalog.asOf).toLocaleString()}</p><h3>Gross leaf components</h3>{reportTable(report.grossLeaf)}<h3>Assembly demand (separate)</h3>{reportTable(report.assemblies)}</>}
  </section>}
  </>}
  </div>}</WorkspaceShell>;

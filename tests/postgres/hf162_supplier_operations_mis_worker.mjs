@@ -1,3 +1,5 @@
+import {materialCoverage} from '../../lib/hft/planning/material-coverage.ts';
+import {receiptReview} from '../../lib/hft/stores/operations-review.ts';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomUUID} from 'node:crypto';
 import fs from 'node:fs';
@@ -106,12 +108,25 @@ try{
  await assert.rejects(()=>admin(owner,{...locEdit,requestId:randomUUID()}),/HF132_REVISION_CONFLICT/);
  const warehouseEdit={action:'EDIT',kind:'WAREHOUSE',code:scope.hostWarehouse,displayName:'Renamed synthetic warehouse',expectedVersion:'1',requestId:randomUUID(),...scope};
  assert.equal((await admin(owner,warehouseEdit)).after.name,'Renamed synthetic warehouse');
- const opened=await workbook('OPENING',[['HF138-STOCK','STOCK','Nos','HF138-BIN','LOT-138','','2.5'],['HF138-REVISION','REV-A','Nos','HF138-BIN','','HF138-SERIAL','1']]);
+ const initialRows=[['HF138-STOCK','STOCK','Nos','HF138-BIN','LOT-138','','2.5'],['HF138-REVISION','REV-A','Nos','HF138-BIN','','HF138-SERIAL','1']];
+ const opened=await workbook('OPENING',initialRows);
  for(const row of opened){const currentCatalog=await call(owner,{action:'CATALOG',...scope,query:row.command.code});validateOpeningWorkbookRow(row,currentCatalog);assert.equal((await call(owner,row.command)).durable,true);}
  for(const row of opened){const replay1=await call(owner,row.command);const replay2=await call(owner,row.command);assert.deepEqual(replay1,replay2);assert.equal(replay1.durable,true);}
  assert.equal((await account(owner,'HF138-STOCK','HF138-BIN','STOCK')).quantityMicro,'2500000');
  assert.equal((await account(owner,'HF138-REVISION','HF138-BIN','REV-A')).quantityMicro,'1000000');
  await assert.rejects(()=>admin(owner,{action:'CREATE',kind:'LOCATION',code:'HF138-CHILD',parentLocation:'HF138-BIN',displayName:'Must not become parent',expectedVersion:'0',requestId:randomUUID(),...scope}),/HF138_LOCATION_PARENT_DENIED/);
+ // A fresh file selection independently parses the cells and creates new request IDs.
+ const reloaded=await workbook('OPENING',[...initialRows].reverse());
+ for(const row of reloaded){
+  assert.ok(!opened.some(r=>r.command.requestId===row.command.requestId));
+  const catalog=await call(owner,{action:'CATALOG',...scope,query:row.command.code});
+  validateOpeningWorkbookRow(row,catalog);
+  await assert.rejects(()=>call(owner,row.command),/HF133_OPENING_DUPLICATE/);
+ }
+ await assert.rejects(()=>call(owner,{...opened[0].command,quantity:'3.5'}),/HF133_REQUEST_CONFLICT/);
+ assert.equal((await account(owner,'HF138-STOCK','HF138-BIN','STOCK')).quantityMicro,'2500000');
+ assert.equal((await account(owner,'HF138-REVISION','HF138-BIN','REV-A')).quantityMicro,'1000000');
+ console.log('HF166_NEW_FILE_REPLAY=PASS');
  console.log('SUPPLEMENTAL_OPENING_REPLAY=PASS two extra retries, batch 2.5 and serial 1 unchanged');
  console.log('HF138_DIRECT_STOCK_MASTER_TRANSPORT=PASS; actual Excel item and stock-identity create, draft activation, scope/replay/identity denial, location and warehouse edits, actual Excel opening via canonical inventory');
  // Actual workbook item, stock version, and opening identity admission.
@@ -127,6 +142,10 @@ try{
  await assert.rejects(()=>call(owner,opening(comboCode,'V1','BIN1','1',comboBatch,'')),/HF133_ITEM_UOM_VERSION_TRACKING_DENIED/);
  await assert.rejects(()=>call(owner,opening(comboCode,'V1','BIN1','2',comboBatch,comboSerial)),/HF133_ITEM_UOM_VERSION_TRACKING_DENIED/);
  const comboOpening=await call(owner,combinedOpening.command);assert.equal(comboOpening.durable,true);assert.deepEqual(await call(owner,combinedOpening.command),comboOpening);
+ const [reloadCombined]=await workbook('OPENING',[[comboCode,'V1','Nos','BIN1',comboBatch,comboSerial,'1']]);
+ await assert.rejects(()=>call(owner,reloadCombined.command),/HF133_OPENING_DUPLICATE/);
+ assert.equal((await account(owner,comboCode,'BIN1','V1')).quantityMicro,'1000000');
+ console.log('HF166_BATCH_SERIAL_RELOAD=PASS');
  await assert.rejects(()=>call(owner,opening(comboCode,'V1','BIN2','1','OTHER-LOT',comboSerial)),/duplicate key/);
  const first=opening('HF133-BATCH','V1','BIN1','10','LOT1');
  const one=await call(manager,first);assert.equal(one.durable,true);assert.equal(one.stockChanged,true);assert.equal(one.authorizationMode,'PHASE1_DIRECT');assert.deepEqual(await call(manager,first),one);
@@ -188,6 +207,7 @@ try{
  const hf159Date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const hf159Details={date:hf159Date,reference:'FIXTURE-DEL-1',remarks:'Fixture inward remarks',qrCode:'',photoBase64:'/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAgACADASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AAAAAAAAA/9k='};
  const r1Req={...receipt(admitted.invoiceLineId,'HF134-RECV','DEL-1','2','3','LOT-134'),movementDetails:JSON.stringify(hf159Details)};
+ const qcReview=receiptReview('3','2','7000000','BATCH');assert.equal(qcReview.ok,true);assert.match(qcReview.message,/Rejected 1 .*Outstanding after QC 5/);
  const r1=await call(counter,r1Req);assert.equal(r1.durable,true);assert.equal(r1.stockKind,'RECEIVE');assert.equal(r1.rejectedMicro,'1000000');assert.equal(r1.entryMethod,'MANUAL');assert.equal(r1.reference,'FIXTURE-DEL-1');assert.match(r1.photoSha256,/^[a-f0-9]{64}$/);
  const hf159Photo=await call(counter,{action:'MOVEMENT_PHOTO',...scope,requestId:r1.requestId});assert.equal(hf159Photo.state,'MOVEMENT_PHOTO_VERIFIED');assert.equal(hf159Photo.imageBase64,hf159Details.photoBase64);assert.equal(hf159Photo.sha256,r1.photoSha256);
  assert.deepEqual(await call(counter,r1Req),r1);
@@ -314,6 +334,10 @@ try{
  const picked=[{modelId:modelA,revisionId:rootA,units:2},{modelId:modelB,revisionId:rootB,units:1}];
  const cat=directPlan(await planRead([]),pscope,[]);assert.equal(cat.catalog.models.length,2);assert.equal(cat.catalog.models.find(x=>x.id===modelA).name,'Synthetic revised drone A');
  const calculated=directPlan(await planRead(picked),pscope,picked);assert.equal(calculated.grossLeaf[0].required,'4');assert.equal(calculated.grossLeaf[0].available,'2.5');assert.equal(calculated.grossLeaf[0].shortage,'1.5');assert.equal(calculated.assemblies[0].required,'2');assert.equal(calculated.assemblies[0].available,'1');
+ const allocation=materialCoverage(picked.map(x=>({...x,protect:0})),calculated.portfolio.grossLeaf,calculated.grossLeaf);
+ assert.deepEqual(allocation.rows.map(r=>r.covered),[1,1]);
+ assert.equal(allocation.shared,1);assert.equal(allocation.balances[0].remaining,'0');
+ console.log('HF166_ALLOCATED_SHARED_STOCK=PASS');
  const dir=await admin(owner,{action:'PLAN_DIRECTORY',query:'HF138',...scope});assert.equal(dir.models.length,2);assert.equal(dir.revisions.length,3);
  const detail=await admin(owner,{action:'PLAN_DETAIL',revisionId:rootA,...scope});assert.equal(detail.lines[0].childRevisionId,sfg1);
  await assert.rejects(()=>admin(counter,{action:'PLAN_SOURCE',selection:'[]',...scope}),/HF132_ACCESS_DENIED/);
