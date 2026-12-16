@@ -26,9 +26,15 @@ BEGIN
  definition:=replace(definition,$old$p->>'number'!~'^[1-9][0-9]{11}$'$old$,$new$p->>'number'!~'^[1-9][0-9]{11}([0-9]{2})?$'$new$);
  definition:=replace(definition,$old$length(draft_doc->>'ewayBillNo')>12$old$,$new$length(draft_doc->>'ewayBillNo')>14$new$);
  definition:=replace(definition,$old$draft_doc->>'ewayBillNo'!~'^[0-9]{12}$'$old$,$new$draft_doc->>'ewayBillNo'!~'^([0-9]{12}|[1-9][0-9]{13})$'$new$);
+ definition:=replace(definition,$old$||' '||coalesce(d.record->'document'->>'ewayBillNo','')||' '||coalesce(ew.numbers,'')))>0$old$,$new$))>0
+    OR CASE WHEN btrim(p->>'query')~'^[0-9]{12}([0-9]{2})?$'
+       THEN btrim(p->>'query')=d.record->'document'->>'ewayBillNo'
+         OR btrim(p->>'query')=ANY(string_to_array(ew.numbers,' '))
+       ELSE position(p->>'query' IN coalesce(d.record->'document'->>'ewayBillNo','')||' '||coalesce(ew.numbers,''))>0
+       END$new$);
  EXECUTE definition;
  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=fn AND pg_get_userbyid(proowner)=current_user
- AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='6265a5d35d44ba27bb1d726dd0c73a2f45571ef63caa49717b238a3c3f5ff205')
+ AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='5c851d09b1b8ae881a8e170db783803fb4699b14fc2cb8409d9b4edecce44f8c')
  THEN RAISE EXCEPTION 'HF188_READBACK_DENIED'; END IF;
 END $patch$;
 RESET ROLE;

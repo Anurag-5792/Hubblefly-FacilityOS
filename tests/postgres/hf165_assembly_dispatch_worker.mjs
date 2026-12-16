@@ -311,7 +311,10 @@ try{
   assert.equal(cancelled.after.sequence,3);assert.equal(cancelled.after.rootId,external.requestId);
   await assert.rejects(()=>admin(owner,{...extend,previousId:cancel.requestId,requestId:randomUUID()}),/HF176_EVENT_STALE/);
   for(const query of [external.number,correction.number]){
-   const h=(await admin(owner,{...lookup,query})).rows[0].record;
+   const matches=await admin(owner,{...lookup,query});
+   assert.equal(matches.rows.length,1);
+   assert.equal(matches.rows[0].code,code);
+   const h=matches.rows[0].record;
    assert.deepEqual(h.ewayHistory,[fresh.eway,corrected.after,extended.after,cancelled.after]);
    assert.deepEqual(h.eway,cancelled.after);assert.deepEqual(h.document,receipt.document);
    assert.deepEqual(h.challan,posted.challan);assert.deepEqual(h.picks,receipt.picks);
@@ -337,9 +340,15 @@ try{
  const trialCode='SYNTHETIC-187',trialDoc={...order,documentNumber:'TEST-187',consignorGstin:'06AAFCD5862R017',consigneeGstin:'24AAFCD5862R005'};
  const start=await balances(owner);
  const paper={...order,documentNumber:'PAPER-188',ewayBillDate:'2026-10-02',ewayBillNo:'72345678901234'};
+ const checkBill=async query=>(await admin(owner,{...scope,action:'DISPATCH_DRAFT_LIST',query,offset:'0'})).rows.map(row=>row.code);
+ assert.deepEqual(await checkBill('833456789012'),['AUTO-167-2']);
+ assert.deepEqual(await checkBill('83345678901234'),['AUTO-167-1']);
+ assert.deepEqual(await checkBill('83345678'),['AUTO-167-1','AUTO-167-2']);
  const paperRequest={...save(paper),code:'PAPER-188'};
  const paperSaved=await admin(owner,paperRequest);
  assert.equal(paperSaved.after.document.ewayBillNo,paper.ewayBillNo);
+ assert.deepEqual(await checkBill(paper.ewayBillNo),['PAPER-188']);
+ assert.deepEqual(await checkBill(paper.ewayBillNo.slice(0,12)),[]);
  assert.deepEqual(await admin(owner,paperRequest),paperSaved);
  assert.deepEqual(await balances(owner),start);
  await admin(owner,{...save(trialDoc),code:trialCode});

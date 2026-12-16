@@ -21,7 +21,7 @@ DECLARE
  definition text;
 BEGIN
  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=fn AND pg_get_userbyid(proowner)=current_user
- AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='6265a5d35d44ba27bb1d726dd0c73a2f45571ef63caa49717b238a3c3f5ff205') THEN RAISE EXCEPTION 'HF188_BASELINE_DENIED'; END IF;
+ AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='5c851d09b1b8ae881a8e170db783803fb4699b14fc2cb8409d9b4edecce44f8c') THEN RAISE EXCEPTION 'HF188_BASELINE_DENIED'; END IF;
 
  LOCK TABLE hft_phase1.operation IN SHARE MODE;
  IF EXISTS(SELECT FROM hft_phase1.operation o WHERE
@@ -32,6 +32,12 @@ BEGIN
  definition:=replace(definition,$old$p->>'number'!~'^[1-9][0-9]{11}([0-9]{2})?$'$old$,$new$p->>'number'!~'^[1-9][0-9]{11}$'$new$);
  definition:=replace(definition,$old$length(draft_doc->>'ewayBillNo')>14$old$,$new$length(draft_doc->>'ewayBillNo')>12$new$);
  definition:=replace(definition,$old$draft_doc->>'ewayBillNo'!~'^([0-9]{12}|[1-9][0-9]{13})$'$old$,$new$draft_doc->>'ewayBillNo'!~'^[0-9]{12}$'$new$);
+ definition:=replace(definition,$old$))>0
+    OR CASE WHEN btrim(p->>'query')~'^[0-9]{12}([0-9]{2})?$'
+       THEN btrim(p->>'query')=d.record->'document'->>'ewayBillNo'
+         OR btrim(p->>'query')=ANY(string_to_array(ew.numbers,' '))
+       ELSE position(p->>'query' IN coalesce(d.record->'document'->>'ewayBillNo','')||' '||coalesce(ew.numbers,''))>0
+       END$old$,$new$||' '||coalesce(d.record->'document'->>'ewayBillNo','')||' '||coalesce(ew.numbers,'')))>0$new$);
  EXECUTE definition;
  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=fn AND pg_get_userbyid(proowner)=current_user
  AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='86c6f41b8af4ce7ca438144b693cc4686ada2bc831110dc7185357dab4baf9dd')
