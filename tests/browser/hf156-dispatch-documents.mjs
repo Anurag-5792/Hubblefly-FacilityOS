@@ -1,5 +1,7 @@
 /** Mounted Next/Chromium employee account and real HTTP deny tests. No live credentials or provider session. */
 import QRCode from 'qrcode';
+import sharp from 'sharp';
+import jsQR from 'jsqr';
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -73,7 +75,7 @@ const mock='('+(()=>{
  }
  if(path.endsWith('/qr-media')&&['RESOLVE','REPRINT'].includes(p.action)){
   const code='HFTQ2-12345678-1234-4234-8234-123456789ab'+(p.code==='new-alias'||p.code.endsWith('d')?'d':'c');
-  return Response.json({state:p.action==='REPRINT'?'LABEL_REPRINTED':'LABEL_RESOLVED',kind:'SERIAL',code,legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.warehouseId,fields:{itemCode:'ITEM-A',productVersion:'STOCK',uom:'Nos',controlType:'BATCH_SERIAL',batchNo:'QR-LOT',serialNo:'QR-SERIAL'},stockChanged:false,qrDataUrl:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='});
+  return Response.json({state:p.action==='REPRINT'?'LABEL_REPRINTED':'LABEL_RESOLVED',kind:'SERIAL',code,legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.warehouseId,fields:{itemCode:'ITEM-A',productVersion:'STOCK',uom:'Nos',controlType:'BATCH_SERIAL',batchNo:'QR-LOT',serialNo:'QR-SERIAL'},stockChanged:false,qrDataUrl:window.__fixtureQR[code.slice(-1)]});
  }
  if(path.endsWith('/qr-media')&&p.action==='ISSUE_LABEL'){return Response.json({state:'LABEL_ISSUED',kind:'ITEM',code:'HFTQ2-12345678-1234-4234-8234-123456789abc',legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.warehouseId,fields:{itemCode:p.identity.itemCode,productVersion:p.identity.productVersion,uom:'Nos',controlType:'BATCH_SERIAL'},stockChanged:false,qrDataUrl:'data:image/png;base64,iVBORw0KGgo='});}
  if(window.__deny)return Response.json({state:'UNAVAILABLE',code:'HF101_SESSION_REQUIRED'},{status:401});
@@ -203,6 +205,11 @@ try{
  for(const path of ['/stores/inventory','/stores/receiving','/stores/grn','/stores/count'])assert.equal((await fetch(base+path,{method:'POST',redirect:'manual',body:'{}'})).status,503,path);
  for(const path of ['/api/hft/employee-master','/api/hft/governed-masters','/api/hft/stores/receive'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503,path);
  for(const path of ['/api/hft/employee-account','/api/hft/masters/catalog'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401,path);
+ const trialUrl=base+'/api/hft/eway-trial';
+ assert.equal((await fetch(trialUrl,{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:'{}'})).status,401);
+ assert.equal((await fetch(trialUrl,{method:'POST',headers:{Origin:'https://other.invalid','Content-Type':'application/json'},body:'{}'})).status,403);
+ assert.equal((await fetch(trialUrl)).status,503);
+ console.log('HF187_MIDDLEWARE=PASS only POST, same origin, employee session required');
  browser=spawn(chrome(),['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-allow-origins=*','--remote-debugging-port=0','--user-data-dir='+join(tmp,'chrome'),'about:blank'],{detached:true,stdio:'ignore'});
  const portFile=join(tmp,'chrome','DevToolsActivePort');await wait(async()=>Boolean((await readFile(portFile,'utf8')).trim()),'CHROME_START',30000);
  const port=Number((await readFile(portFile,'utf8')).split('\n')[0]);
@@ -840,7 +847,9 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:mockScript.identifier});
  const sharedMock=mock.replaceAll("sessionStorage.getItem('fixture.shared')==='1'","true");
  assert.notEqual(sharedMock,mock);
- await send('Page.addScriptToEvaluateOnNewDocument',{source:sharedMock});
+ const printId='HFTQ2-12345678-1234-4234-8234-123456789ab';
+ const images={c:await QRCode.toDataURL(printId+'c',{width:320,margin:4}),d:await QRCode.toDataURL(printId+'d',{width:320,margin:4})};
+ await send('Page.addScriptToEvaluateOnNewDocument',{source:'window.__fixtureQR='+JSON.stringify(images)+';'+sharedMock});
  await send('Page.navigate',{url:base+'/?fixture=shared'});
 
  await wait(()=>has('Welcome, Synthetic Shared'),'SHARED_DASHBOARD');
@@ -856,14 +865,38 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  assert.equal(await has('Revoke label'),false);assert.equal(await has('Item-version photographs'),false);
  assert.equal(await run("document.querySelector('[data-nav-path=\"/stores/identity\"]').tagName==='A'"),true);
  assert.equal(await run("Array.from(document.querySelectorAll('option')).some(o=>o.textContent==='FIX111 / SITE1 / WH1')"),true);
+ await wait(()=>has('Print size test'),'CALIBRATION_PREVIEW');
+ await setField('Label width','13');
+ await wait(()=>has('Allow at least 16 mm'),'PAPER_TOO_SMALL');
+ assert.equal(await run("!!document.querySelector('[data-hft-print]')"),false);
+ await setField('Label width','60');await setField('Printer profile name','Fixture printer');
+ await activate('Save printer profile');await wait(()=>has('Saved on this device'),'PAPER_PROFILE');
  await setField('Registered code or alias','old-alias');await activate('Resolve scan');await wait(()=>has('QR-SERIAL'),'QR_RESOLVED');
  await setField('Reason','Reprint fixture');await activate('Reprint registered label');await wait(()=>has('Download printable QR PNG'),'QR_PRINTABLE');
+ const checkLabel=async(width,height,last)=>{
+  await wait(()=>run("document.querySelector('[data-hft-print] img')?.naturalWidth==="+width*12+"&&document.querySelector('[data-hft-print] img')?.naturalHeight==="+height*12),'LABEL_IMAGE');
+  const uri=await run("document.querySelector('[data-hft-print] img').src");
+  const raw=await sharp(Buffer.from(uri.split(',')[1],'base64')).ensureAlpha().raw().toBuffer();
+  assert.equal(jsQR(new Uint8ClampedArray(raw),width*12,height*12)?.data,printId+last);
+  const pdf=await send('Page.printToPDF',{printBackground:true,preferCSSPageSize:true});
+  const bytes=Buffer.from(pdf.data,'base64').toString('latin1');
+  assert.equal((bytes.match(/\/Type\s*\/Page\b/g)||[]).length,1);
+  const media=/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/.exec(bytes);
+  assert.ok(media&&Math.abs(Number(media[1])*25.4/72-width)<1&&Math.abs(Number(media[2])*25.4/72-height)<1,'paper dimensions');
+ };
+ await checkLabel(60,30,'c');
+ await setField('Label width','25');await setField('Label height','25');
+ await checkLabel(25,25,'c');
+ await wait(()=>has('Only the QR fits'),'COMPACT_LABEL');
  await setField('Registered code or alias','new-alias');
  await wait(async()=>!(await has('Download printable QR PNG')),'QR_OLD_PRINT_CLEARED');
  await activate('Resolve scan');await wait(()=>has('HFTQ2-12345678-1234-4234-8234-123456789abd'),'QR_NEW_TARGET');
  await activate('Reprint registered label');
  await wait(()=>run("window.__calls.some(c=>c.action==='REPRINT'&&c.code.endsWith('abd'))"),'QR_SECOND_REPRINT');
  await wait(()=>has('Download printable QR PNG'),'QR_SECOND_READY');
+ await checkLabel(25,25,'d');
+ assert.equal(await run("window.__calls.filter(x=>x.action==='REPRINT').length"),2);
+ console.log('HF187_PRINTER=PASS two registered QR identities decoded, 60x30 and 25x25 mm PDFs, one page each, no extra issue');
  await activate('Clear / new line');await wait(()=>run(byCaption('Reprint registered label')+'.disabled'),'QR_PREVIOUS_TARGET_CLEARED');
  console.log('HF166_QR_REPRINT=PASS');
  console.log('HF150_SHARED_QR_UI=PASS; shared warehouse selection, label controls, no administrative media controls');
