@@ -107,9 +107,17 @@ export async function executePhase1OnPool(pool:RoleSqlPool,a:Session,p:DirectCom
  }catch{throw Error('HF132_COMMIT_UNCONFIRMED_NO_RETRY');}
 }
 export async function phase1Direct(req:Request,e:Env,raw:unknown){
+ return dispatchOnSession(req,e,parsePhase1Command(raw));
+}
+// Internal journal only. The public phase1 command parser does not admit EWAY_TRIAL.
+export async function writeTrial(req:Request,e:Env,p:DirectCommand){
+ if(p.action!=='EWAY_TRIAL'||p.kind!=='EWAY_TRIAL')throw Error('HF187_INPUT_DENIED');
+ return dispatchOnSession(req,e,p);
+}
+async function dispatchOnSession(req:Request,e:Env,p:DirectCommand){
  if(!phase1DirectProfileAdmitted(e))throw Error('HF132_PROFILE_DENIED');
  assertEmployeeGatewayProfile(e);
- const a=readEmployeeSession(req,e),p=parsePhase1Command(raw),pwd=e.HFT_PHASE1_DIRECT_PG_PASSWORD??'';
+ const a=readEmployeeSession(req,e),pwd=e.HFT_PHASE1_DIRECT_PG_PASSWORD??'';
  if(pwd.length<16||pwd.length>4096||[e.HFT_EMPLOYEE_LOGIN_PG_PASSWORD,e.HFT_ROLE_PG_PASSWORD,e.HFT_STORES_PG_PASSWORD].includes(pwd))throw Error('HF132_CREDENTIAL_DENIED');
  const pool=warmPgPool('direct',{host:e.HFT_ROLE_PG_HOST,port:5432,database:e.HFT_ROLE_PG_DATABASE,user:login,password:pwd,ssl:{rejectUnauthorized:true,servername:e.HFT_ROLE_PG_HOST,ca:e.HFT_ROLE_PG_CA_PEM,minVersion:'TLSv1.2'},max:1,connectionTimeoutMillis:4000,statement_timeout:12000,allowExitOnIdle:true});
  return executePhase1OnPool(pool,a,p,async c=>{assertVerifiedLiveTls(c,e.HFT_ROLE_PG_HOST!,5432);await admitPhase1Catalog(c,e,{db:e.HFT_ROLE_PG_DATABASE!,oid:'16397',provider:true});});

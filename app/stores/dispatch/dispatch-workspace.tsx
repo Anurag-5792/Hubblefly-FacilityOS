@@ -208,7 +208,7 @@ export default function DispatchWorkspace(){
  {report&&params&&<DispatchReport key={'report:'+selected} scope={params} read={readDispatch} close={()=>showReport(false)} openInvoice={code=>{
   showReport(false);setFilter(code);setQuery(code);setOffset(0);setRefresh(n=>n+1);
  }}/>}
- {way&&params&&<WayPanel key={selected+way.code+way.record.revision} row={way} scope={params} canPost={canPost} busy={busy} close={()=>setWay(null)} save={recordWay}/>}
+ {way&&params&&<WayPanel reload={()=>{setWay(null);setRefresh(n=>n+1);}} key={selected+way.code+way.record.revision} row={way} scope={params} canPost={canPost} busy={busy} close={()=>setWay(null)} save={recordWay}/>}
  <WaySummary rows={rows} now={now} focus={focus} onFocus={setFocus}/>
  {canPost&&!editing&&<InvoiceIntake key={'intake:'+selected} disabled={disabled} onRead={readInvoice} lookup={lookup}/>}
  <div className={s.actions}>

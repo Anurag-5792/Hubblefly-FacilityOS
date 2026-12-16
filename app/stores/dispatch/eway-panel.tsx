@@ -2,10 +2,12 @@
 import {useEffect,useRef,useState} from 'react';
 import {checkReference,istNow,linkedReference,lockedSource,newRoute,prepareWayRequest,readWayResponse,wayStatus,type Route,type WayEvent,type LinkedWay,type WayRecord,type WayReference} from '../../../lib/hft/stores/eway';
 import {downloadWorkbook} from '../../masters/direct/workbook-download';
+import EwayTest from './eway-test';
+import type {TrialRecord} from '../../../lib/hft/stores/eway-clear';
 import css from './eway.module.css';
 import s from '../../administration.module.css';
 
-type Row={code:string;record:WayRecord&{challan?:{number:string}}};
+type Row={code:string;record:TrialRecord&{trialOwner?:boolean;challan?:{number:string}}};
 type Scope={hostEntity:string;hostSite:string;hostWarehouse:string};
 const stamp=(value:string)=>value.replace('T',' ');
 const display=(value:string)=>value.length===16?value+':00':value;
@@ -42,8 +44,8 @@ export function WayBadge({record:r,now}:{record:WayRecord;now:string}){
  const x=linkedReference(r),number=x?.number||r.document.ewayBillNo;
  return number||r.eway?<small className={due(r,now)||x?.event==='CANCEL'||r.eway&&!x?css.warn:css.sub}>EWB {number} · unverified<br/>{wayStatus(r,now)} {x&&' · '+stamp(x.validUntil)+' IST'}</small>:null;
 }
-type Props={row:Row;scope:Scope;busy:boolean;canPost:boolean;close:()=>void;save:(data:WayReference|WayEvent,id:string)=>Promise<void>};
-export default function WayPanel({row,scope,busy,canPost,close,save}:Props){
+type Props={reload:()=>void;row:Row;scope:Scope;busy:boolean;canPost:boolean;close:()=>void;save:(data:WayReference|WayEvent,id:string)=>Promise<void>};
+export default function WayPanel({row,scope,busy,canPost,close,save,reload}:Props){
  const r=row.record,d=r.document,x=linkedReference(r),irn=r.source?.irn??'',road=d.transportMode==='ROAD';
  const [route,set]=useState<Route>(()=>newRoute(d)),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);
  const [ref,setRef]=useState<WayReference>({number:d.ewayBillNo,issuedAt:'',validUntil:'',method:'ENTRY'});
@@ -91,7 +93,7 @@ export default function WayPanel({row,scope,busy,canPost,close,save}:Props){
    <p>{d.consignorName} → {d.consigneeName} · {d.transportMode}</p>
    <p>{d.consignorAddress} → {d.consigneeAddress}</p>
    {irn&&<small>IRN · {irn}</small>}{row.record.challan&&<small>Challan · {row.record.challan.number}</small>}</section>
-  {issue?<p className={css.warn}>{issue}</p>:x?<section className={css.saved}>
+  {issue?<p className={css.warn}>{issue}</p>:r.trial?null:x?<section className={css.saved}>
    <small>EXTERNAL REFERENCE · UNVERIFIED</small><h2>{x.number}</h2>
    <b>{wayStatus(r)}</b><p>Issued {stamp(x.issuedAt)} IST</p><p>Expiry {stamp(x.validUntil)} IST</p>
    <p>Recorded by {x.recordedBy} · {x.employer} · {x.method}</p>
@@ -136,6 +138,7 @@ export default function WayPanel({row,scope,busy,canPost,close,save}:Props){
     <button className={s.primary} type="button" disabled={busy||reading||!confirm} onClick={()=>void submit()}>{mode==='prepare'?'Download test JSON':busy?'Recording…':'Link to invoice'}</button>
    </>}
   </>}
+  {!issue&&<EwayTest {...{row,scope,route,busy,reload}} confirmed={mode==='prepare'&&confirm}/>}
  </dialog>;
 }
 

@@ -334,4 +334,31 @@ try{
  verifyHistoryGroups(await readAllHistory(),4);
  console.log('HF183_FINAL_HISTORY=PASS all four BUILD and SHIP workflows linked to their posting children');
 
+ const trialCode='SYNTHETIC-187',trialDoc={...order,documentNumber:'TEST-187',consignorGstin:'06AAFCD5862R017',consigneeGstin:'24AAFCD5862R005'};
+ const start=await balances(owner);
+ await admin(owner,{...save(trialDoc),code:trialCode});
+ const trialInv=await admin(owner,{...save({transition:'LOCK_INVOICE'},'1'),code:trialCode});
+ const marker={...scope,action:'EWAY_TRIAL',kind:'EWAY_TRIAL',code:trialCode,expectedVersion:'2',lockId:trialInv.after.invoice.lockId,phase:'GENERATING',number:'',reason:'',fingerprint:'a'.repeat(64),requestId:randomUUID(),previousId:''};
+ const write=(actor,p)=>executePhase1OnPool(adminPool,actor,p,c=>admitPhase1Catalog(c,env,target));
+ assert.throws(()=>parsePhase1Command(marker));
+ await assert.rejects(()=>write(other,marker),/DENIED/);
+ await assert.rejects(()=>write(owner,{...marker,lockId:randomUUID()}),/HF187_BINDING_DENIED/);
+ await assert.rejects(()=>write(owner,{...marker,phase:'GENERATED',number:'123456789013'}),/HF187_SEQUENCE_DENIED/);
+ const begun=await write(owner,marker);
+ assert.deepEqual(await write(owner,marker),begun);
+ await assert.rejects(()=>write(owner,{...marker,requestId:randomUUID()}),/HF187_SEQUENCE_DENIED/);
+ const number187='123456789013';
+ const sent={...marker,number:number187,phase:'GENERATED',previousId:begun.requestId,requestId:randomUUID()};
+ await write(owner,sent);
+ const closing={...sent,phase:'CANCELLING',reason:'DUPLICATE',previousId:sent.requestId,requestId:randomUUID()};
+ await assert.rejects(()=>write(owner,{...closing,number:'123456789014'}),/HF187_SEQUENCE_DENIED/);
+ await write(owner,closing);
+ await assert.rejects(()=>write(owner,{...closing,requestId:randomUUID()}),/HF187_SEQUENCE_DENIED/);
+ const end=await write(owner,{...closing,phase:'CANCELLED',previousId:closing.requestId,requestId:randomUUID()});
+ const trialRows=await admin(owner,{...scope,action:'DISPATCH_DRAFT_LIST',query:trialCode,offset:'0'});
+ assert.deepEqual(trialRows.rows[0].record.trial,end.after);
+ assert.equal(trialRows.rows[0].record.trialOwner,true);
+ assert.equal(trialRows.rows[0].record.eway,undefined);
+ assert.deepEqual(await balances(owner),start);
+ console.log('HF187_JOURNAL=PASS scoped owner, exclusive intent, replay, closed cancellation, independent readback, unchanged balances');
 }finally{await pool.end();await adminPool.end();await identity.end();}
