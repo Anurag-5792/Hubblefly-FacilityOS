@@ -21,7 +21,7 @@ DECLARE
  definition text;
 BEGIN
  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=fn AND pg_get_userbyid(proowner)=current_user
- AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='b2351333f7d3dc20bc3672f91ed23e245bdda8b3199c4c339659e4271cc08aee') THEN RAISE EXCEPTION 'HF188_BASELINE_DENIED'; END IF;
+ AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='86c6f41b8af4ce7ca438144b693cc4686ada2bc831110dc7185357dab4baf9dd') THEN RAISE EXCEPTION 'HF188_BASELINE_DENIED'; END IF;
  definition:=pg_get_functiondef(fn);
  definition:=replace(definition,$old$p->>'number'!~'^[1-9][0-9]{11}$'$old$,$new$p->>'number'!~'^[1-9][0-9]{11}([0-9]{2})?$'$new$);
  definition:=replace(definition,$old$length(draft_doc->>'ewayBillNo')>12$old$,$new$length(draft_doc->>'ewayBillNo')>14$new$);

@@ -21,7 +21,7 @@ DECLARE
  definition text;
 BEGIN
  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=fn AND pg_get_userbyid(proowner)=current_user
- AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='b2351333f7d3dc20bc3672f91ed23e245bdda8b3199c4c339659e4271cc08aee') THEN RAISE EXCEPTION 'HF188_BASELINE_DENIED'; END IF;
+ AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='6265a5d35d44ba27bb1d726dd0c73a2f45571ef63caa49717b238a3c3f5ff205') THEN RAISE EXCEPTION 'HF188_BASELINE_DENIED'; END IF;
 
  LOCK TABLE hft_phase1.operation IN SHARE MODE;
  IF EXISTS(SELECT FROM hft_phase1.operation o WHERE
