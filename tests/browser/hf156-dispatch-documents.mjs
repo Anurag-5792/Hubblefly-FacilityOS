@@ -206,7 +206,7 @@ try{
  for(const path of ['/api/hft/employee-master','/api/hft/governed-masters','/api/hft/stores/receive'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503,path);
  for(const path of ['/api/hft/employee-account','/api/hft/masters/catalog'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401,path);
  const trialUrl=base+'/api/hft/eway-trial';
- assert.equal((await fetch(trialUrl,{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:'{}'})).status,401);
+ assert.equal((await fetch(trialUrl,{method:'POST',headers:{Origin:'https://fixture.example.invalid','Content-Type':'application/json'},body:'{}'})).status,401);
  assert.equal((await fetch(trialUrl,{method:'POST',headers:{Origin:'https://other.invalid','Content-Type':'application/json'},body:'{}'})).status,403);
  assert.equal((await fetch(trialUrl)).status,503);
  console.log('HF187_MIDDLEWARE=PASS only POST, same origin, employee session required');

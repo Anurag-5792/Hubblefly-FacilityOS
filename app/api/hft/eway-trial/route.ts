@@ -9,7 +9,7 @@ const reply=(state:string,status:number)=>Response.json({state},{status,headers:
 export async function POST(req:Request){
  const env=process.env;
  if(!phase1DirectProfileAdmitted(env))return reply('DISABLED',503);
- if(req.headers.get('origin')!==new URL(req.url).origin||req.headers.get('content-type')!=='application/json')return reply('DENIED',403);
+ if(!env.HFT_PUBLIC_ORIGIN?.startsWith('https://')||req.headers.get('origin')!==env.HFT_PUBLIC_ORIGIN||req.headers.get('content-type')!=='application/json')return reply('DENIED',403);
  try{readEmployeeSession(req,env);}catch{return reply('DENIED',401);}
  try{
   const reader=req.body?.getReader();if(!reader)return reply('DENIED',400);
