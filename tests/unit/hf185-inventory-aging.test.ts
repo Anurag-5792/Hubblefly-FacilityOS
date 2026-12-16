@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {agingTotals,agingWorkbook,buildInventoryAging,initialAging,readInventoryAging,selectAging,type AgingRow} from '../../lib/hft/stores/inventory-aging.ts';
+import {agingTotals,agingWorkbook,buildInventoryAging,initialAging,readInventoryAging,selectAging} from '../../lib/hft/stores/inventory-aging.ts';
 import {checkPositions,type Position} from '../../lib/hft/stores/warehouse-statement.ts';
 import type {MovementOperation} from '../../lib/hft/stores/movement-ledger.ts';
 import {reviewWorkbookXml} from '../../lib/hft/masters/p3-xlsx-transfer.ts';
