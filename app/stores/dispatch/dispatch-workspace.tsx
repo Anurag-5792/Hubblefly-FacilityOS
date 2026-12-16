@@ -255,7 +255,7 @@ export default function DispatchWorkspace(){
    return <label key={k}>{titles[k]}{required?' *':''}
     {k==='transportMode'?<select required disabled={disabled} value={editor.document[k]==='NOT_DECIDED'?'':editor.document[k]} onChange={e=>field(k,e.target.value)}>
       <option value="">Choose transport mode</option>{['ROAD','RAIL','AIR','SHIP'].map(v=><option key={v}>{v}</option>)}</select>:
-     <input disabled={disabled} required={required} type={dates.includes(k)?'date':'text'} maxLength={k==='documentNumber'?16:documentFields[k]} value={editor.document[k]} onChange={e=>field(k,k.endsWith('Gstin')?e.target.value.toUpperCase():e.target.value)}/>}
+     <input disabled={disabled} required={required} type={dates.includes(k)?'date':'text'} maxLength={k==='ewayBillNo'?undefined:k==='documentNumber'?16:documentFields[k]} value={editor.document[k]} onChange={e=>field(k,k.endsWith('Gstin')?e.target.value.toUpperCase():e.target.value)}/>}
     </label>;
  })}</div>
  <div className={s.commandBar}><label>Find active item or SFG<input value={itemQuery} maxLength={80} onChange={e=>setItemQuery(e.target.value)}/></label><button type="button" disabled={disabled} onClick={()=>setItemSearch(itemQuery.trim())}>Find item</button></div>

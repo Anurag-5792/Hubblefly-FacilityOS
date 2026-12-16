@@ -93,7 +93,7 @@ export default function WayPanel({row,scope,busy,canPost,close,save,reload}:Prop
    {r.trialOwner&&d.documentNumber.startsWith('TEST-')&&<small>Test invoice lock · {r.invoice?.lockId}</small>}
    <p>{d.consignorName} → {d.consigneeName} · {d.transportMode}</p>
    <p>{d.consignorAddress} → {d.consigneeAddress}</p>
-   {irn&&<small>IRN · {irn}</small>}{row.record.challan&&<small>Challan · {row.record.challan.number}</small>}</section>
+   {irn?<small>IRN captured · unverified · {irn}</small>:<small>No IRN captured. Check the original invoice.</small>}{row.record.challan&&<small>Challan · {row.record.challan.number}</small>}</section>
   {issue?<p className={css.warn}>{issue}</p>:r.trial?null:x?<section className={css.saved}>
    <small>EXTERNAL REFERENCE · UNVERIFIED</small><h2>{x.number}</h2>
    <b>{wayStatus(r)}</b><p>Issued {stamp(x.issuedAt)} IST</p><p>Expiry {stamp(x.validUntil)} IST</p>
@@ -121,11 +121,11 @@ export default function WayPanel({row,scope,busy,canPost,close,save,reload}:Prop
     <p className={css.info}>This downloads test JSON for API review. Nothing is filed or sent. The file cannot accompany goods.</p>
    </>:canPost?<>
     <h3>Record an external bill</h3>
-    <p>Load a decoded JSON response or enter the number and both timestamps from the bill. All times are IST.</p>
+    <p>Load a decoded JSON response or enter the 12- or 14-digit number and both timestamps from the bill. All times are IST.</p>
     <label>Response JSON<input type="file" accept=".json,application/json" disabled={busy||reading} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void load(f);}}/></label>
     {ref.method==='JSON'&&<small>Invoice identity matched. Check the original bill before recording.</small>}
     <fieldset disabled={busy||reading} className={css.grid}>
-     <label>E-way bill number<input value={ref.number} maxLength={12} inputMode="numeric" readOnly={!!d.ewayBillNo} onChange={e=>edit('number',e.target.value)}/></label>
+     <label>E-way bill number<input value={ref.number} placeholder="12 or 14 digits" inputMode="numeric" readOnly={!!d.ewayBillNo} onChange={e=>edit('number',e.target.value)}/></label>
      <label>Issued at (IST)<input type="datetime-local" step="1" value={ref.issuedAt} onChange={e=>edit('issuedAt',display(e.target.value))}/></label>
      <label>Valid until (IST)<input type="datetime-local" step="1" value={ref.validUntil} onChange={e=>edit('validUntil',display(e.target.value))}/></label>
     </fieldset>
@@ -185,7 +185,7 @@ function WayHistory({current:x,row,save,busy,canPost}:Pick<Props,'row'|'save'|'b
     <h3>{update.event==='CORRECT'?'Correct recorded details':update.event==='EXTEND'?'Record later expiry':'Close this reference permanently'}</h3>
     <fieldset disabled={busy} className={css.grid}>
      {update.event==='CORRECT'&&<>
-      <label>Corrected number<input inputMode="numeric" maxLength={12} readOnly={!!d.ewayBillNo} value={update.number} onChange={e=>change({...update,number:e.target.value})}/></label>
+      <label>Corrected number<input inputMode="numeric" placeholder="12 or 14 digits" readOnly={!!d.ewayBillNo} value={update.number} onChange={e=>change({...update,number:e.target.value})}/></label>
       <label>Issue time (IST)<input type="datetime-local" step="1" value={update.issuedAt} onChange={e=>change({...update,issuedAt:display(e.target.value)})}/></label>
      </>}
      {update.event!=='CANCEL'&&<label>New expiry (IST)<input type="datetime-local" step="1" value={update.validUntil} onChange={e=>change({...update,validUntil:display(e.target.value)})}/></label>}

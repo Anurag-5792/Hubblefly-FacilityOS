@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {emptyDispatchDocument,emptyDispatchLine} from '../../lib/hft/stores/dispatch-document.ts';
-import {newRoute} from '../../lib/hft/stores/eway.ts';
+import {parseDispatchDocument,emptyDispatchDocument,emptyDispatchLine} from '../../lib/hft/stores/dispatch-document.ts';
+import {validWayNumber} from '../../lib/hft/stores/eway-number.ts';
+import {newRoute,readWayResponse} from '../../lib/hft/stores/eway.ts';
 import {compareStatus,generatedNumber,clearRequest,cancellationAck,cancelPayload,type TrialRecord,type Trial} from '../../lib/hft/stores/eway-clear.ts';
 import {runTrial} from '../../lib/hft/live/eway-trial.ts';
 
@@ -19,7 +20,7 @@ const route={...newRoute(document),distance:'300',vehicleType:'R',vehicle:'HR26A
 const lookup={EwbNumber:Number(n),EwbStatus:'GENERATED',DocumentType:'INV',DocumentDate:'02/01/2026',DocumentNumber:invoice.number,FromGstin:document.consignorGstin,UserGstin:document.consignorGstin,ToGstin:document.consigneeGstin,
  TotalInvoiceValue:'148.000',EwbDate:'02/01/2026 12:30:00 AM',ValidUpto:'30/12/2099 11:59:59 PM',Irn:irn};
 const gen={Irn:irn,govt_response:{Irn:irn,Success:'Y',Status:'GENERATED',EwbNo:Number(n)}};
-function sample(){
+function sample(bill=n){
  const record:TrialRecord&{trialOwner:boolean}={trialOwner:true,invoice,document,source:{irn},revision:2,state:'LOCKED'};
  const calls:string[]=[],writes:string[]=[];
  const read=async()=>({state:'DISPATCH_DRAFTS_VERIFIED',rows:[{code:invoice.code,record}],canPost:true});
@@ -35,16 +36,16 @@ function sample(){
   assert.equal(init?.redirect,'error');
   assert.ok(String(url).startsWith('https://api-sandbox.clear.in/einv/'));
   calls.push(init?.method+' '+String(url).split('/einv/')[1]);
-  if(init?.method==='GET')return Response.json({...lookup,Irn:record.source?.irn??null,EwbStatus:cancelled?'CANCELLED':'GENERATED'});
+  if(init?.method==='GET')return Response.json({...lookup,EwbNumber:Number(bill),Irn:record.source?.irn??null,EwbStatus:cancelled?'CANCELLED':'GENERATED'});
   if(String(url).endsWith('/cancel')){
    cancelled=true;
-   return Response.json({ewbStatus:'CANCELLED',ewbNumber:Number(n),gstin:document.consignorGstin,irn,errorDetails:null});
+   return Response.json({ewbStatus:'CANCELLED',ewbNumber:Number(bill),gstin:document.consignorGstin,irn,errorDetails:null});
   }
   const body=JSON.parse(String(init?.body));
   assert.equal(body.length,1);
-  if(init?.method==='PUT')return Response.json([{ewb_status:'GENERATED',ewb_request:body[0],govt_response:{Success:'Y',Status:'GENERATED',EwbNo:n}}]);
+  if(init?.method==='PUT')return Response.json([{ewb_status:'GENERATED',ewb_request:body[0],govt_response:{Success:'Y',Status:'GENERATED',EwbNo:bill}}]);
   assert.equal(body[0].Irn,irn);
-  return Response.json([gen]);
+  return Response.json([{...gen,govt_response:{...gen.govt_response,EwbNo:Number(bill)}}]);
  };
  return {read,journal,record,send,calls,writes};
 }
@@ -123,5 +124,37 @@ test('no provider write without committed local intent or a matching current bil
  for(const bad of [Response.json({errorDetails:{}}),new Response('bad',{status:502}),Response.json({...lookup,DocumentNumber:'OTHER'})]){
   await assert.rejects(runTrial(cancel,env,read,journal,async()=>bad));
  }
+ assert.deepEqual(writes,['GENERATING','GENERATED']);
+});
+
+test('HF188 preserves the full bill across invoice entry, decoded response, request, lookup and cancellation',async()=>{
+ for(const bill of ['123456789012','12345678901234','99999999999999']){
+  const {read,journal,send,writes,calls,record}=sample(bill);
+  const paper={...document,movementReason:'Sale',placeOfSupply:'Gujarat',ewayBillDate:'2026-01-02',ewayBillNo:bill,lines:[{...document.lines[0],productVersion:'V1'}]};
+  assert.equal(parseDispatchDocument(paper).ewayBillNo,bill);
+  assert.equal(readWayResponse(JSON.stringify({Irn:irn,EwbNo:Number(bill),EwbDt:lookup.EwbDate,EwbValidTill:lookup.ValidUpto}),record).number,bill);
+  assert.equal((await runTrial(generate,env,read,journal,send)).status?.number,bill);
+  assert.equal(record.trial?.number,bill);
+  assert.equal(cancelPayload(bill,'DUPLICATE','Test duplicate').ewbNo,Number(bill));
+  if(bill.length===14)await assert.rejects(runTrial({...cancel,number:bill.slice(0,12)},env,read,journal,send));
+  assert.equal((await runTrial({...cancel,number:bill},env,read,journal,send)).status?.cancelled,true);
+  assert.deepEqual(writes,['GENERATING','GENERATED','CANCELLING','CANCELLED']);
+  assert.equal(calls.filter(x=>x.endsWith('ewb_number='+bill)).length,3);
+ }
+});
+test('HF188 recovery uses 14 digits, rejects partial or overlong values and cannot reissue',async()=>{
+ const bill='12345678901234';
+ const {read,journal,send,calls,writes,record}=sample(bill);
+ await assert.rejects(runTrial(generate,env,read,journal,async()=>{throw Error('reply lost');}));
+ for(const bad of ['12345678901','1234567890123','123456789012345','01234567890123','1234567890123X',bill+'\n']){
+  assert.equal(validWayNumber(bad),false);
+  assert.throws(()=>cancelPayload(bad,'DUPLICATE','Test duplicate'));
+  assert.throws(()=>generatedNumber(record,[{...gen,govt_response:{...gen.govt_response,EwbNo:bad}}]));
+  await assert.rejects(runTrial({...input,operation:'CHECK',number:bad},env,read,journal,send));
+ }
+ assert.deepEqual(calls,[]);
+ assert.equal((await runTrial({...input,operation:'CHECK',number:bill},env,read,journal,send)).status?.number,bill);
+ await assert.rejects(runTrial(generate,env,read,journal,send));
+ assert.deepEqual(calls,['GET v1/ewaybill/sync?ewb_number='+bill]);
  assert.deepEqual(writes,['GENERATING','GENERATED']);
 });

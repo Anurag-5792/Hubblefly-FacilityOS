@@ -1,3 +1,4 @@
+import {validWayNumber} from '../stores/eway-number.ts';
 import {parseSpecifications} from '../masters/item-specification.ts';
 import {object,exactKeys,identifier} from '../roles/role-assignment.ts';
 import {parseQuantity} from '../domain/quantity.ts';
@@ -58,7 +59,7 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
   const stamp=/^20\d{2}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
   if(x.kind!==action||!uuid.test(x.requestId)||!uuid.test(x.lockId)||!uuid.test(x.previousId)||identifier(x.code)!==x.code||
      !/^[1-9]\d{0,6}$/.test(x.expectedVersion)||!['CORRECT','EXTEND','CANCEL'].includes(x.event)||
-     x.reason.trim().length<5||x.reference.trim().length<2||!/^[1-9]\d{11}$/.test(x.number)||!stamp.test(x.issuedAt)||!stamp.test(x.validUntil))
+     x.reason.trim().length<5||x.reference.trim().length<2||!validWayNumber(x.number)||!stamp.test(x.issuedAt)||!stamp.test(x.validUntil))
     throw Error('HF132_INPUT_DENIED');
   return x;
  }
@@ -71,7 +72,7 @@ export function parsePhase1Command(raw:unknown):DirectCommand{
   if(x.kind!=='DISPATCH_EWAY'||!uuid.test(x.requestId)||!uuid.test(x.lockId)||identifier(x.code)!==x.code||
     !/^[1-9]\d{0,6}$/.test(x.expectedVersion)||!/^(?:[\da-f]{64})?$/.test(x.irn)||
     !/^[A-Za-z0-9][A-Za-z0-9/-]{0,15}$/.test(x.invoiceNumber)||!/^20\d\d-\d\d-\d\d$/.test(x.invoiceDate)||
-    !/^[1-9]\d{11}$/.test(x.number)||!stamp.test(x.issuedAt)||!stamp.test(x.validUntil)||
+    !validWayNumber(x.number)||!stamp.test(x.issuedAt)||!stamp.test(x.validUntil)||
     !['JSON','ENTRY'].includes(x.method))throw Error('HF132_INPUT_DENIED');
   return x;
  }

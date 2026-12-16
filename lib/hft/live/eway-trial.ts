@@ -1,3 +1,4 @@
+import {validWayNumber} from '../stores/eway-number.ts';
 import {createHash,randomUUID} from 'node:crypto';
 import {lockedSource,newRoute,linkedReference,type Route} from '../stores/eway.ts';
 import {clearRequest,compareStatus,cancelPayload,generatedNumber,cancellationAck,synthetic,type Reason,type Trial,type TrialRecord} from '../stores/eway-clear.ts';
@@ -9,7 +10,6 @@ type Command=Record<string,string>;
 type Access=(command:Command)=>Promise<Record<string,unknown>>;
 type Row={code:string;record:TrialRecord&{trialOwner?:boolean}};
 const origin='https://api-sandbox.clear.in/einv/';
-const bill=/^[1-9]\d{11}$/;
 const deny=():never=>{throw Error('HF187_DENIED');};
 export async function runTrial(input:UserInput,env:Env,read:Access,journal:Access,send:typeof fetch=fetch){
  const {hostEntity,hostSite,hostWarehouse,code,lockId,revision,operation,number='',reason,remark,route}=input;
@@ -53,7 +53,7 @@ export async function runTrial(input:UserInput,env:Env,read:Access,journal:Acces
   last=value;
  }
  async function check(n:string){
-  if(!bill.test(n))return deny();
+  if(!validWayNumber(n))return deny();
   const raw=await request('v1/ewaybill/sync?ewb_number='+n,'GET');
   return compareStatus(r,raw,n);
  }
@@ -70,7 +70,7 @@ export async function runTrial(input:UserInput,env:Env,read:Access,journal:Acces
   return {state:'SANDBOX',status};
  }
  const existing=linkedReference(r)?.number||r.document.ewayBillNo;
- if(!bill.test(number)||number!==(last?.phase==='GENERATING'?number:last?.number||existing))return deny();
+ if(!validWayNumber(number)||number!==(last?.phase==='GENERATING'?number:last?.number||existing))return deny();
  if(operation==='CHECK'){
   const status=await check(number);
   // Recover an ambiguous acknowledgement with an identity-bound read only.

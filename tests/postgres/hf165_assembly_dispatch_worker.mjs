@@ -279,7 +279,7 @@ try{
   const extra=linkEway(code,receipt.invoice);
   await assert.rejects(()=>admin(owner,extra),/HF174_EWAY_DUPLICATE/);
   const snapshot=await balances(owner);
-  const external={...extra,number:'93345678901'+index};
+  const external={...extra,number:index===2?'93345678901234':'93345678901'+index};
   assert.deepEqual(await admin(other,external),await admin(other,external));
   assert.deepEqual(await balances(owner),snapshot);
   const fresh=(await admin(owner,{...lookup,query:external.number})).rows[0].record;
@@ -290,7 +290,7 @@ try{
   assert.deepEqual((await admin(owner,{...lookup,query:payload.documentNumber})).rows,byNumber.rows);
   const correction={action:'DISPATCH_EWAY_EVENT',kind:'DISPATCH_EWAY_EVENT',...scope,code,lockId:receipt.invoice.lockId,
    requestId:randomUUID(),previousId:external.requestId,expectedVersion:'3',event:'CORRECT',reference:'Accounts test record',reason:'Wrong number in entry',
-   issuedAt:external.issuedAt,validUntil:external.validUntil,number:'83345678901'+index};
+   issuedAt:external.issuedAt,validUntil:external.validUntil,number:index===1?'83345678901234':'83345678901'+index};
   assert.throws(()=>admin(owner,{...correction,reason:''}));
   await assert.rejects(()=>admin(other,{...correction,hostWarehouse:'HF141-WH'}),/HF132_ACCESS_DENIED/);
   await assert.rejects(()=>admin(owner,{...correction,number:extra.number}),/HF174_EWAY_DUPLICATE/);
@@ -336,6 +336,12 @@ try{
 
  const trialCode='SYNTHETIC-187',trialDoc={...order,documentNumber:'TEST-187',consignorGstin:'06AAFCD5862R017',consigneeGstin:'24AAFCD5862R005'};
  const start=await balances(owner);
+ const paper={...order,documentNumber:'PAPER-188',ewayBillDate:'2026-10-02',ewayBillNo:'72345678901234'};
+ const paperRequest={...save(paper),code:'PAPER-188'};
+ const paperSaved=await admin(owner,paperRequest);
+ assert.equal(paperSaved.after.document.ewayBillNo,paper.ewayBillNo);
+ assert.deepEqual(await admin(owner,paperRequest),paperSaved);
+ assert.deepEqual(await balances(owner),start);
  await admin(owner,{...save(trialDoc),code:trialCode});
  const trialInv=await admin(owner,{...save({transition:'LOCK_INVOICE'},'1'),code:trialCode});
  const marker={...scope,action:'EWAY_TRIAL',kind:'EWAY_TRIAL',code:trialCode,expectedVersion:'2',lockId:trialInv.after.invoice.lockId,phase:'GENERATING',number:'',reason:'',fingerprint:'a'.repeat(64),requestId:randomUUID(),previousId:''};
@@ -347,8 +353,11 @@ try{
  const begun=await write(owner,marker);
  assert.deepEqual(await write(owner,marker),begun);
  await assert.rejects(()=>write(owner,{...marker,requestId:randomUUID()}),/HF187_SEQUENCE_DENIED/);
- const number187='123456789013';
+ const number187='12345678901357';
  const sent={...marker,number:number187,phase:'GENERATED',previousId:begun.requestId,requestId:randomUUID()};
+ for(const number of ['12345678901','1234567890123','123456789012345','01234567890123','1234567890123A']){
+  await assert.rejects(()=>write(owner,{...sent,number}),/HF187_INPUT_DENIED/);
+ }
  await write(owner,sent);
  const closing={...sent,phase:'CANCELLING',reason:'DUPLICATE',previousId:sent.requestId,requestId:randomUUID()};
  await assert.rejects(()=>write(owner,{...closing,number:'123456789014'}),/HF187_SEQUENCE_DENIED/);

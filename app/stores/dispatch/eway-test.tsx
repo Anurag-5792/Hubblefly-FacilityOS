@@ -1,4 +1,5 @@
 'use client';
+import {validWayNumber} from '../../../lib/hft/stores/eway-number';
 import {useRef,useState} from 'react';
 import {clearRequest,cancelPayload,compareStatus,reasons,synthetic,type Reason,type TrialRecord} from '../../../lib/hft/stores/eway-clear';
 import {linkedReference,type Route} from '../../../lib/hft/stores/eway';
@@ -62,8 +63,8 @@ export default function EwayTest({row,scope,route,confirmed,busy,reload}:Props){
    {ready&&generating&&<p>Check the route above and confirm the details. Only synthetic data may be sent to Clear.</p>}
    {!ready?<button type="button" onClick={()=>void run('READY')}>Check test setup</button>:<>
     {generating&&<button type="button" disabled={!confirmed} onClick={()=>void run('GENERATE')}>Generate sandbox bill</button>}
-    {trial?.phase==='GENERATING'&&<label>Recover using the bill number from Clear<input inputMode="numeric" maxLength={12} value={recovery} onChange={e=>enter(e.target.value)}/></label>}
-    {!generating&&<button type="button" disabled={!/^[1-9]\d{11}$/.test(number||recovery)} onClick={()=>void run('CHECK')}>Check sandbox status</button>}
+    {trial?.phase==='GENERATING'&&<label>Recover using the bill number from Clear<input inputMode="numeric" placeholder="12 or 14 digits" value={recovery} onChange={e=>enter(e.target.value)}/></label>}
+    {!generating&&<button type="button" disabled={!validWayNumber(number||recovery)} onClick={()=>void run('CHECK')}>Check sandbox status</button>}
     {trial?.phase==='GENERATED'&&<>
      <label>Cancellation reason<select value={reason} onChange={e=>{choose(e.target.value as Reason);approve(false);}}>
       <option value="">Select reason</option>{Object.entries(reasons).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label>

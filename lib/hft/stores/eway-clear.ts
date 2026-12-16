@@ -1,3 +1,4 @@
+import {validWayNumber} from './eway-number.ts';
 import {valueLine,freightPaise} from './challan.ts';
 import {prepareWayRequest,istNow,checkReference,linkedReference,type WayRecord,type Route} from './eway.ts';
 
@@ -8,7 +9,7 @@ export type TrialRecord=WayRecord&{trial?:Trial};
 export const synthetic=(r:WayRecord)=>/^TEST-[A-Z0-9-]{1,11}$/.test(r.document.documentNumber)
  &&r.document.consignorGstin==='06AAFCD5862R017'&&r.document.consigneeGstin==='24AAFCD5862R005';
 export function cancelPayload(number:string,reason:Reason,remark:string){
- if(!/^[1-9]\d{11}$/.test(number)||!Object.hasOwn(reasons,reason)||typeof remark!=='string'||!/^[\x20-\x7e]{5,100}$/.test(remark.trim()))
+ if(!validWayNumber(number)||!Object.hasOwn(reasons,reason)||typeof remark!=='string'||!/^[\x20-\x7e]{5,100}$/.test(remark.trim()))
   throw Error('Choose a reason and enter 5 to 100 plain-text characters.');
  return {ewbNo:Number(number),cancelRsnCode:reason,cancelRmrk:remark.trim()};
 }
@@ -75,12 +76,12 @@ export function generatedNumber(r:WayRecord,data:unknown){
     object(q.SellerDtls).Gstin!==r.document.consignorGstin||object(q.BuyerDtls).Gstin!==r.document.consigneeGstin)throw Error('Invoice mismatch.');
  }
  const n=single(g,'EwbNo','EwbNumber');
- if(!/^[1-9]\d{11}$/.test(n))throw Error('No usable bill number.');
+ if(!validWayNumber(n))throw Error('No usable bill number.');
  return n;
 }
 export function cancellationAck(r:WayRecord,n:string,v:unknown){
  const x=object(v);
- if(x.ewbStatus!=='CANCELLED'||x.gstin!==r.document.consignorGstin||single(x,'ewbNumber','ewbNo')!==n||
+ if(!validWayNumber(n)||x.ewbStatus!=='CANCELLED'||x.gstin!==r.document.consignorGstin||single(x,'ewbNumber','ewbNo')!==n||
    (x.irn??'')!==(r.source?.irn??''))throw Error('Cancellation acknowledgement does not match.');
 }
 function money(v:unknown){

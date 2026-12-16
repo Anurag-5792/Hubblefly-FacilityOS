@@ -1,3 +1,4 @@
+import {validWayNumber} from './eway-number.ts';
 import type {DispatchDocument} from './dispatch-document.ts';
 import {freightPaise,valueLine,type InvoiceLink} from './challan.ts';
 
@@ -26,7 +27,7 @@ export function lockedSource(r:WayRecord,code:string,scope:{hostEntity:string;ho
 }
 export function checkReference(r:WayRecord,x:WayReference,now=istNow()){
  if(!r.invoice||r.state==='DRAFT'||r.document.documentType!=='TAX_INVOICE')return 'Lock the outward tax invoice first.';
- if(!/^[1-9]\d{11}$/.test(x.number))return 'Enter the 12-digit e-way bill number.';
+ if(!validWayNumber(x.number))return 'Enter a 12- or 14-digit e-way bill number.';
  if(!validStamp(x.issuedAt)||!validStamp(x.validUntil))return 'Enter both dates and times in IST.';
  if(x.issuedAt<r.invoice.date||x.issuedAt>now)return 'Check the issue time against the invoice date and current time.';
  if(x.validUntil<=x.issuedAt)return 'The validity must end after the issue time.';
