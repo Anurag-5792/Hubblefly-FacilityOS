@@ -206,9 +206,11 @@ try{
  assert.equal(trace[0].total,26778n);
  assert.equal(selectEntries(trace,{...noFilter,term:'SFG-165',by:'serial'}).length,1);
  const sheets=dispatchSheets(trace,scope,at,noFilter);
- assert.deepEqual(sheets.slice(1).map(sheet=>sheet.rows.length),[2,3,3]);
+ assert.deepEqual(sheets.slice(1).map(sheet=>sheet.rows.length),[2,3,3,2]);
  assert.equal(sheets[1].rows[1][24],'0.00');
  assert.equal(sheets[3].rows[2][7],'LOT-138');
+ assert.equal(sheets[4].rows[1][16],'Matched');
+ assert.equal(sheets[4].rows[1][18],'NOT SUBMITTED BY HFT-OS');
  console.log('HF175_NATIVE_TRACE=PASS real stock movements joined to one invoice and Accounts value');
  assert.equal(dispatched.eway.number,'123456789012');assert.equal(dispatched.document.ewayBillNo,'');
  assert.equal(dispatched.eway.lockId,sourceInvoice.lockId);
