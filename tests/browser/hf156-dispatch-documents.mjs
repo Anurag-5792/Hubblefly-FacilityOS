@@ -729,8 +729,16 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
  await send('Emulation.clearDeviceMetricsOverride');
  await activate('Close statement');await wait(()=>run("!document.querySelector('dialog[open]')"),'HF180_CLOSE');
+ await activate('Stock age & inactivity');await wait(()=>has('105 of 105'),'HF185_ALL');
+ await pickField('Age bucket','Unknown');await wait(()=>has('104 of 105'),'HF185_UNKNOWN');
+ await pickField('Match by','Serial');await setField('Exact Serial','SN-105');await wait(()=>has('FIXTURE-105'),'HF185_EXACT');
+ await verifyExport(byCaption('Export aging statement'));
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(180);
+ assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
+ await send('Emulation.clearDeviceMetricsOverride');await activate('Close report');await wait(()=>run("!document.querySelector('dialog[open]')"),'HF185_CLOSE');
  assert.equal(await run("window.__calls.some(x=>['ISSUE','RECEIVE','OPENING','RETURN','COUNT','TRANSFER','RECONCILE_COUNT'].includes(x.action))"),false);
  console.log('HF180_STOCK_UI=PASS 105 accounts, double read, exact serial, excluded batch conflict, Excel, mobile and no writes');
+ console.log('HF185_AGING_UI=PASS all accounts, unknown bucket, exact serial, all-page Excel, mobile and no writes');
  for(const view of ['issue','invoices&start=inward','balances']){
   await send('Page.navigate',{url:base+'/stores/direct?view='+view+'&qa181=1'});
   await wait(()=>dispatchButton('Find by make or rating'),'HF181_READY_'+view);
