@@ -20,6 +20,7 @@ import MasterWorkbook from '../../masters/direct/master-workbook';
 import {downloadWorkbook} from '../../masters/direct/workbook-download';
 import WarehouseReport from './warehouse-report';
 import InventoryAgingReport from './inventory-aging-report';
+import StockReplayReport from './stock-replay-report';
 import MovementReport from './movement-report';
 type Scope={legalEntityId:string;siteId:string;warehouseId:string;roles:string[]};
 type Account={accountId:string;code:string;description:string|null;productVersion:string;uom:string;tracking:string;locationId:string;batch:string;serial:string;bucket:string;condition:string;custodianEmployeeId:string;custodianHomeEntity:string|null;quantityMicro:string;reservedMicro:string;accountVersion:string;serialState:string|null;serialWarehouseId:string|null;serialRegistryVersion:string|null};
@@ -129,6 +130,7 @@ function DirectInventoryWorkspace(){
  {tab==='BALANCES'&&params&&<div className={s.actions}>
   <WarehouseReport key={selected} scope={params} read={post} disabled={disable}/>
   <InventoryAgingReport key={selected+':aging'} scope={params} read={post} disabled={disable}/>
+  <StockReplayReport key={selected+':replay'} scope={params} read={post} disabled={disable}/>
   {finder&&!editor&&<ItemFinder key={selected+':balances'} scope={scope} initial={query} disabled={disable} balances choose={i=>{setQuery(i.code);setSearch(i.code);setAfter('');setLocationFilter('');setRefresh(x=>x+1);}}/>}
  </div>}
  {tab==='HISTORY'&&params&&<div className={s.actions}><MovementReport key={selected} scope={params} read={post} disabled={disable}/></div>}

@@ -21,6 +21,16 @@ const mock='('+(()=>{
  const path=typeof input==='string'?input:new URL(input.url).pathname;
  if(!['/api/hft/employee-account','/api/hft/masters/catalog','/api/hft/employee-master','/api/hft/governed-masters','/api/hft/phase1-direct','/api/hft/phase1-inventory','/api/hft/qr-media','/api/hft/settings/roles'].includes(path))return original(input,options);
  const p=JSON.parse(options.body);window.__calls.push({path,...p});
+ if(location.search.includes('qa186')&&path.endsWith('/phase1-inventory')){
+  const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+  const balances=Array.from({length:105},(_,i)=>{const n=i+1;return {accountId:id(2000+n),code:'REPLAY-'+n,description:'Replay stock fixture',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',locationId:'BIN-R',batch:'LOT-R',serial:'SN-R'+n,bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',custodianHomeEntity:null,quantityMicro:'1000000',reservedMicro:'0',accountVersion:'1',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialRegistryVersion:'1',serialBatchNo:'LOT-R'};});
+  if(p.action==='BALANCES')return Response.json({state:'BALANCES_VERIFIED',rows:balances.filter(x=>x.accountId>p.after).slice(0,101)});
+  if(p.action==='HISTORY'){const rows=balances.slice(0,104).map((a,i)=>{const n=i+1;return {requestId:id(n),action:'OPENING',actor:'qa186-subject',operatorId:'OWNER-A',recordedAt:'2026-12-16T00:00:00Z',result:{code:a.code,productVersion:a.productVersion,uom:a.uom,quantityMicro:'1000000',stockChanged:true,movements:[
+   {entryId:String(n*2-1),accountId:null,bucket:'EXTERNAL',location:null,deltaMicro:'-1000000',beforeVersion:null,afterVersion:null,beforeMicro:null,afterMicro:null},
+   {entryId:String(n*2),accountId:a.accountId,bucket:a.bucket,location:a.locationId,deltaMicro:'1000000',beforeVersion:null,afterVersion:n===101?'2':'1',beforeMicro:null,afterMicro:'1000000',warehouseId:'WH1'}]}};});
+   return Response.json({state:'HISTORY_VERIFIED',rows:rows.filter(x=>x.requestId>p.after).slice(0,101)});
+  }
+ }
  if(location.search.includes('qa183')&&path.endsWith('/phase1-inventory')&&p.action==='HISTORY'){
   const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
   const leg=(n,delta)=>({entryId:String(n),accountId:n%2?id(700+n):null,bucket:n%2?'AVAILABLE':'EXTERNAL',location:n%2?'BIN-1':null,deltaMicro:delta,beforeVersion:n%2?'1':null,afterVersion:n%2?'2':null,beforeMicro:n%2?'0':null,afterMicro:n%2?delta:null});
@@ -739,6 +749,19 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  assert.equal(await run("window.__calls.some(x=>['ISSUE','RECEIVE','OPENING','RETURN','COUNT','TRANSFER','RECONCILE_COUNT'].includes(x.action))"),false);
  console.log('HF180_STOCK_UI=PASS 105 accounts, double read, exact serial, excluded batch conflict, Excel, mobile and no writes');
  console.log('HF185_AGING_UI=PASS all accounts, unknown bucket, exact serial, all-page Excel, mobile and no writes');
+ await send('Page.navigate',{url:base+'/stores/direct?view=balances&qa186=1'});
+ await wait(()=>dispatchButton('Stock replay audit'),'HF186_READY');await activate('Stock replay audit');await wait(()=>has('105 of 105'),'HF186_ALL');
+ assert.equal(await run("window.__calls.filter(x=>x.action==='HISTORY'&&x.after==='00000000-0000-4000-8000-000000000100').length"),2);
+ await pickField('Replay status','Unknown');await wait(()=>has('1 of 105'),'HF186_UNKNOWN');
+ await pickField('Match by','Serial');await setField('Exact Serial','SN-R105');await wait(()=>has('REPLAY-105'),'HF186_EXACT');
+ await verifyExport(byCaption('Export replay audit'));
+ await pickField('Replay status','Check');await pickField('Match by','All fields');await setField('Find evidence','');await wait(()=>has('1 of 105'),'HF186_CHECK');
+ await run("document.querySelector('dialog[open] button[aria-expanded]').click()");await wait(()=>has('Replayed revision differs from current balance'),'HF186_GAP');
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(180);
+ assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
+ await send('Emulation.clearDeviceMetricsOverride');await activate('Close audit');await wait(()=>run("!document.querySelector('dialog[open]')"),'HF186_CLOSE');
+ assert.equal(await run("window.__calls.some(x=>['ISSUE','RECEIVE','OPENING','RETURN','COUNT','TRANSFER','RECONCILE_COUNT'].includes(x.action))"),false);
+ console.log('HF186_REPLAY_UI=PASS 105 accounts, two-page double read, matched/unknown/check, exact serial, Excel, mobile and no writes');
  for(const view of ['issue','invoices&start=inward','balances']){
   await send('Page.navigate',{url:base+'/stores/direct?view='+view+'&qa181=1'});
   await wait(()=>dispatchButton('Find by make or rating'),'HF181_READY_'+view);
