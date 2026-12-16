@@ -92,10 +92,10 @@ function money(v:unknown){
 // Comparing an uploaded file is local evidence only. It never creates an official status.
 export function compareStatus(r:WayRecord,data:unknown,expected:string,now=istNow()){
  const x=object(data),d=r.document,n=single(x,'EwbNumber','EwbNo'),irn=r.source?.irn??'';
- if(!r.invoice||n!==expected||!expected||x.DocumentType!=='INV'||x.DocumentNumber!==d.documentNumber||x.DocumentDate!==date(d.documentDate)
+ if(!r.invoice||r.invoice.number!==d.documentNumber||r.invoice.date!==d.documentDate||n!==expected||!expected||x.DocumentType!=='INV'||x.DocumentNumber!==d.documentNumber||x.DocumentDate!==date(d.documentDate)
   ||!d.consignorGstin||x.FromGstin!==d.consignorGstin||x.UserGstin!==d.consignorGstin||x.ToGstin!==(d.consigneeGstin||'URP')
   ||single(x,'Irn','IRN')!==irn)throw Error('Bill number, parties, document or IRN do not match the locked invoice.');
- if(x.RejectStatus==='Y'||(x.RejectStatus!=null&&x.RejectStatus!=='N')||!['GENERATED','CANCELLED'].includes(String(x.EwbStatus))
+ if(x.RejectStatus==='Y'||(x.RejectStatus!=null&&x.RejectStatus!=='N')||(x.EwbStatus!=='GENERATED'&&x.EwbStatus!=='CANCELLED')
   ||(x.EwbStatus==='GENERATED'&&x.CancelDate))throw Error('The provider did not return a usable bill status.');
  const total=d.lines.reduce((sum,line)=>{const v=valueLine(line,true);return sum+v.base+v.tax;},freightPaise(d));
  if(money(x.TotalInvoiceValue)!==total)throw Error('Invoice totals differ. Check tax and freight.');

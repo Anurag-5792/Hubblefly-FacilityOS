@@ -99,3 +99,29 @@ test('mismatched, ambiguous, rejected and expired responses never authorize canc
  await assert.rejects(runTrial(cancel,env,read,journal,async()=>Response.json({...lookup,ValidUpto:'02/01/2026 01:00:00 AM'})));
  assert.deepEqual(writes,['GENERATING','GENERATED']);
 });
+
+test('unsure cancellation is reconciled with a read, never a second POST',async()=>{
+ const {read,journal,send,writes}=sample();
+ await runTrial(generate,env,read,journal,send);
+ let sent=0;
+ const lost:typeof fetch=async(url,init)=>{
+  const response=await send(url,init);
+  if(init?.method==='POST'){sent++;throw Error('lost');}
+  return response;
+ };
+ await assert.rejects(runTrial(cancel,env,read,journal,lost));
+ await assert.rejects(runTrial(cancel,env,read,journal,lost));
+ assert.equal((await runTrial({...input,operation:'CHECK',number:n},env,read,journal,lost)).status?.cancelled,true);
+ assert.equal(sent,1);
+ assert.deepEqual(writes,['GENERATING','GENERATED','CANCELLING','CANCELLED']);
+});
+test('no provider write without committed local intent or a matching current bill',async()=>{
+ const {read,journal,send,calls,writes}=sample();
+ await assert.rejects(runTrial(generate,env,read,async()=>({state:'COMMITTED',durable:false}),send));
+ assert.equal(calls.length,0);
+ await runTrial(generate,env,read,journal,send);
+ for(const bad of [Response.json({errorDetails:{}}),new Response('bad',{status:502}),Response.json({...lookup,DocumentNumber:'OTHER'})]){
+  await assert.rejects(runTrial(cancel,env,read,journal,async()=>bad));
+ }
+ assert.deepEqual(writes,['GENERATING','GENERATED']);
+});

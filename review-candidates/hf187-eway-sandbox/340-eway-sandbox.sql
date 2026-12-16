@@ -50,7 +50,7 @@ BEGIN
     OR draft_doc->'document'->>'consigneeGstin' IS DISTINCT FROM '24AAFCD5862R005'
     OR coalesce(draft_doc->'document'->>'ewayBillNo','')<>''
     OR EXISTS(SELECT FROM hft_phase1.operation o WHERE o.result->>'kind'='DISPATCH_EWAY' AND o.result->'after'->>'lockId'=p->>'lockId')
-    OR EXISTS(SELECT FROM hft_phase1_inventory.dispatch_receipt_v1 v WHERE (v.host_entity,v.host_site,v.host_warehouse,v.code)=(he,hs,hw,code))
+    OR EXISTS(SELECT FROM hft_phase1_inventory.dispatch_receipt_v1 v WHERE (v.host_entity,v.host_site,v.host_warehouse,v.code)=(he,hs,hw,p->>'code'))
    THEN RAISE EXCEPTION 'HF187_BINDING_DENIED'; END IF;
   SELECT o.result->'after' INTO before_row FROM hft_phase1.operation o
    WHERE (o.host_entity,o.host_site,o.host_warehouse)=(he,hs,hw) AND o.result->>'code'=code
@@ -75,7 +75,7 @@ BEGIN
     ORDER BY (o.result->'after'->>'sequence')::int DESC LIMIT 1),'{}'::jsonb) ELSE '{}'::jsonb END||CASE WHEN ew.history$new$);
  EXECUTE definition;
  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=fn AND pg_get_userbyid(proowner)=current_user
- AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='f9e5085d71de2651304362f91b63b631def9d96441826fb4ff22036d7ea7f427')
+ AND prosecdef=true AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='86c6f41b8af4ce7ca438144b693cc4686ada2bc831110dc7185357dab4baf9dd')
  THEN RAISE EXCEPTION 'HF187_READBACK_DENIED'; END IF;
 END $patch$;
 RESET ROLE;

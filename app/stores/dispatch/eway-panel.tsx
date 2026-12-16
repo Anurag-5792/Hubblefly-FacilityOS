@@ -90,6 +90,7 @@ export default function WayPanel({row,scope,busy,canPost,close,save,reload}:Prop
   <header><div><small>DISPATCH · SINGAPORE TEST</small><h2>E-way bill</h2></div>
    <button type="button" onClick={close} disabled={busy}>Close</button></header>
   <section className={css.meta}><b>{d.documentNumber} · {d.documentDate}</b>
+   {r.trialOwner&&d.documentNumber.startsWith('TEST-')&&<small>Test invoice lock · {r.invoice?.lockId}</small>}
    <p>{d.consignorName} → {d.consigneeName} · {d.transportMode}</p>
    <p>{d.consignorAddress} → {d.consigneeAddress}</p>
    {irn&&<small>IRN · {irn}</small>}{row.record.challan&&<small>Challan · {row.record.challan.number}</small>}</section>

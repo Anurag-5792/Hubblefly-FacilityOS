@@ -31,8 +31,10 @@ export default function EwayTest({row,scope,route,confirmed,busy,reload}:Props){
   lock.current=true;setPending(true);show('');
   try{
    const n=number||recovery;
-   if(operation==='GENERATE')clearRequest(r,route,confirmed);
-   if(operation==='CANCEL')cancelPayload(n,reason as Reason,note);
+   try{
+    if(operation==='GENERATE')clearRequest(r,route,confirmed);
+    if(operation==='CANCEL')cancelPayload(n,reason as Reason,note);
+   }catch(e){show((e as Error).message);return;}
    const reply=await fetch('/api/hft/eway-trial',{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({...scope,operation,code:row.code,lockId:invoice.lockId,revision:r.revision,
      confirmed:operation==='GENERATE'?confirmed:operation==='CANCEL'?accept:operation==='CHECK',
@@ -57,6 +59,7 @@ export default function EwayTest({row,scope,route,confirmed,busy,reload}:Props){
   {trial&&<p>Sandbox history · {trial.phase} · {trial.number||'Number pending'} · {trial.recordedAt}</p>}
   {eligible&&!finished&&<fieldset className={css.grid} disabled={pending||busy}>
    <legend>Clear sandbox · synthetic data only</legend>
+   {ready&&generating&&<p>Check the route above and confirm the details. Only synthetic data may be sent to Clear.</p>}
    {!ready?<button type="button" onClick={()=>void run('READY')}>Check test setup</button>:<>
     {generating&&<button type="button" disabled={!confirmed} onClick={()=>void run('GENERATE')}>Generate sandbox bill</button>}
     {trial?.phase==='GENERATING'&&<label>Recover using the bill number from Clear<input inputMode="numeric" maxLength={12} value={recovery} onChange={e=>enter(e.target.value)}/></label>}
