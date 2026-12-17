@@ -7,7 +7,8 @@ export type OpeningObservation={
  location:string;date:string;tracking:string;batch:string;label:string;catalogueUnit:string;catalogueName:string;
  test:boolean;notes:string
 };
-export type MovementReference={sheet:'IN'|'Out'|'HFT';row:number;name:string;size:string;qty:string;unit:string;date:string;bin:string;possible:string;notes:string};
+export type MovementReference={sheet:'IN'|'Out'|'HFT';row:number;name:string;size:string;qty:string;unit:string;date:string;bin:string;possible:string;notes:string;
+ ownerUnit?:true;separateFrom?:number;position?:string;binType?:string};
 export type Variance={row:number;name:string;displayed:string;working:string;notes:string};
 export type PackEstimate={packRow:number;looseRow:number;piecesPerPack:number;verified:false};
 export type OpeningReview={schema:'OPENING_V1';opening:OpeningObservation[];movements:MovementReference[];variances:Variance[];comparableMatches:number;pack:PackEstimate|null;comparison?:Comparison};
@@ -60,9 +61,18 @@ export function validateOpening(v:OpeningReview){
      !r.name||!r.unit||!/^\d+(\.\d{1,6})?$/.test(r.qty)||typeof r.test!=='boolean')throw Error('Invalid count row.');
   seen.add('O'+r.row);
  }
+ const moves=new Map<string,MovementReference>();
  for(const m of v.movements){
   if(!m||!okRow(m.row)||!['IN','Out','HFT'].includes(m.sheet)||seen.has(m.sheet+m.row)||!strings(m,['name','size','qty','unit','date','bin','possible','notes']))throw Error('Invalid movement reference.');
+  if((m.ownerUnit!==undefined&&(m.ownerUnit!==true||!m.unit.trim()))||
+    (m.position!==undefined&&!strings(m,['position']))||(m.binType!==undefined&&!strings(m,['binType'])))throw Error('Invalid movement evidence.');
   seen.add(m.sheet+m.row);
+  moves.set(m.sheet+m.row,m);
+ }
+ for(const m of v.movements)if(m.separateFrom!==undefined){
+  const peer=moves.get(m.sheet+m.separateFrom);
+  if(!okRow(m.separateFrom)||m.sheet==='IN'||m.separateFrom===m.row||!peer||peer.separateFrom!==m.row||
+    peer.name!==m.name||peer.size!==m.size||peer.unit!==m.unit)throw Error('Invalid confirmation of separate issues.');
  }
  for(const x of v.variances)if(!x||!okRow(x.row)||!strings(x,['name','displayed','working','notes']))throw Error('Invalid comparison row.');
  packEstimate(v);

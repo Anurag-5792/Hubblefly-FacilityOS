@@ -119,7 +119,7 @@ export default function OpeningReview({scope}:{scope:ReviewScope}){
    {!length?<p className={css.note}>No rows match this filter.</p>:isMove?
    <table><thead><tr><th>Source</th><th>Item</th><th>Quantity</th><th>Possible count rows</th><th>Checks</th></tr></thead><tbody>
     {linked.slice(first,last).map(({m,id,status,focus,possible,matches,issues,related,otherRegister})=><tr key={id}>
-     <td>{id}<small>{m.date||'No recorded date'}</small></td><td>{m.name} {m.size}<small>Bin / box {m.bin}</small></td><td>{m.qty}<small>Suggested {m.unit}</small></td>
+     <td>{id}<small>{m.date||'No recorded date'}</small></td><td>{m.name} {m.size}<small>{m.binType||'Bin / box'} {m.bin}</small>{m.position&&<small>{m.position}</small>}</td><td>{m.qty}<small>{m.ownerUnit?'Confirmed':'Suggested'} {m.unit}</small></td>
      <td><b>{status}</b>{focus&&<small>Opening {focus.row} · {focus.code} · {focus.qty} {focus.unit}</small>}
       {!!possible.length&&<details><summary>Compare count rows ({possible.length})</summary>
        {possible.map(x=><div key={x.row} className={css.linked}><b>Opening {x.row} · S. No. {x.no}</b>

@@ -1,4 +1,5 @@
 import {observationStatus,variantChecks,type OpeningObservation,type MovementReference,type VerifiedReview} from './opening-review.ts';
+import {compareOpening} from './opening-comparison.ts';
 
 const clean=(s:string)=>s.trim().toLowerCase().replace(/\s+/g,' ');
 const label=(m:MovementReference)=>m.sheet+' '+m.row;
@@ -20,13 +21,18 @@ function candidates(m:MovementReference,all:Map<number,OpeningObservation>){
 }
 function movement(m:MovementReference,all:Map<number,OpeningObservation>){
  const possible=candidates(m,all),hasBin=present(m.bin);
- const matches=hasBin?possible.filter(x=>bin(x)===clean(m.bin)):[];
+ const matches=hasBin?possible.filter(x=>bin(x)===clean(m.bin)&&
+   (!m.binType||!present(m.binType)||clean(x.location.split('/').at(-2)??'')===clean(m.binType))):[];
  const focus=matches.length===1?matches[0]:!hasBin&&possible.length===1?possible[0]:undefined;
  const status=!possible.length?'No reliable link':hasBin&&!matches.length?'Bin differs':!focus?'Several possible rows':hasBin?'Bin clue':'Single candidate';
  const issues:string[]=[];
  if(!possible.length)issues.push('Check the source reference and any previous balance.');
  if(hasBin&&!matches.length&&possible.length)issues.push('The recorded bin or box differs from the available count references.');
  if(!hasBin)issues.push('No bin or box on movement.');
+ if(focus&&m.position&&m.position.split('/').some((p,i)=>{
+   const counted=focus.location.split('/')[i];
+   return present(p)&&counted&&present(counted)&&clean(p)!==clean(counted);
+ }))issues.push('Movement position differs from the count. Verify location before allocation.');
  if(!focus&&possible.length)issues.push('Confirm the actual count row or split using the issue record.');
  if(possible.some(x=>x.tracking.toUpperCase().includes('SERIAL')))issues.push('Confirm the actual serials and original batch.');
  if(focus&&clean(m.unit)!==clean(focus.unit))issues.push('Check unit on original document.');
@@ -55,7 +61,8 @@ export function traceOpening(review:VerifiedReview){
  }
  for(const group of byBin.values())if(group.length>1){
   for(const t of group){
-   t.related=group.filter(x=>x!==t).map(x=>x.id);
+     t.related=group.filter(x=>x!==t&&!(t.m.sheet===x.m.sheet&&t.m.separateFrom===x.m.row&&x.m.separateFrom===t.m.row)).map(x=>x.id);
+     if(!t.related.length)continue;
    t.issues.unshift('Same item, size, date and bin on other issue records. Check separate handovers before subtracting.');
   }
  }
@@ -103,13 +110,18 @@ export function traceSheets(review:VerifiedReview,scope:string,selected?:Movemen
   ['Movement rows',String(moves.length)],['Opening rows',String(counts.length)],
   ['Repeated item, size, date and box',String(moves.filter(t=>t.related.length).length)+' issue rows. Compare evidence before treating them as separate.'],
   ['Out and HFT',String(moves.filter(t=>t.otherRegister.length).length)+' rows share an item name and size across registers. This is not proof of duplication.'],
-  ['Arithmetic',String(review.comparableMatches)+' comparable rows match. Exceptions lists the complete workbook variance review.'],
+  ['Arithmetic',review.comparison?String(review.comparableMatches)+' sheet rows match the original arithmetic. Exceptions covers sheet arithmetic only. See the separate balance export for receipts and units.':String(review.comparableMatches)+' comparable rows match. Exceptions lists the complete workbook variance review.'],
   ['Cutoff','Use each recorded count date. The owner confirmed issues followed the counts. Do not derive stock from Current Stock alone.'],
   ['How to reply','Enter evidence in the blue response cells under green headings. Use the original handover or receipt for each row. Keep packs and pieces separate.'],
   ['Linking','A source row can have many candidates. Never total the Links tab. A matching box or label alone does not confirm a movement.'],
   ['Status','Review only. No automatic import, stock posting, issue or build availability.']];
+ if(review.comparison&&!selected){
+  const checks=compareOpening(review).filter(x=>x.check);
+  controls.push(['Balance checks',checks.length+' review groups including receipts and conversions. A movement alone does not establish a balance.']);
+  for(const [i,x] of checks.slice(0,20).entries())controls.push(['Check '+(i+1),[x.name,x.size,x.working+' '+x.unit,x.reason,x.refs].filter(Boolean).join(' · ')]);
+ }
  const movementRows=moves.map(({m,id,status,focus,related,otherRegister,issues})=>[id,m.sheet,String(m.row),m.date,m.name,m.size,m.qty,m.unit,m.bin,status,focus?String(focus.row):'',
-  related.join(', '),otherRegister.join(', '),m.notes,issues.join(' '),'','','','','','','']);
+  related.join(', '),otherRegister.join(', '),[m.notes,m.position&&'Recorded position '+m.position,m.binType].filter(Boolean).join(' '),issues.join(' '),'','','','','','','']);
  const openingRows=counts.map(({x,notes,suggestions})=>[String(x.row),x.no,x.date,x.name,x.size,x.code,x.qty,x.unit,x.condition||'Unclassified',
   x.location,x.tracking,x.batch,x.label,x.catalogueName,x.catalogueUnit,observationStatus(x).description,
   suggestions.filter(t=>visible.has(t.id)).map(t=>t.id).join(', '),x.notes,notes.join(' '),'Review only','','','','','','','']);
