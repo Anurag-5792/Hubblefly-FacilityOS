@@ -348,7 +348,17 @@ try{
  const sfg1=(await admin(owner,plan('BOM_CREATE','BOM',0,sfgPayload('1.5')))).after.revisionId;
  const dronePayload=(model,lines,priorRevisionId=null)=>({subjectKind:'DRONE',droneModelId:model,itemCode:null,versionCode:null,priorRevisionId,modelIds:[model],lines});
  const assembly=childRevisionId=>({itemCode:'HF138-REVISION',versionCode:'REV-A',uom:'Nos',quantity:'1',childRevisionId});
- const rootA=(await admin(owner,plan('BOM_CREATE','BOM',0,dronePayload(modelA,[assembly(sfg1)])))).after.revisionId;
+ const draftDirectory=await admin(owner,{action:'PLAN_DIRECTORY',query:'',codes:'[]',...scope});
+ const childDraft=draftDirectory.revisions.find(x=>x.revisionId===sfg1);
+ assert.deepEqual(childDraft.modelIds,[modelA]);assert.equal(childDraft.active,false);assert.equal(childDraft.latest,true);
+ await assert.rejects(()=>admin(owner,plan('BOM_CREATE','BOM',0,dronePayload(modelB,[assembly(sfg1)]))),/PLANNING_SFG_CHILD_SCOPE_DENIED/);
+ const request189=plan('BOM_CREATE','BOM',0,dronePayload(modelA,[assembly(sfg1)]));
+ const draft189=await admin(owner,request189);
+ assert.deepEqual(await admin(owner,request189),draft189);
+ const rootA=draft189.after.revisionId;
+ const saved189=await admin(owner,{action:'PLAN_DETAIL',revisionId:rootA,...scope});
+ assert.equal(saved189.lines[0].childRevisionId,sfg1);
+ console.log('HF189_DRAFT_LINK=PASS scoped assembly draft, incompatible model rejected, draft replay and readback');
  await assert.rejects(()=>admin(owner,plan('BOM_ACTIVATE',rootA,1,{})),/HF139_BOM_GRAPH_NOT_ACTIVE/);
  await admin(owner,plan('BOM_ACTIVATE',sfg1,1,{}));
  await admin(owner,plan('BOM_ACTIVATE',rootA,1,{}));

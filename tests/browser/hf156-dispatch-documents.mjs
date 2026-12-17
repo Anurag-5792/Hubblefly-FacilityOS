@@ -80,6 +80,25 @@ const mock='('+(()=>{
  if(path.endsWith('/qr-media')&&p.action==='ISSUE_LABEL'){return Response.json({state:'LABEL_ISSUED',kind:'ITEM',code:'HFTQ2-12345678-1234-4234-8234-123456789abc',legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.warehouseId,fields:{itemCode:p.identity.itemCode,productVersion:p.identity.productVersion,uom:'Nos',controlType:'BATCH_SERIAL'},stockChanged:false,qrDataUrl:'data:image/png;base64,iVBORw0KGgo='});}
  if(window.__deny)return Response.json({state:'UNAVAILABLE',code:'HF101_SESSION_REQUIRED'},{status:401});
  if(path.endsWith('/settings/roles')&&p.action==='BOOTSTRAP')return Response.json({state:'CONNECTED',actorEmployeeId:'OWNER-A',scopes:[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1'}]});
+ if(location.search.includes('qa189')&&path.endsWith('/phase1-direct')){
+  const models=['A','B'].map((name,i)=>({modelId:'a17e1bda-1027-4227-a244-51b031eb12a'+i,name,variant:'Trial',revision:1}));
+  const child='d28c0000-0000-4000-8000-000000000189';
+  if(p.action==='PLAN_DIRECTORY'){
+   const saved=JSON.parse(sessionStorage.getItem('hf189.sfg')||'null');
+   const revisions=saved?[{revisionId:child,bomId:'assembly',subjectKind:'SFG',itemCode:saved.itemCode,versionCode:saved.versionCode,
+    latest:true,active:false,revision:1,...(p.codes==='[]'?{modelIds:saved.modelIds}:{})}]:[];
+   const items=[{itemCode:'SFG-ARM',description:'Arm assembly'},{itemCode:'PART-A',description:'Motor clamp'}]
+    .filter(x=>!p.codes&&x.itemCode.includes(p.query)).map(x=>({...x,versionCode:'V1',uom:'Nos'}));
+   return Response.json({state:'PLANNING_DIRECTORY',models,revisions,items});
+  }
+  if(p.action==='BOM_CREATE'){
+   const draft=JSON.parse(p.payload);
+   if(draft.subjectKind==='SFG')sessionStorage.setItem('hf189.sfg',p.payload);
+   else window.__parent189=draft;
+   return Response.json({state:'COMMITTED',durable:true,requestId:p.requestId});
+  }
+  if(p.action==='BOM_ACTIVATE')throw Error('Unexpected activation');
+ }
  if(location.search==='?view=bom-review'&&path.endsWith('/phase1-direct')){
   if(p.action==='PLAN_DIRECTORY'){
    const items=JSON.parse(p.codes||'[]').filter(x=>x!=='MISSING').map(itemCode=>({itemCode,versionCode:'V1',uom:'Nos',tracking:'BATCH',description:'Test part'}));
@@ -353,6 +372,41 @@ try{
  const setField=(label,value)=>run("(()=>{const el=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.trim().startsWith("+JSON.stringify(label)+")).querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,"+JSON.stringify(value)+");el.dispatchEvent(new Event('input',{bubbles:true}));})()");
  const byCaption=label=>"Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+")";
  await send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});
+ const select189=(label,index)=>run("(()=>{const el=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.trim().startsWith("+JSON.stringify(label)+")).querySelector('select');el.selectedIndex="+index+";el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ const click189=async label=>{await wait(()=>run("!!("+byCaption(label)+") && !"+byCaption(label)+".disabled"),label);await run(byCaption(label)+'.click()');};
+ await send('Page.navigate',{url:base+'/mis?view=models&qa189=1'});
+ await wait(()=>has('Add drone model'),'HF189_MODELS');
+ await send('Page.navigate',{url:base+'/sfg/definitions?item=SFG-ARM&qa189=1'});
+ await click189('Create SFG definition');
+ await wait(()=>has('New BOM draft'),'HF189_EDITOR');
+ await select189('Applicable model',1);
+ await setField('Search by component','PART-A');
+ await click189('Find items');
+ await wait(()=>run("Array.from(document.querySelectorAll('option')).some(o=>o.textContent.includes('Motor clamp'))"),'HF189_FIND');
+ await select189('Component 1',1);
+ await setField('Quantity per assembly','2');
+ await click189('Save draft revision');
+ await wait(()=>run("!!sessionStorage.getItem('hf189.sfg') && !sessionStorage.getItem('hf139.pending')"),'HF189_SAVED');
+ assert.equal(await run("JSON.parse(sessionStorage.getItem('hf189.sfg')).lines[0].itemCode"),'PART-A');
+ assert.equal(await run("window.__calls.some(c=>c.action==='BOM_ACTIVATE')"),false);
+ await send('Page.navigate',{url:base+'/mis?view=bom&qa189=1'});
+ await click189('Create BOM / SFG');
+ await wait(()=>has('New BOM draft'),'HF189_PARENT');
+ await select189('Drone model',2);
+ await select189('Component 1',1);
+ await wait(()=>has('No compatible SFG revision'),'HF189_MODEL_DENIED');
+ await setField('Quantity per assembly','4');
+ await click189('Save draft revision');
+ assert.equal(await run("window.__calls.some(c=>c.action==='BOM_CREATE')"),false);
+ await select189('Drone model',1);
+ await select189('Child SFG revision',1);
+ await wait(()=>has('Linked draft.'),'HF189_LINK');
+ await click189('Save draft revision');
+ await wait(()=>run('!!window.__parent189 && !sessionStorage.getItem("hf139.pending")'),'HF189_SAVED_PARENT');
+ assert.deepEqual(await run("window.__parent189.lines"),[{itemCode:'SFG-ARM',versionCode:'V1',uom:'Nos',quantity:'4',childRevisionId:'d28c0000-0000-4000-8000-000000000189'}]);
+ assert.equal(await run("window.__calls.filter(c=>c.action?.startsWith('BOM_')).length"),1);
+ await run("sessionStorage.removeItem('hf189.sfg')");
+ console.log('HF189_DRAFT_UI=PASS direct entries, assembly search, draft model match, saved parent link, no activation');
  await send('Page.navigate',{url:base+'/mis?view=bom-review'});await wait(()=>has('Choose workbook'),'HF173_START');
  const uploadReview=async mode=>{
   const bytes=execFileSync('python3',['tests/browser/hf173-workbook.py',mode],{cwd:ROOT}).toString('base64');
