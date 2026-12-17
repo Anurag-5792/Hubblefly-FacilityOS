@@ -35,7 +35,7 @@ export default function IssueWorkspace({finder,scope,items,recipients,refresh,di
    const v=await r.json();if(c.signal.aborted)return;if(!r.ok||v.state!=='BALANCES_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Available stock could not be verified.');
    const raw=v.rows.slice(0,100) as Balance[];
    const matching=raw.filter(a=>eligible(a,{code,productVersion:version,uom,tracking,description:null},hostWarehouse));
-   setAccounts(matching);setNext(v.rows.length>100?raw.at(-1)?.accountId??'':'');setLoadedKey(key);setState('ready');setStatus(matching.length?'Select an actual available stock position, batch or serial.':v.rows.length>100?'No issueable stock on this page. Check the next source page.':'No issueable stock in this result. Opening stock or a genuine receipt must be posted before issuing.');
+   setAccounts(matching);setNext(v.rows.length>100?raw.at(-1)?.accountId??'':'');setLoadedKey(key);setState('ready');setStatus(matching.length?'Select an actual available stock position, batch or serial.':v.rows.length>100?'No issueable stock on this page. Check the next source page.':'No issueable stock in this result. This account can only issue posted, available stock. A reviewed count or held position cannot be issued.');
   }).catch(e=>{if(!c.signal.aborted){setState('error');setStatus(e instanceof Error?e.message:'Stock source unavailable.');}});return()=>c.abort();
  },[hostEntity,hostSite,hostWarehouse,code,version,uom,tracking,cursor,refresh,key]);
  let qty=0n;try{qty=parseQuantity(quantity);}catch{/* incomplete input */}

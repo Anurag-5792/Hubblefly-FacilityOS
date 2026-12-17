@@ -1,5 +1,5 @@
 /** Exact presentation aliases. No API route or authorization is admitted here. */
-export const directStoresViews={ '/stores/inventory':'history','/stores/receiving':'invoices','/stores/grn':'invoices','/stores/count':'count','/stores/issue':'issue' } as const;
+export const directStoresViews={ '/stores':'balances','/stores/inventory':'history','/stores/receiving':'invoices','/stores/grn':'invoices','/stores/count':'count','/stores/issue':'issue' } as const;
 export type DirectStoresView='balances'|'history'|'invoices'|'custody'|'count'|'issue'|'source';
 export function directStoresAlias(path:string):DirectStoresView|null{
  return Object.prototype.hasOwnProperty.call(directStoresViews,path)?directStoresViews[path as keyof typeof directStoresViews]:null;

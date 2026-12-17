@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {observationStatus,packEstimate,variantChecks,readOpening,type VerifiedReview} from '../../../lib/hft/stores/opening-review';
+import OpeningComparison from './opening-comparison';
 import OpeningAnswers from './opening-answers';
 import {traceOpening,traceSheets,traceFilter} from '../../../lib/hft/stores/opening-trace';
 import {compactReview} from '../../../lib/hft/masters/p3-xlsx-transfer';
@@ -74,15 +75,16 @@ export default function OpeningReview({scope}:{scope:ReviewScope}){
    columns.push(...fields);
    for(const line of entries)line.push(...fields.map(()=>''));
   }
-  for(let i=0;i<entries.length;i+=500)downloadWorkbook('HFT-count-'+filter+'-'+(i/500+1),[...columns,'Scope','Source modified','Workbook SHA-256','Availability'],
+  for(let i=0;i<entries.length;i+=500)downloadWorkbook('HFT-count-'+filter+'-'+(i/500+1),[...columns,'Scope','Source modified','Source SHA-256','Availability'],
    entries.slice(i,i+500).map(x=>[...x,[hostEntity,hostSite,hostWarehouse].join(' / '),review.revision,review.workbookHash,'Review only · excluded from manufacturing and issue']));
  }
  return <section className={css.wrap} aria-label="Opening count">
   <div className={css.head}><div><h3>Opening count</h3>
-   <small>{hostWarehouse} · Workbook as of {new Date(review.revision).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</small></div>
+   <small>{hostWarehouse} · Source as of {new Date(review.revision).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</small></div>
    <span className={css.tag}>Review only · No stock posted</span></div>
   <div className={css.cards}>{cards.map(([id,label,n])=><button key={id} type="button" aria-pressed={filter===id} onClick={()=>select(id)}><b>{n}</b>{label}</button>)}</div>
   <p>Blank conditions are Unclassified. These counts stay outside manufacturing and issue availability. One Pcs equals one Nos only for identical items and sizes. Test items stay separate.</p>
+  {review.comparison&&<OpeningComparison key={review.reviewHash} review={review} scope={[hostEntity,hostSite,hostWarehouse].join(' / ')}/>}
   {pack&&<p className={css.hint}><b>{pack.name} · {pack.packs} packs + {pack.loose} pieces</b> &nbsp; Estimated {pack.estimate} pieces at {pack.piecesPerPack} per pack. Pack size unverified. Opening rows {pack.packRow} and {pack.looseRow} remain separate.</p>}
   <div className={css.tabs}>
    <button type="button" aria-pressed={filter==='mixed'} onClick={()=>select('mixed')}>Variant checks ({mixed.size} codes)</button>
@@ -90,7 +92,7 @@ export default function OpeningReview({scope}:{scope:ReviewScope}){
    <button type="button" aria-pressed={isMove} onClick={()=>select('movements')}>Movement references ({review.movements.length})</button>
    <button type="button" aria-pressed={isVariance} onClick={()=>select('variance')}>Balance exceptions ({review.variances.length})</button>
    <button type="button" onClick={()=>evidence(false)}>Export opening evidence</button>
-   <small>{review.comparableMatches} of {controls} balances match in arithmetic.</small>
+   <small>{review.comparableMatches} of {controls} displayed rows match the sheet arithmetic. {review.comparison?'Expand Reconcile balances to see receipts and unit checks.':''}</small>
    {filter&&<button type="button" onClick={()=>select(null)}>Hide rows</button>}
   </div>
   <OpeningAnswers key={JSON.stringify([hostEntity,hostSite,hostWarehouse,review.reviewHash])} review={review} scope={[hostEntity,hostSite,hostWarehouse].join(' / ')}/>

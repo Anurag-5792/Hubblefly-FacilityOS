@@ -168,7 +168,8 @@ const mock='('+(()=>{
  if(path.endsWith('/phase1-direct')&&p.action==='OPENING_REVIEW'){
   const one={row:612,no:'10',name:'Sample rating check',size:'40 A',code:'CHECK-A',qty:'1',unit:'Pcs',condition:'',location:'',date:'',tracking:'',batch:'',label:'',catalogueUnit:'Nos',catalogueName:'Sample',test:false,notes:''};
   const clue={sheet:'Out',row:11,name:one.name,size:one.size,qty:'1',unit:'Pcs',date:'2026-11-02',bin:'22',possible:'612',notes:'Check receipt reference'};
-  const document=JSON.stringify({schema:'OPENING_V1',opening:[{...one,location:'Store / Box / 22'},{...one,row:613,size:'20 A'}],movements:[clue,{...clue,sheet:'HFT',row:18}],variances:[],comparableMatches:0,pack:null});
+  const document=JSON.stringify({schema:'OPENING_V1',opening:[{...one,location:'Store / Box / 22'},{...one,row:613,size:'20 A'}],movements:[clue,{...clue,sheet:'HFT',row:18},{...clue,sheet:'IN',row:2,name:'Receipt only',qty:'16',possible:'No opening'}],
+    variances:[],comparableMatches:2,pack:null,comparison:{zeroBeforeReceipt:[2],current:[{row:8,name:one.name,size:one.size,displayed:'-1'},{row:9,name:one.name,size:'20 A',displayed:'1'}]}});
   const reviewHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(document))),n=>n.toString(16).padStart(2,'0')).join('');
   return Response.json({state:'OPENING_REVIEW_VERIFIED',revision:'2026-12-15T00:00:00Z',scope:[p.hostEntity,p.hostSite,p.hostWarehouse],workbookHash:'a'.repeat(64),reviewHash,document});
  }
@@ -188,7 +189,7 @@ const mock='('+(()=>{
  output:p.action==='BUILD_PLAN'?{name:'Test assembly',tracking:'BATCH_SERIAL',revisionNo:1,productVersion:'STOCK',quantityMicro:'1000000',uom:'Nos'}:null,
  lines:[{line:1,code:'PART-A',name:'Fixture part',productVersion:'V1',uom:'Nos',quantityMicro:'1250000',options:[{accountId:'12345678-1234-4234-8234-123456789abc',version:'1',locationId:'BIN2',batch:'LOT-165',serial:'',freeMicro:'2000000'}]}]});
  if(path.endsWith('/phase1-inventory')&&['SHIP','BUILD'].includes(p.action))return Response.json({state:'COMMITTED',durable:true,code:p.code,requestId:p.requestId,action:p.action,reference:p.reference||'DC-165',lines:[{name:'Fixture part',code:'PART-A',requestId:p.requestId,stockKind:p.action==='BUILD'?'CONSUME':'DISPATCH',locationId:'BIN2',batch:'LOT-165',quantityMicro:'1250000',uom:'Nos'}]});
- if(path.endsWith('/phase1-inventory')&&p.action==='CONTEXT')return Response.json({state:'CONTEXT_VERIFIED',scopes:[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1',roles:['OWNER_ADMIN']}]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='CONTEXT')return Response.json({state:'CONTEXT_VERIFIED',scopes:[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1',roles:sessionStorage.getItem('fixture.shared')==='1'?['STORES_IN_CHARGE']:['OWNER_ADMIN']}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='CATALOG')return Response.json({state:'CATALOG_VERIFIED',items:[{code:'ITEM-A',description:'Synthetic tracked item',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'},{code:'SFG-FIXTURE',description:'Synthetic assembly',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'}].filter(i=>!p.query||i.code.includes(p.query)),locations:[{locationId:'BIN1',parentId:null},{locationId:'BIN2',parentId:null}],suppliers:location.search.includes('qa177')?[{code:'HF147-SUP',name:'Synthetic origin'}]:[],recipients:[{code:'EMP-A',name:'Synthetic Recipient',homeEntity:'FIX111'}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES'&&p.query==='ITEM-A')return Response.json({state:'BALANCES_VERIFIED',rows:[]});
  if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES'&&p.query==='SFG-FIXTURE')return Response.json({state:'BALANCES_VERIFIED',rows:[{accountId:'12345678-1234-4234-8234-123456789abc',code:'SFG-FIXTURE',productVersion:'STOCK',uom:'Nos',locationId:'BIN1',batch:'LOT-SFG',serial:'SER-SFG',bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',quantityMicro:'1000000',reservedMicro:'0',accountVersion:'2',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialBatchNo:'LOT-SFG'}]});
@@ -218,10 +219,10 @@ try{
  for(const stream of [server.stdout,server.stderr])stream.on('data',v=>tail=(tail+String(v)).slice(-3000));
  await wait(async()=>(await fetch(base+'/masters/governed')).status===200,'NEXT_START',75000);
  for(const path of ['/masters/employees','/masters/governed'])assert.equal((await fetch(base+path)).status,200,path);
- for(const [path,view] of [['/stores/inventory','history'],['/stores/receiving','invoices'],['/stores/grn','invoices'],['/stores/count','count']]){
+ for(const [path,view] of [['/stores','balances'],['/stores/inventory','history'],['/stores/receiving','invoices'],['/stores/grn','invoices'],['/stores/count','count']]){
   const r=await fetch(base+path,{redirect:'manual'});assert.equal(r.status,307,path);const url=new URL(r.headers.get('location'),base);assert.equal(url.pathname,'/stores/direct');assert.equal(url.searchParams.get('view'),view);
  }
- for(const path of ['/stores/inventory','/stores/receiving','/stores/grn','/stores/count'])assert.equal((await fetch(base+path,{method:'POST',redirect:'manual',body:'{}'})).status,503,path);
+ for(const path of ['/stores','/stores/inventory','/stores/receiving','/stores/grn','/stores/count'])assert.equal((await fetch(base+path,{method:'POST',redirect:'manual',body:'{}'})).status,503,path);
  for(const path of ['/api/hft/employee-master','/api/hft/governed-masters','/api/hft/stores/receive'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503,path);
  for(const path of ['/api/hft/employee-account','/api/hft/masters/catalog'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401,path);
  const trialUrl=base+'/api/hft/eway-trial';
@@ -485,6 +486,15 @@ try{
  assert.equal(await run("Boolean(document.querySelector('[aria-label=\"Inventory source sheets\"]'))"),false);
  console.log('HF157_COMMON_INVENTORY_REGISTER_UI=PASS; attributes under records, no worksheet viewer');
  await wait(()=>has('Variant checks (1 codes)'),'OPENING_REVIEW');
+ const toggle190="Array.from(document.querySelectorAll('summary')).find(b=>b.textContent.includes('Reconcile balances including IN')).click()";
+ await run(toggle190);await wait(()=>has('16 Pcs'),'HF190_IN');
+ assert.equal(await has('Absent from Current Stock'),true);
+ await verifyExport(byCaption('Export balances (2)'));
+ await run(byCaption('Show all groups')+'.click()');
+ await wait(()=>has('Arithmetic matches'),'HF190_ALL_GROUPS');
+ await run(toggle190);
+ console.log('HF190_COMPARISON=PASS receipt outside displayed balances, signed arithmetic, filter and XLSX');
+
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText.includes('Variant checks')).click()");
  await wait(()=>has('Sample rating check'),'REPEATED_VARIANT');
  assert.equal(await has('Unclassified'),true);
@@ -918,6 +928,15 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  assert.equal(await has('Operational warehouse: WH1'),true);assert.equal(await has('PLANNING VIEWER, PROCUREMENT, STORES IN CHARGE'),true);
  assert.equal(await has('No roles assigned. You can view your account only.'),false);
  assert.deepEqual(await run(navPaths),menu);
+ await send('Page.navigate',{url:base+'/stores'});
+ await wait(()=>has('Warehouse operations'),'HF190_SHARED_DIRECT');
+ assert.equal(await has('STORES IN CHARGE'),true);
+ assert.equal(await run("location.pathname==='/stores/direct'"),true);
+ await run(byCaption('Issue Material / SFG')+'.click()');
+ await wait(()=>has('Post material issue'),'HF190_SHARED_ISSUE');
+ assert.equal(await run(byCaption('Post material issue')+'.disabled'),true);
+ assert.equal(await run("window.__calls.some(c=>c.action==='ISSUE'||c.action==='OPENING')"),false);
+ console.log('HF190_STORES=PASS shared in-charge, Stores redirect, issue controls, no write');
  await send('Page.navigate',{url:base+'/stores/identity'});
  await wait(()=>has('Registered labels'),'SHARED_QR_LABELS');
  assert.equal(await has('Revoke label'),false);assert.equal(await has('Item-version photographs'),false);

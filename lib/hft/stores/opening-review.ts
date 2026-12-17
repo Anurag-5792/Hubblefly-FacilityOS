@@ -1,3 +1,4 @@
+import {compareOpening,type Comparison} from './opening-comparison.ts';
 import type {ReviewScope} from './count-review.ts';
 
 // An observation is intentionally distinct from a stock account, pick or production input.
@@ -9,7 +10,7 @@ export type OpeningObservation={
 export type MovementReference={sheet:'IN'|'Out'|'HFT';row:number;name:string;size:string;qty:string;unit:string;date:string;bin:string;possible:string;notes:string};
 export type Variance={row:number;name:string;displayed:string;working:string;notes:string};
 export type PackEstimate={packRow:number;looseRow:number;piecesPerPack:number;verified:false};
-export type OpeningReview={schema:'OPENING_V1';opening:OpeningObservation[];movements:MovementReference[];variances:Variance[];comparableMatches:number;pack:PackEstimate|null};
+export type OpeningReview={schema:'OPENING_V1';opening:OpeningObservation[];movements:MovementReference[];variances:Variance[];comparableMatches:number;pack:PackEstimate|null;comparison?:Comparison};
 export type VerifiedReview=OpeningReview&{revision:string;workbookHash:string;reviewHash:string};
 
 export function observationStatus(o:OpeningObservation){
@@ -65,6 +66,7 @@ export function validateOpening(v:OpeningReview){
  }
  for(const x of v.variances)if(!x||!okRow(x.row)||!strings(x,['name','displayed','working','notes']))throw Error('Invalid comparison row.');
  packEstimate(v);
+ if(v.comparison)compareOpening(v);
  return v;
 }
 export async function readOpening(payload:unknown,scope:ReviewScope):Promise<VerifiedReview|null>{
