@@ -90,7 +90,7 @@ export default function OpeningReview({scope}:{scope:ReviewScope}){
    <button type="button" aria-pressed={filter==='mixed'} onClick={()=>select('mixed')}>Variant checks ({mixed.size} codes)</button>
    <button type="button" aria-pressed={filter==='repeated'} onClick={()=>select('repeated')}>Repeated codes ({repeated.size})</button>
    <button type="button" aria-pressed={isMove} onClick={()=>select('movements')}>Movement references ({review.movements.length})</button>
-   <button type="button" aria-pressed={isVariance} onClick={()=>select('variance')}>Balance exceptions ({review.variances.length})</button>
+   <button type="button" aria-pressed={isVariance} onClick={()=>select('variance')}>{review.comparison?'Sheet arithmetic exceptions':'Balance exceptions'} ({review.variances.length})</button>
    <button type="button" onClick={()=>evidence(false)}>Export opening evidence</button>
    <small>{review.comparableMatches} of {controls} displayed rows match the sheet arithmetic. {review.comparison?'Expand Reconcile balances to see receipts and unit checks.':''}</small>
    {filter&&<button type="button" onClick={()=>select(null)}>Hide rows</button>}

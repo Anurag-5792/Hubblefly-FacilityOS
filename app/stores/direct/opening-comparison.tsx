@@ -17,7 +17,7 @@ export default function OpeningComparison({review,scope}:{review:VerifiedReview;
  async function exportReview(){
   setError(false);
   try{
-   const file=await compactReview([{name:'Balance review',rows:[
+   const file=await compactReview([{name:'Balance_review',review:{widths:[30,18,23,16,15,14,10,10,10,16,14,14,35,45,34,25,37,16]},rows:[
     ['Item','Size','Candidate codes','Current Stock row','Sheet figure','Opening','IN','Out','HFT','Review figure','Unit','Difference','Check','Source references','Warehouse','Modified','Source SHA-256','Posting'],
     ...rows.map(x=>[x.name,x.size,x.codes,String(x.row??''),x.displayed,x.opening,x.received,x.out,x.hft,x.working,x.unit,x.delta,x.reason,x.refs,scope,review.revision,review.workbookHash,'Review only'])
    ]}]);
