@@ -36,11 +36,14 @@ try {
  for(const bad of [{...obs,quantity:'0'},{...obs,countEvidence:''},{...obs,batch:''},{...obs,serial:'NEW'},{...obs,expectedVersion:'0'}])assert.throws(()=>parseInventoryCommand(bad));
  const before=await balances(owner);
  const saved=await call(owner,obs);
- assert.equal(saved.stockChanged,false);assert.equal(saved.referenceMicro,'0');assert.equal(saved.observedMicro,'48000000');assert.equal(saved.accountId,null);
+ assert.equal(saved.stockChanged,false);assert.equal(saved.referenceMicro,'0');assert.equal(saved.observedMicro,'48000000');assert.match(saved.accountId,/^[0-9a-f-]{36}$/);
  assert.equal(saved.missingAccount,true);assert.equal(saved.countEvidence,fields.countEvidence);
- assert.deepEqual(await balances(owner),before);
+ const afterObs=await call(owner,{action:'BALANCES',...scope,query:obs.code,locationId:fields.locationId,after:''});
+ const empty=afterObs.rows.find(a=>a.accountId===saved.accountId);assert.equal(empty.quantityMicro,'0');assert.equal(empty.accountVersion,'0');
+ assert.deepEqual((await balances(owner)).filter(a=>a.accountId!==saved.accountId),before);
  assert.deepEqual(await call(owner,obs),saved);
- const stale=await call(owner,op('COUNT',obs.code,fields));
+ await assert.rejects(()=>call(owner,op('COUNT',obs.code,fields)),/HF133_COUNT_STALE/);
+ const stale=await call(owner,op('COUNT',obs.code,{quantity:'48',uom:'Nos',sourceAccountId:saved.accountId,expectedVersion:'0'}));
  const recon=op('RECONCILE_COUNT',obs.code,{countRequestId:obs.requestId});
  await assert.rejects(()=>call(counter,recon),/HF133_ACTION_DENIED/);
  const result=await call(owner,recon);
