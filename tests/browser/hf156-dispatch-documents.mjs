@@ -115,7 +115,7 @@ const mock='('+(()=>{
  if(path.endsWith('employee-account')&&p.action==='CONTEXT')return Response.json({state:'ROLE_ASSIGNED',employeeId:'OWNER-A',fullName:'Synthetic Owner',email:'owner@example.invalid',legalEntityId:'FIX111',siteId:'SITE1',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:['WH1'],scopes:[{warehouseId:'WH1',permissions:['roles.read','stock.read']}],governedMastersEnabled:false,employeeMasterEnabled:false,masterReadEnabled:true,grnWorkflowAvailable:false,stockReadEnabled:false,employeeCountEnabled:false,phase1DirectEnabled:true,phase1InventoryEnabled:true,qrMediaEnabled:false});
  if(path.endsWith('employee-account')&&p.action==='DIRECTORY'){const rows=[{employeeId:'EMP-A',fullName:'Synthetic Colleague',department:'QA',designation:'Operator',active:true,email:null,registrationStatus:'UNREGISTERED'}];return Response.json({state:'DIRECTORY_VERIFIED',employees:rows.filter(x=>x.employeeId.toLowerCase().includes(p.query.toLowerCase())||x.fullName.toLowerCase().includes(p.query.toLowerCase())),limit:30});}
  if(path.endsWith('/phase1-direct')&&p.kind==='SUPPLIER'&&['CREATE','EDIT'].includes(p.action)){const rows=JSON.parse(sessionStorage.getItem('hf162.fixture.suppliers')??'[]'),previous=rows.find(x=>x.code===p.code),contact=p.supplierContact?JSON.parse(p.supplierContact):previous?.contact??{contactPerson:'',mobile:'',email:'',address:'',gstNumber:''},version=String(Number(previous?.version??0)+1);const row={code:p.code,legalName:p.legalName,active:true,version,contact};sessionStorage.setItem('hf162.fixture.suppliers',JSON.stringify([...rows.filter(x=>x.code!==p.code),row]));return Response.json({state:'COMMITTED',requestId:p.requestId,kind:p.kind,code:p.code,action:p.action,durable:true,after:{legal_entity_id:p.hostEntity,supplier_id:p.code,legal_name:p.legalName,active:true,version:Number(version),contact}});}
- if(path.endsWith('/phase1-direct')&&p.action==='OPERATIONAL_MIS')return Response.json({state:'OPERATIONAL_MIS_VERIFIED',asOf:new Date().toISOString(),scope:{legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.hostWarehouse},metrics:{activeItems:180,activeIdentities:179,suppliers:1,employees:2,availableItems:1,positiveAccounts:1,serials:0,movements:3,recentMovements:3,models:1,bomRevisions:0,bomActivations:0},stockByUom:[{uom:'Nos',availableMicro:'1000000',custodyMicro:'0',exceptionMicro:'0'}],movementCounts:[{kind:'OPENING',total:1,recent:1},{kind:'ISSUE',total:1,recent:1},{kind:'RETURN',total:1,recent:1}],sourceRevision:'2026-12-14T15:34:09.610Z',sourceBaselineVerified:true,sourceCounts:{Opening:777,IN:1,Out:164,'Current Stock':616,HFT:139,SERIAL_REFERENCE:9537,BATCH_REFERENCE:462,LEGACY_STICKER:9997},unresolvedCandidates:541});
+ if(path.endsWith('/phase1-direct')&&p.action==='OPERATIONAL_MIS')return Response.json({state:'OPERATIONAL_MIS_VERIFIED',asOf:new Date().toISOString(),scope:{legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.hostWarehouse},metrics:{activeItems:180,activeIdentities:179,suppliers:1,employees:2,availableItems:1,positiveAccounts:1,serials:0,movements:3,recentMovements:3,models:1,bomRevisions:0,bomActivations:0},stockByUom:[{uom:'Meter',availableMicro:'2000000',custodyMicro:'0',exceptionMicro:'0'},{uom:'Nos',availableMicro:'1000000',custodyMicro:'0',exceptionMicro:'0'}],movementCounts:[{kind:'OPENING',total:1,recent:1},{kind:'ISSUE',total:1,recent:1},{kind:'RETURN',total:1,recent:1}],sourceRevision:'2026-12-14T15:34:09.610Z',sourceBaselineVerified:true,sourceCounts:{Opening:777,IN:1,Out:164,'Current Stock':616,HFT:139,SERIAL_REFERENCE:9537,BATCH_REFERENCE:462,LEGACY_STICKER:9997},unresolvedCandidates:541});
  if(location.search==='?qa168'){
   const number='TDC/2627/000001',releaseId='release-167';
   if(p.action==='DISPATCH_DRAFT_SAVE'){
@@ -341,12 +341,16 @@ try{
  console.log('HF166_MASTER_EXPORT_READBACK=PASS');
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  await send('Page.navigate',{url:base+'/mis'});await wait(()=>has('Posted stock'),'MIS_WORKSPACE');
- await wait(()=>has('Owner-confirmed source baseline'),'MIS_SOURCE');
- assert.equal(await has('No BOM revisions are recorded'),true);
+ await wait(()=>has('Owner-confirmed historical capture'),'MIS_SOURCE');
+ assert.equal(await has('no BOM revisions are recorded'),true);
  assert.equal(await run("window.__calls.some(c=>c.action==='OPERATIONAL_MIS')"),true);
  assert.equal(await run("window.__calls.some(c=>c.action==='PLAN_SOURCE'||c.action==='PLAN_DIRECTORY')"),false);
  const dashboardFits="Array.from(document.querySelectorAll('#workspace-main,[data-mis-board],[data-mis-board] article')).every(x=>x.scrollHeight<=x.clientHeight+2&&x.scrollWidth<=x.clientWidth+2)";
  assert.equal(await run(dashboardFits),true);
+ assert.equal(await run("document.querySelector('[aria-label=\"Stock unit\"]').value"),'Nos');
+ await run("Array.from(document.querySelectorAll('[aria-label=\"Live warehouse KPIs\"] button')).find(b=>b.textContent.includes('Available item codes')).click()");
+ await wait(()=>has('Warehouse coverage'),'V13_MIS_STOCK_DRILLDOWN');
+ assert.equal(await run("document.querySelector('[aria-label=\"Stock unit\"]').value"),'Nos');
  const misTab=label=>run("Array.from(document.querySelectorAll('[data-mis-board] button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");
  await misTab('Register');await wait(()=>has('Traceability records'),'MIS_REGISTER');
  await misTab('Numbers');await wait(()=>has('Coverage'),'MIS_NUMBERS');assert.equal(await run(dashboardFits),true);
@@ -367,7 +371,7 @@ try{
  console.log('HF166_MIS_EXCEL_AND_LAYOUT=PASS');
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await wait(()=>run("!!document.querySelector('[aria-label=\"Next charts\"]')"),'MIS_PHONE_PAGER');
- assert.equal(await run(dashboardFits),true);
+ assert.equal(await run("Array.from(document.querySelectorAll('#workspace-main,[data-mis-board],[data-mis-board] article')).every(x=>x.scrollWidth<=x.clientWidth+2)"),true);
  await send('Emulation.clearDeviceMetricsOverride');
  console.log('HF164_OPERATIONAL_MIS_UI=PASS; scoped charts, figures, register and mobile navigation');
  const setField=(label,value)=>run("(()=>{const el=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.trim().startsWith("+JSON.stringify(label)+")).querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,"+JSON.stringify(value)+");el.dispatchEvent(new Event('input',{bubbles:true}));})()");

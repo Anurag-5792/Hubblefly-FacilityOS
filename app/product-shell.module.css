@@ -106,3 +106,6 @@
 .shell .content:has([data-bom-review]){display:flex;flex-direction:column;flex:1;min-height:0;width:100%;padding:12px 18px}
 .shell .content:has([data-bom-review])>.heading,.shell .content:has([data-bom-review])>.loginFooter{display:none}
 @media(max-width:720px){.shell .content:has([data-bom-review]){padding:6px}}
+
+/* Extra live KPI row may require vertical scrolling on narrow or short viewports. Never clip controls. */
+@media(max-width:720px),(max-height:620px){.shell .main:has([data-mis-board]){overflow-y:auto;overflow-x:hidden}.shell .content:has([data-mis-board]){flex:1 0 auto}.shell .content:has([data-mis-board])>[data-mis-board]{min-height:540px}}
