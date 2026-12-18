@@ -1,6 +1,5 @@
-import {assemblyCoverage,matchesShipment} from '../../lib/hft/stores/operations-review.ts';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,randomUUID,createHash} from 'node:crypto';
+import {generateKeyPairSync,randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import pg from 'pg';
 import {admitInventoryCatalog,executeInventoryOnPool} from '../../lib/hft/stores/phase1-inventory-backend.ts';
@@ -22,7 +21,10 @@ const balances=async actor=>(await call(actor,{action:'BALANCES',...scope,query:
 
 try {
  const owner=await claim('owner@example.invalid','10001');
- const counter=await claim('hf133-counter@example.invalid','13302');
+ const created=await admin(owner,{action:'CREATE_SHARED',kind:'EMPLOYEE',code:'V13013-COUNTER',expectedVersion:'0',requestId:randomUUID(),...scope,fullName:'Synthetic V13013 Counter',department:'Operations',designation:'Fixture',email:'v13013-counter@example.invalid',homeEntity:'HF133-DD',homeLegalName:'Synthetic separate employer',homeSite:'EMPLOYMENT-ADMIN',ordinaryRole:'STORES_OPERATOR'});
+ assert.equal(created.durable,true);
+ const counter=await claim('v13013-counter@example.invalid','130131');
+ const counterContext=await call(counter,{action:'CONTEXT'});assert.ok(counterContext.scopes.some(x=>x.legalEntityId===scope.hostEntity&&x.siteId===scope.hostSite&&x.warehouseId===scope.hostWarehouse&&x.roles.includes('STORES_OPERATOR')));
  const op=(action,code,fields={})=>({action,code,kind:'INVENTORY',requestId:randomUUID(),...scope,...fields});
  const fields={productVersion:'V1',locationId:'BIN2',batch:'V13013-FIX',uom:'Nos',quantity:'48',countEvidence:'Synthetic verified count record'};
  const obs=op('COUNT','HF133-BATCH',fields);
