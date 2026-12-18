@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import {challanCheck,type InvoiceLink,type IssuedChallan} from '../../../lib/hft/stores/challan';
 import DispatchReport from './dispatch-report';
 import WayPanel,{WayBadge,WaySummary,due} from './eway-panel';
@@ -201,6 +202,12 @@ export default function DispatchWorkspace(){
  function exportDraft(x:Saved){const d=x.record.document,keys=Object.keys(documentFields) as DraftField[];downloadWorkbook('HFT-OS-Dispatch-DRAFT-'+x.code,['Status','Reference','Revision',...keys.map(k=>titles[k]),'Separate freight (invoice)','Item name','Item code','Version','UOM','Tracking','Quantity','HSN','Taxable value','Tax details','Planned batch','Planned serial'],d.lines.map(l=>['DRAFT - NOT FOR TRANSPORT',x.code,String(x.record.revision),...keys.map(k=>d[k]),d.freight??'',l.itemName,l.itemCode,l.productVersion,l.uom,l.tracking,l.quantity,l.hsn,l.taxableValue,l.taxDetails,l.batch,l.serial]));}
  const disabled=busy||!!pending;
  return <WorkspaceShell session={ctx} title="Dispatch documents" section="Operations / Dispatch documents" description="Outward tax invoices and linked delivery challans" active="/stores/dispatch" links={accountNavigation(!!ctx?.registrationWarehouses.length)}>
+ {ctx&&scope&&message.startsWith('Only the final stock issue')&&<SummaryCards label="Dispatch register page summary" cards={[
+  {label:'Documents on page',value:rows.length,note:more?'More matching records available':'Current filtered page'},
+  {label:'Drafts on page',value:rows.filter(r=>r.record.state==='DRAFT').length},
+  {label:'Locked / challan ready on page',value:rows.filter(r=>r.record.state==='LOCKED'||r.record.state==='CHALLAN_READY').length},
+  {label:'Dispatched on page',value:rows.filter(r=>r.record.state==='DISPATCHED').length}
+ ]}/>}
  <div className={s.stack}><div className={s.notice} role="status">{message}</div><section className="panel"><h2>Invoice to dispatch</h2><ol className={css.steps}><li>Save outward invoice</li><li>Review and lock</li><li>Create delivery challan</li><li>Issue stock and print</li></ol><p>Singapore test only. After locking the invoice, open E-way bill to prepare a test request or link an existing bill. No government submission or verification occurs. <a href="https://ewaybillgst.gov.in/" target="_blank" rel="noreferrer">Official e-way bill portal</a>.</p></section>
  {ctx&&scope&&<><section className="panel"><label>Warehouse<select value={selected} disabled={busy||editing} onChange={e=>{setRows([]);setItems([]);setCanPost(false);setSelected(e.target.value);setEditor(null);setCapture(null);setChecked(false);setOffset(0);}}>{scopes.map(x=><option key={key(x)} value={key(x)}>{x.legalEntityId} / {x.siteId} / {x.warehouseId}</option>)}</select></label>
  {pending&&<div className={s.notice}>Original request requires confirmation. <button type="button" disabled={busy||pending.hostEntity!==he||pending.hostSite!==hs||pending.hostWarehouse!==hw} onClick={()=>void reconcile()}>Confirm / retry original document save</button>{!pending.command&&<button type="button" disabled={busy||pending.hostEntity!==he||pending.hostSite!==hs||pending.hostWarehouse!==hw} onClick={()=>void discardLegacy()}>Clear legacy tracking after verification</button>}</div>}

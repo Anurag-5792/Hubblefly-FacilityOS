@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import CustodyReport from './custody-report';
 import {useEffect,useState} from 'react';
 import {formatQuantity} from '../../../lib/hft/domain/quantity';
@@ -20,7 +21,12 @@ export default function CustodyWorkspace({scope,refresh,disabled,write}:Props){
   fetch('/api/hft/phase1-inventory',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CUSTODY',hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId,query,after}),signal:c.signal}).then(async r=>{const v=await r.json();if(!r.ok||v.state!=='CUSTODY_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Custody records unavailable.');if(!c.signal.aborted){setRows(v.rows.slice(0,100));setMore(v.rows.length>100);setListState('ready');setMessage(v.rows.length?'Outstanding custody loaded.':'No outstanding custody records.');}}).catch(e=>{if(!c.signal.aborted){setListState('error');setMessage(e.message);}});return()=>c.abort();
  },[legalEntityId,siteId,warehouseId,query,after,refresh]);
  async function save(){if(!line||disabled||!canReturn)return;if(await write('RETURN',line.code,{...details,uom:line.uom,issueCommandId:line.issueCommandId,expectedVersion:line.accountVersion,expectedCustodyVersion:line.custodyVersion})){setLine(null);setDetails(blank);setAfter('');}}
- return <div className={s.stack}><h3>Outstanding employee custody</h3><p>Returns are linked to the exact original issue. Good stock returns to its original available position; damaged or quarantined stock is kept separately.</p>
+ return <div className={s.stack}>
+ {listState==='ready'&&<SummaryCards label="Custody page summary" cards={[
+  {label:'Custody records on page',value:rows.length,note:more?'More matching records available':'Current filtered page'},
+  {label:'Employees on page',value:new Set(rows.map(r=>r.employeeHomeEntity+':'+r.employeeId)).size},
+  {label:'Outstanding records on page',value:rows.filter(r=>BigInt(r.outstandingMicro)>0n).length}
+ ]}/>}<h3>Outstanding employee custody</h3><p>Returns are linked to the exact original issue. Good stock returns to its original available position; damaged or quarantined stock is kept separately.</p>
  <div className={s.actions}><button type="button" disabled={disabled||!!line} onClick={()=>setReport(true)}>Employee custody statement</button></div>
  {report&&<CustodyReport key={JSON.stringify([legalEntityId,siteId,warehouseId,refresh])} scope={{hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId}}
   close={()=>setReport(false)} show={id=>{setReport(false);setQuery(id);setFilter(id);setAfter('');setLine(null);}}/>}

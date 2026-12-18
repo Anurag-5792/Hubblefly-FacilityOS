@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import ItemFinder from './item-finder';
 import ReceiptReport from './receipt-report';
 import {receiptReview} from '../../../lib/hft/stores/operations-review';
@@ -101,7 +102,11 @@ export default function ReceivingWorkspace({finder,scope,items,locations,supplie
    rows.map(x=>[legalEntityId,siteId,warehouseId,x.supplierId,x.supplierName,x.invoiceNumber,x.invoiceDate,String(x.lineNumber),x.code,x.productVersion,x.uom,amount(x.orderedMicro),amount(x.receivedMicro),amount(x.remainingMicro),x.tracking,x.status,x.invoiceLineId]));
  }
  async function saveReceipt(){if(!line||!review?.ok||!canReceive||disabled||photoBusy||!evidence.date)return;if(await write('RECEIVE',line.code,{...delivery,invoiceLineId:line.invoiceLineId,productVersion:line.productVersion,uom:line.uom,movementDetails:JSON.stringify({...evidence,reference:evidence.reference||delivery.physicalReceiptId})})){closeReceipt();setAfter('');}}
- return <div className={s.stack}>
+ return <div className={s.stack}> 
+ {listState==='ready'&&<SummaryCards label="Procurement and receiving page summary" cards={[
+  {label:'Invoices on page',value:new Set(rows.map(r=>r.invoiceId)).size,note:more?'More matching lines available':'Current filtered page'},
+  {label:'Invoice lines on page',value:rows.length},{label:'Lines awaiting receipt on page',value:rows.filter(r=>BigInt(r.remainingMicro)>0n).length},{label:'Fully received lines on page',value:rows.filter(r=>BigInt(r.remainingMicro)===0n).length}
+ ]}/>}
  <h3>Manual inward / supplier receipts</h3><p>Use an actual supplier invoice or delivery reference, then record delivered and QC-accepted quantities. Returns from employee custody and transfers have their own operations. Complete an item's initial opening admission before its first routine stock movement. Other untouched items can still be migrated.</p><p>Register actual invoice lines, then record the delivered and QC-accepted quantities against each line. Rejected quantities do not enter available stock. No separate approval is required.</p>
  {report&&<ReceiptReport key={JSON.stringify([legalEntityId,siteId,warehouseId,refresh])} scope={{hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId}} close={()=>setReport(false)}
   show={v=>{setReport(false);setQuery(v.slice(0,80));setFilter(v.slice(0,80));setAfter('');}}/>}

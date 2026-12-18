@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import {permissionLabel,roleDescription} from '../../../lib/hft/ui-reuse/access-labels.ts';
 import ui from '../../administration.module.css';
@@ -161,6 +162,11 @@ export default function RoleAssignmentPage(){
  const warehouses=boot?.scopes.filter(s=>s.legalEntityId===scope?.legalEntityId&&s.siteId===scope?.siteId)??[];
  return <WorkspaceShell title="Users & Roles" section="Settings / Role Assignment" description="Select an employee, review their current access and manage roles within the assigned scope." active="/settings/users-roles" links={accountNavigation(true)}
   actions={boot?<button type="button" disabled={busy} onClick={()=>void signOut()}>Sign out</button>:<a className={ui.primary} href="/api/hft/live-masters/auth/start?return=roles">Corporate Google sign-in</a>}>
+ {boot&&<SummaryCards label="Verified access summary" cards={[
+  {label:'Assigned admin scopes',value:boot.scopes.length},{label:'Employee search results',value:employees.length,note:'Current search only'},
+  {label:'Selected employee',value:view?.employee.employeeId??'Not selected'},
+  {label:'Effective permissions',value:view?.effectivePermissions.length??'—'},{label:'Assignment periods',value:view?.assignment.periods.length??'—'}
+ ]}/>}
   <div className={styles.notice} role="status" aria-live="polite" aria-busy={busy}><strong>{boot?'Role source connected':'Backend not connected'}</strong><p>{busy?'Verifying request…':assignmentMode==='SHARED'&&boot&&!pending?'Viewing access to this warehouse for employees from other companies.':message}</p>
    <small>Business roles do not grant database privileges or override stock approvals.</small></div>
   {trackingBlocked&&<p role="alert">An unresolved request or unavailable browser tracking blocks role changes. Preserve the original request for administrator review.</p>}

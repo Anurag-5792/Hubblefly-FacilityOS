@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import Link from 'next/link';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import ui from '../../administration.module.css';
@@ -131,6 +132,12 @@ export default function Receiving(){
   setLabel('');setStatus('Registered identity resolved. No quantity or approval inferred.');
  });}
  return <WorkspaceShell title="Invoice admission and partial inspections" section="Stores / Procurement & QC" description="Canonical invoice verification and immutable inspection fragments. Release evidence does not authorize stock posting." active="/stores/receiving" links={accountNavigation(!!ctx?.scopes.some(s=>s.permissions.includes('roles.read')),ctx?.masterReadEnabled===true&&!!ctx.registrationWarehouses?.length,ctx?.employeeMasterEnabled===true||!!ctx?.registrationWarehouses?.length,ctx?.governedMastersEnabled===true||ctx?.masterReadEnabled===true&&!!ctx.registrationWarehouses?.length,ctx?.qrMediaEnabled===true,ctx?.grnWorkflowAvailable===true,ctx?.stockReadEnabled===true&&ctx.scopes.some(x=>x.permissions.includes('stock.read')))}>
+ {usable&&<SummaryCards label="Current procurement and inspection summary" cards={[
+  {label:'Loaded invoice lines',value:invoice?.lines.length??'—'},
+  {label:'Loaded GRN lines',value:grn?.lines.length??'—'},
+  {label:'Inspection fragments',value:grn?fragments.length:'—'},
+  {label:'Released, not issued',value:grn?fragments.filter(f=>f.released&&!f.receiptIssued).length:'—'}
+ ]}/>}
  <div className={ui.stack}>
  {!ctx&&<Link href="/employee/account">Employee account</Link>}<p role="status" aria-live="polite">{status}</p>
  {ctx&&<section className="panel"><label>Assigned warehouse <select value={warehouse} disabled={busy||held} onChange={e=>{if((invoice||grn||supplier)&&!window.confirm('Clear current screen inputs and change warehouse?'))return;setWarehouse(e.target.value);reset();}}>{ctx.scopes.map(x=><option key={x.warehouseId}>{x.warehouseId}</option>)}</select></label></section>}

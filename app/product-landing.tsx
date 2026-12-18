@@ -5,6 +5,7 @@ import {WorkspaceShell} from './workspace-shell';
 import {ProductLogin} from './product-login';
 import {loadProductContext,canOpenModule,inventoryActionScope,type ProductContext} from './product-session';
 import InventoryActions from './stores/inventory-actions';
+import DashboardSummaryCards from './mis/dashboard-summary-cards';
 import {Icon} from './masters/live/workspace-components';
 import type {ModuleLink} from '../lib/hft/ui-reuse/workspace-profile';
 import s from './product-shell.module.css';
@@ -15,9 +16,11 @@ export function ProductLanding({modules,authUnavailable=false}:{modules:readonly
  useEffect(()=>{const c=new AbortController();loadProductContext(c.signal).then(a=>{if(!c.signal.aborted){setContext(a);setError(false);}}).catch(()=>{if(!c.signal.aborted){setContext(null);setError(true);}}).finally(()=>{if(!c.signal.aborted)setChecking(false);});return()=>c.abort();},[generation]);
  useEffect(()=>{if(!context)return;const timer=setTimeout(()=>{setContext(null);setError(false);},Math.max(0,context.expiresAt*1000-Date.now()));return()=>clearTimeout(timer);},[context]);
  if(!context)return <ProductLogin checking={checking} error={error||authUnavailable} onRetry={retry}/>;
+ const misScope=inventoryActionScope(context,'mis');
  const visible=modules.filter(m=>m.href&&canOpenModule(context,m.href)).map(m=>{const details=moduleDetails[m.href!]??{label:m.label,description:m.description,icon:'box'};return {...m,label:details.label,description:details.description,icon:details.icon};});
  return <WorkspaceShell title="Dashboard" section="Overview" description="Your facility workspace" active="/" links={visible} session={context}>
   <section className={s.welcome}><div><p className={s.eyebrow}>OPERATIONS WORKSPACE</p><h2>Welcome, {context.fullName||context.employeeId}</h2><p>{context.legalEntityId} · Home site: {context.siteId}</p></div><span className={s.scopeBadge}><Icon name="check"/>Signed in</span></section>
+  {misScope&&<DashboardSummaryCards key={JSON.stringify(misScope)} scope={misScope}/>}
   <section className={s.dashboardSummary} aria-label="Your verified account context">
    <div><span>Accessible applications</span><strong>{visible.length}</strong><small>Based on your current access</small></div>
    <div><span>Employee code</span><strong className={s.summaryText}>{context.employeeId}</strong><small>Registered account</small></div>

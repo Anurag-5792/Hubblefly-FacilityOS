@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../summary-cards';
 import {useEffect,useState} from 'react';
 import {StockCompletion} from '../stores/stock-completion';
 import Link from 'next/link';
@@ -36,6 +37,12 @@ export default function SfgWorkspace(){
  const shownDesigns=source?.designs??[];
  const visibleComponents=(source?.components??[]).filter(x=>design!==''&&(x.parentCode===design||!x.parentCode&&x.parentName===design));
  return <WorkspaceShell session={ctx} title="SFG Management" section="Planning / SFG Management" description="Manage actual assembly identities, stock, custody and released definitions." active="/sfg" links={accountNavigation(!!ctx?.registrationWarehouses.length)}>
+ {ctx&&scope&&state==='ready'&&<SummaryCards label="SFG page summary" cards={[
+  {label:'SFG identities on page',value:items.length,note:more?'More matching records available':'Current filtered page'},
+  {label:'With available stock on page',value:items.filter(i=>BigInt(i.availableMicro)>0n).length},
+  {label:'With activated BOM on page',value:items.filter(i=>i.revisions.some(r=>r.activated)).length},
+  {label:'Reference designs captured',value:source?.designs.length??'—',note:'Source review, not admitted stock'}
+ ]}/>}
  <div className={s.stack}><div className={s.notice} role="status" aria-busy={state==='loading'}>{notice}</div>
  {ctx&&scope&&<><section className="panel"><div className={s.workspaceToolbar}><div><h2>SFG register and stock</h2><p>Live warehouse balances, not design quantities or proposed opening stock.</p></div><label>Workspace<select value={selected} onChange={e=>{setSelected(e.target.value);setItems([]);setSource(null);setDesign('');setOffset(0);}}>{scopes.map(x=><option key={key(x)} value={key(x)}>{x.legalEntityId} / {x.siteId} / {x.warehouseId}</option>)}</select></label></div>
  <div className={s.actions}><Link href="/masters/direct">Manage item identities</Link>{canEdit&&<Link href={'/sfg/definitions?scope='+encodeURIComponent(selected)}>Manage SFG definitions</Link>}<Link href={'/stores/direct?view=balances&scope='+encodeURIComponent(selected)}>Inventory balances</Link><Link href={'/stores/direct?view=custody&scope='+encodeURIComponent(selected)}>Employee custody / returns</Link></div>

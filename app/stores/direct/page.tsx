@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import ItemFinder from './item-finder';
 import {Suspense,useEffect,useState,useRef} from 'react';
 import {useSearchParams} from 'next/navigation';
@@ -116,6 +117,16 @@ function DirectInventoryWorkspace(){
  useEffect(()=>{if(!openingFromRegister||!editorOpen||!requestedScope||selected!==requestedScope||openingItemApplied.current===requestedScope+':'+initialItem)return;const matches=items.filter(x=>x.code===initialItem);if(matches.length===1){openingItemApplied.current=requestedScope+':'+initialItem;setEditor(old=>old?.action==='OPENING'&&!old.item?{...old,item:matches[0]}:old);}},[openingFromRegister,editorOpen,requestedScope,selected,initialItem,items]);
  useEffect(()=>{if(editorOpen)focusEditor('inventory-operation-editor');},[editorOpen]);
  return <WorkspaceShell session={ctx} title="Inventory & Stores" section="Operations / Inventory" description="Opening stock, receipts, issues, returns, transfers and counts." active={tab==='ISSUE'?'/stores/issue':tab==='INVOICES'?'/stores/receiving':tab==='HISTORY'?'/stores/inventory':view==='count'&&tab==='BALANCES'?'/stores/count':'/stores/direct'} links={[...accountNavigation(owner,ctx?.masterReadEnabled===true,owner,owner,ctx?.qrMediaEnabled===true,ctx?.grnWorkflowAvailable===true,ctx?.stockReadEnabled===true,ctx?.employeeCountEnabled===true),{label:'Employee & master administration',href:'/masters/direct',icon:'people'},{label:'Inventory operations',href:'/stores/direct',icon:'warehouse'}]}>
+ {ctx&&scope&&(tab==='BALANCES'||tab==='HISTORY')&&listState==='ready'&&<SummaryCards label="Current inventory page summary" cards={tab==='BALANCES'?[
+  {label:'Stock accounts on page',value:accounts.length,note:more?'More matching records available':'Current filtered page'},
+  {label:'Distinct item codes on page',value:new Set(accounts.map(a=>a.code)).size},
+  {label:'Positive accounts on page',value:accounts.filter(a=>BigInt(a.quantityMicro)>0n).length},
+  {label:'Serial identities on page',value:new Set(accounts.filter(a=>a.serial).map(a=>a.serial)).size},
+  {label:'Locations on page',value:new Set(accounts.map(a=>a.locationId)).size}
+ ]:[{label:'Operations on page',value:history.length,note:more?'More matching records available':'Current filtered page'},
+  {label:'Opening on page',value:history.filter(h=>h.action==='OPENING').length},
+  {label:'Inward on page',value:history.filter(h=>h.action==='RECEIVE').length},
+  {label:'Outward on page',value:history.filter(h=>h.action==='ISSUE').length}]}/>}
  <div className={s.stack}>
  {view==='count'&&tab==='BALANCES'&&<p className={s.notice}>Physical count: select an existing balance and use Count. For first-time inventory, admit opening stock before routine movements.</p>}
  <div className={s.notice} role="status" aria-live="polite" aria-busy={busy||((tab==='BALANCES'||tab==='HISTORY')&&listState==='loading')}>{busy?'Saving or confirming the original operation…':message}</div>

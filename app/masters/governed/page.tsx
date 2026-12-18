@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {CatalogWorkspace} from '../catalog/catalog-workspace';
@@ -127,6 +128,11 @@ export default function GovernedMasters(){
  if(readOnly)return <CatalogWorkspace governed/>;
  return <WorkspaceShell session={access} title="Governed masters" section={'Masters / '+titles[kind]} description="Work with canonical item descriptions and supplier records. Independent approval and stock controls remain enforced." active="/masters/governed" links={accountNavigation(!!access?.scopes.some(x=>x.permissions.includes('roles.read')),access?.masterReadEnabled===true&&!!access.registrationWarehouses.length,access?.employeeMasterEnabled===true,true)}
  actions={access?<button className={s.primary} disabled={disabled||!canCreate} onClick={()=>{clearDetail();setEditor({...fresh});}}>Add {label}</button>:undefined}>
+ {access&&rows&&<SummaryCards label="Governed master search summary" cards={[
+  {label:'Records returned',value:rows.length,note:'Current search result'},
+  {label:'My requests loaded',value:requests?.length??'—'},
+  {label:'Independent queue loaded',value:queue?.length??'—'}
+ ]}/>}
  <div className={s.stack}>
  <div className={s.notice} role="status" aria-live="polite" aria-busy={busy}>{busy?'Verifying protected master service…':message} {!access&&<Link href="/employee/account">Open employee account</Link>}</div>
  {pending&&<section className="panel"><h2>Unconfirmed operation</h2><p>Reference: <strong>{pending}</strong>. Inspect the original request and current revision before attempting another mutation.</p><button disabled={busy||!access} onClick={()=>{if(window.confirm('Confirm that the original outcome has been independently reconciled.')){try{clearPending();setMessage('Reconciliation acknowledged. Refresh the source before editing.');}catch{setMessage('Tracking storage unavailable.');}}}}>Acknowledge reconciled outcome</button></section>}

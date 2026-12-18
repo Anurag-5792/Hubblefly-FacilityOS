@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import {Fragment,useEffect,useState} from 'react';
 import Link from 'next/link';
 import OpeningReview from './opening-review';
@@ -24,7 +25,13 @@ export default function InventorySourceReconciliation({scope,initialItem=''}:{sc
  },[hostEntity,hostSite,hostWarehouse,recordType,itemCode,query,offset,refresh]);
  const focusItem=(code:string)=>{setItemCode(code);setRecordType('ALL');setQuery('');setFilter('');setOffset(0);};
  const exportRecords=()=>downloadWorkbook('HFT-OS-inventory-register-page-'+(offset/100+1),['record_type','item_name','item_code','dimensions','tracking','recorded_quantity','master_uom','location','date','status','detail','identity_state','attributes'],rows.map(r=>[types[r.recordType],r.name,r.code,r.dimensions,r.tracking,r.quantity,r.masterUom??'',r.location,r.date,r.status,r.detail,r.activeStockIdentity?'Active item master':r.masterPresent?'Master only':'Unresolved',JSON.stringify(inventoryAttributes(r.attributes))]));
- return <section className="panel"><h2>Inventory register</h2><OpeningReview scope={scope} key={JSON.stringify([hostEntity,hostSite,hostWarehouse])}/>
+ return <section className="panel"><h2>Inventory register</h2>
+ {register&&state==='ready'&&<SummaryCards label="Historical reference capture summary" cards={[
+  {label:'Opening source rows',value:register.counts.Opening??'—',note:'Historical capture, not posted stock'},
+  {label:'Current Stock source rows',value:register.counts['Current Stock']??'—',note:'Historical capture, not current ledger'},
+  {label:'Records on page',value:rows.length,note:more?'More matching records available':'Current filtered page'},
+  {label:'Active identities on page',value:rows.filter(r=>r.activeStockIdentity).length}
+ ]}/>}<OpeningReview scope={scope} key={JSON.stringify([hostEntity,hostSite,hostWarehouse])}/>
  <h3>Saved register and traceability</h3>
  <p>This separate register retains the earlier capture for labels and historical records. Use the opening count above for the latest review and Location balances for posted stock.</p>
  <div className={s.notice} role="status" aria-busy={state==='loading'}>{notice}</div>

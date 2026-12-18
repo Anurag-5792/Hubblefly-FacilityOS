@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import {useEffect,useRef,useState} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import s from '../../administration.module.css';
@@ -21,6 +22,10 @@ export default function InventoryPage(){
   catch(e){if(n===epoch.current&&!ctl.signal.aborted){setResult(null);setStatus(e instanceof Error?e.message:'Inventory unavailable.');}}finally{if(n===epoch.current)setBusy(false);}}
  const warehouses=ctx?.scopes.filter(x=>x.permissions.includes('stock.read'))??[];
  return <WorkspaceShell title="Inventory & movements" section="Stores / Inventory" description="Authoritative balances, ledger movements and employee custody. Read only; stock posting is separately governed." active="/stores/inventory" links={accountNavigation(!!ctx?.scopes.some(x=>x.permissions.includes('roles.read')),ctx?.masterReadEnabled===true&&!!ctx.registrationWarehouses?.length,ctx?.employeeMasterEnabled===true||!!ctx?.registrationWarehouses?.length,ctx?.governedMastersEnabled===true||ctx?.masterReadEnabled===true&&!!ctx.registrationWarehouses?.length,ctx?.qrMediaEnabled===true,ctx?.grnWorkflowAvailable===true,true)}>
+ {ctx&&result&&<SummaryCards label="Verified inventory read summary" cards={[
+  {label:'Verified records',value:result.rows.length,note:'Current query result'},
+  {label:'View',value:result.intent},{label:'Warehouse',value:warehouse}
+ ]}/>}
  <div className={s.notice} role="status" aria-live="polite" aria-busy={busy}>{status}</div>
  {ctx&&<section className="panel"><div className={s.actions}>{(['BALANCES','MOVEMENTS','CUSTODY'] as const).map(x=><button key={x} type="button" aria-pressed={intent===x} className={intent===x?s.primary:s.secondary} onClick={()=>{clear();setIntent(x);}}>{x==='BALANCES'?'Balances':x==='MOVEMENTS'?'Movements':'Employee custody'}</button>)}</div>
  <form className={s.form} onSubmit={e=>{e.preventDefault();void load();}}><div className={s.formRow}><label>Warehouse<select value={warehouse} disabled={busy} onChange={e=>{clear();setWarehouse(e.target.value);}}>{warehouses.map(w=><option key={w.warehouseId}>{w.warehouseId}</option>)}</select></label><label>Item code<input value={item} disabled={busy} onChange={e=>{clear();setItem(e.target.value);}}/></label><label>Manufacturing version<input value={version} disabled={busy} onChange={e=>{clear();setVersion(e.target.value);}}/></label><label>Leaf location<input value={leaf} disabled={busy} onChange={e=>{clear();setLeaf(e.target.value);}}/></label><label>Employee ID{intent==='CUSTODY'?' (required)':''}<input value={employee} disabled={busy} required={intent==='CUSTODY'} onChange={e=>{clear();setEmployee(e.target.value);}}/></label></div><button className={s.primary} disabled={busy||intent==='CUSTODY'&&!employee}>Load verified {intent.toLowerCase()}</button></form>

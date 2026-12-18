@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import Link from 'next/link';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import styles from '../../administration.module.css';
@@ -51,6 +52,12 @@ export default function EmployeeAccount(){
  const canRoles=!!context?.scopes.some(s=>s.permissions.includes('roles.read'));
  return <WorkspaceShell session={context} title="Employee account" section="Administration / Employee account" description="Manage your registered identity and review your verified employee access." active="/employee/account" links={accountNavigation(canRoles,context?.masterReadEnabled===true&&context.registrationWarehouses.length>0,!!context&&(context.registrationWarehouses.length>0||context.employeeMasterEnabled===true&&context.scopes.some(s=>s.permissions.includes('module.EMPLOYEES.read'))),!!context&&(context.masterReadEnabled===true&&context.registrationWarehouses.length>0||context.governedMastersEnabled===true&&(context.registrationWarehouses.length>0||context.scopes.some(s=>s.permissions.includes('module.ITEMS.read')||s.permissions.includes('module.SUPPLIERS.read')))),context?.qrMediaEnabled===true&&context.scopes.some(s=>s.permissions.length>0),context?.grnWorkflowAvailable===true&&context.scopes.some(s=>s.permissions.length>0),context?.stockReadEnabled===true&&context.scopes.some(s=>s.permissions.includes('stock.read')),context?.employeeCountEnabled===true&&context.scopes.some(s=>s.permissions.includes('stock.read')))}
   actions={context?<><button type="button" disabled={busy} onClick={()=>void refresh()}>Refresh access</button><button type="button" disabled={busy} onClick={()=>void signOut()}>Sign out</button></>:null}>
+ {context&&<SummaryCards label="Verified account summary" cards={[
+  {label:'Home company',value:context.legalEntityId},
+  {label:'Home scopes',value:context.scopes.length},
+  {label:'Shared operational scopes',value:context.sharedScopes?.length??'—'},
+  {label:'Registration warehouses',value:context.registrationWarehouses.length}
+ ]}/>}
  <div className={styles.stack}>
  <div className={styles.notice} role="status" aria-live="polite" aria-busy={busy}><p>{busy?'Verifying employee access…':message}</p></div>
  <div className={styles.accountGrid}>

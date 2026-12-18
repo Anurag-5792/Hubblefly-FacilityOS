@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import {useEffect,useState,useRef} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import s from '../../administration.module.css';
@@ -25,6 +26,11 @@ export default function CountPage(){
   finally{lock.current=false;if(!c.signal.aborted)setBusy(false);}
  }
  return <WorkspaceShell session={ctx} title="Physical count" section="Stores / Physical count" description="Record observed quantity against an already governed count snapshot. Variances are evidence only." active="/stores/count" links={[...accountNavigation(!!ctx?.scopes.some(x=>x.permissions.includes('roles.read')),ctx?.masterReadEnabled===true&&!!ctx.registrationWarehouses?.length,ctx?.employeeMasterEnabled===true,ctx?.governedMastersEnabled===true,ctx?.qrMediaEnabled===true,ctx?.grnWorkflowAvailable===true,ctx?.stockReadEnabled===true),{label:'Physical count',href:'/stores/count',icon:'box'}]}>
+ {ctx&&<SummaryCards label="Count session summary" cards={[
+  {label:'Warehouse',value:warehouse||'Select'},
+  {label:'Original operation',value:pending?'Needs reconciliation':'No pending request',critical:!!pending},
+  {label:'Count result',value:result?'Observation returned':'Not recorded',note:'Observation is not a stock adjustment'}
+ ]}/>}
  <div className={s.notice} role="status" aria-live="polite">{message}</div>
  {pending&&<section className="panel"><h2>Original operation on hold</h2><p>Reference: {pending}. Reconcile independently before another submission.</p><button disabled={busy||!ctx} onClick={()=>{if(window.confirm('Confirm that the original outcome has been independently reconciled.')){sessionStorage.removeItem(marker);setPending('');}}}>Acknowledge reconciled outcome</button></section>}
  {ctx&&<section className="panel"><h2>Count observation</h2><p>This screen cannot create a count session or approve a stock adjustment.</p>

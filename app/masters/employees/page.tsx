@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
@@ -120,6 +121,12 @@ export default function EmployeeMaster(){
  if(readOnly)return <ReadOnlyEmployeeDirectory/>;
  return <WorkspaceShell session={access} title="Employee Master" section="Administration / Employee Master" description="Governed employee records, independent approvals and verified identity onboarding." active="/masters/employees" links={accountNavigation(!!access?.scopes.some(x=>x.permissions.includes('roles.read')),access?.masterReadEnabled===true&&!!access.registrationWarehouses.length,true)}
  actions={access?<button className={s.primary} disabled={disabled||!canCreate} onClick={()=>{clearDetail();setEditor({...emptyEditor});}}>Add Employee</button>:undefined}>
+ {access&&rows&&<SummaryCards label="Employee search summary" cards={[
+  {label:'Employees returned',value:rows.length,note:'Current search result'},
+  {label:'Active in result',value:rows.filter(r=>r.active).length},
+  {label:'Inactive in result',value:rows.filter(r=>!r.active).length},
+  {label:'Review queue loaded',value:queue?.length??'—'}
+ ]}/>}
  <div className={s.stack}>
  <div className={s.notice} role="status" aria-live="polite" aria-busy={busy}>{busy?'Verifying protected employee service…':message} {!access&&<Link href="/employee/account">Open employee account</Link>}</div>
  {pending&&<section className="panel"><h2>Unconfirmed operation</h2><p>Original request reference: <strong>{pending}</strong>. Search the employee and inspect My requests or the review queue before proceeding. Do not resubmit an uncertain change.</p><button disabled={busy||!access} onClick={()=>{if(window.confirm('Confirm that the original outcome has been independently reconciled.')){try{clearPending();setMessage('Reconciliation acknowledged. Refresh the source before editing.');}catch{setMessage('Tracking storage unavailable.');}}}}>Acknowledge reconciled outcome</button></section>}

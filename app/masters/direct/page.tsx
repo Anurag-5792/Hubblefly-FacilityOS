@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import {useEffect,useState,useRef} from 'react';
 import Link from 'next/link';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
@@ -136,6 +137,12 @@ export default function DirectMasterPage(){
  async function saveVersion(action:'CREATE_VERSION'|'ACTIVATE_VERSION'|'RETIRE_VERSION',v?:ItemVersion){if(!params||!versionRow)return;const fields=action==='CREATE_VERSION'?{productVersion:versionKind==='STOCK'?'STOCK':newVersion,identityKind:versionKind,versionState}:{productVersion:v?.version_code??''};await saveCommand({...params,kind:'ITEM',action,code:versionRow.code,requestId:crypto.randomUUID(),expectedVersion:versionRow.version,...fields} as Record<string,string>);}
 
  return <WorkspaceShell session={context} title="Master data" section="Master data" description="Manage employees, items, suppliers, warehouses and stock identities." active="/masters/direct" links={[...accountNavigation(owner,context?.masterReadEnabled===true,owner,owner,context?.qrMediaEnabled===true,context?.grnWorkflowAvailable===true,context?.stockReadEnabled===true,context?.employeeCountEnabled===true),{label:'Employee & master administration',href:'/masters/direct',icon:'people'}]}>
+  {context&&scope&&listState==='ready'&&<SummaryCards label="Current directory page summary" cards={[
+  {label:'Records on page',value:rows.length,note:more?'More matching records available':'Current filtered page'},
+  {label:'Active on page',value:rows.filter(r=>r.active).length},
+  {label:'Inactive on page',value:rows.filter(r=>!r.active).length},
+  ...(kind==='ITEM'?[{label:'Active identities on page',value:rows.every(r=>Array.isArray(r.versions))?rows.reduce((n,r)=>n+(r.versions?.filter(v=>v.state==='ACTIVE').length??0),0):'—'}]:kind==='EMPLOYEE'?[{label:'Registered email on page',value:rows.filter(r=>!!r.email).length}]:[])
+  ]}/>}
   <div className={s.stack}><div className={s.notice} role="status" aria-live="polite" aria-busy={busy||listState==='loading'}>{busy?'Saving or confirming the original operation…':message}</div>
   {pending&&<div className={s.notice}><p>Original save: {pending.requestId}</p><button type="button" disabled={busy} onClick={()=>void reconcile()}>Confirm original save</button></div>}
   {context&&scope&&<section className="panel"><div className={s.workspaceToolbar}><div><h2>Master records</h2><p>Choose a directory and manage records in the assigned workspace.</p></div><label className={s.scopeField}>Workspace<select value={selected} disabled={busy||importRunning||!!pending} onChange={e=>{setSelected(e.target.value);setItemGroup('');setGroups([]);setKind(scopes.find(x=>scopeKey(x)===e.target.value)?.role?'ITEM':'EMPLOYEE');setAfter('');reset();}}>{scopes.map(x=><option key={scopeKey(x)} value={scopeKey(x)}>{x.legalEntityId} / {x.siteId} / {x.warehouseId}{x.role?' · '+(x.roles??[x.role]).map(r=>r.replaceAll('_',' ')).join(', '):''}</option>)}</select></label></div>

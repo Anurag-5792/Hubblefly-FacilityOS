@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 /* eslint-disable @next/next/no-img-element -- verified local image/QR bytes, not remote assets. */
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import Link from 'next/link';
@@ -137,6 +138,11 @@ export default function StoresIdentity(){
  function view(id:string,approved:boolean){void run(async call=>{setPreview(null);const r=await call({action:approved?'PHOTO_APPROVED':'PHOTO_READ',itemCode:photoItem,productVersion:photoVersion,[approved?'mediaId':'captureId']:id});if(r[approved?'mediaId':'captureId']!==id||r.itemCode!==photoItem||r.productVersion!==photoVersion)throw Error('HF102_PHOTO_IDENTITY_DENIED');setPreview({id,src:await verifiedImage(r),approved});setConfirmed(false);setStatus(approved?'Approved primary bytes verified.':'Stored capture bytes verified.');});}
  function publish(){if(!head||!current||!confirmed||preview?.id!==head.captureId||preview.approved)return;void run(async call=>{const r=await call({action:'PUBLISH_PRIMARY',itemCode:photoItem,productVersion:photoVersion,captureId:head.captureId,expectedPrimaryId:current.approvedPrimaryMediaId??'',approvalEvidenceSha256:approval,reason:approvalReason,confirm:true});if(r.state!=='PRIMARY_PUBLISHED')throw Error('HF102_PUBLICATION_UNCONFIRMED');await census(call);setStatus('Approved primary published; previous associations and bytes preserved.');},true);}
  return <WorkspaceShell session={ctx} title="Stores identity and photographs" section="Stores / QR & media" description="QR identification, manual inward/outward entry points and item photographs." active="/stores/identity" links={accountNavigation(!!ctx?.scopes.some(s=>s.permissions.includes('roles.read')),ctx?.masterReadEnabled===true,ctx?.employeeMasterEnabled===true,ctx?.governedMastersEnabled===true,true)}>
+ {allowed&&<SummaryCards label="QR and photograph workspace summary" cards={[
+  {label:'Warehouse',value:warehouse},{label:'Scan mode',value:mode},
+  {label:'Resolved code',value:resolvedCode||'Not scanned'},
+  {label:'Loaded item versions',value:photoItem&&versions.length?versions.length:'—'}
+ ]}/>}
  <div className={ui.stack}>
  {!ctx&&<a href="/api/hft/live-masters/auth/start?return=employee">Sign in with registered email</a>}
  {ctx&&<section className="panel"><label>Assigned warehouse <select value={warehouse} disabled={busy} onChange={e=>{setWarehouse(e.target.value);reset();}}>{scopes.map(s=><option key={scopeKey(s)} value={scopeKey(s)}>{s.legalEntityId} / {s.siteId} / {s.warehouseId}</option>)}</select></label></section>}

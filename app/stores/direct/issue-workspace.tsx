@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import ItemFinder from './item-finder';
 import {useEffect,useRef,useState} from 'react';
 import {formatQuantity,parseQuantity} from '../../../lib/hft/domain/quantity';
@@ -50,6 +51,11 @@ export default function IssueWorkspace({finder,scope,items,recipients,refresh,di
   }finally{lock.current=false;if(mounted.current)setSending(false);}
  }
  return <section className="panel">
+ {state==='ready'&&<SummaryCards label="Selected item stock page" cards={[
+  {label:'Stock accounts on page',value:accounts.length,note:next?'More matching accounts available':'Current selected identity'},
+  {label:'Locations on page',value:new Set(accounts.map(a=>a.locationId)).size},
+  {label:'Serial identities on page',value:new Set(accounts.filter(a=>a.serial).map(a=>a.serial)).size}
+ ]}/>}
  <h2>Issue Material / SFG</h2>
  <p>Item Assignment: issue actual available material to an authorized employee. SFGs use their own admitted item/version, batch and serial identity. An issue transfers stock to employee custody; it is not a production-consumption or external-dispatch posting.</p>
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();search(query);}}><label>Find item or SFG<input maxLength={80} value={query} disabled={blocked} onChange={e=>setQuery(e.target.value)} placeholder="Item code or description"/></label><button type="submit" disabled={blocked}>Find item / SFG</button><button type="button" disabled={blocked} onClick={()=>search('SFG-')}>Show SFGs</button></form>

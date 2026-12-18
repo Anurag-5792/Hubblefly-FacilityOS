@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import {useEffect,useState} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import styles from '../../administration.module.css';
@@ -34,6 +35,10 @@ export function CatalogWorkspace({governed=false}:{governed?:boolean}){
  },[access,warehouse,kind,search,after,recordId,refresh]);
  function clearSelection(){setQuery('');setSearch('');setAfter('');setRecordId('');setResult(null);}
  return <WorkspaceShell session={access} title={governed?"Governed masters":"Master data"} section="Masters / Canonical records" description="Read and search actual admitted master records. No inventory balance or posting authority is inferred." active={governed?"/masters/governed":"/masters/catalog"} links={accountNavigation(!!access,true,!!access,!!access)}>
+ {access&&result&&<SummaryCards label="Verified catalogue page summary" cards={[
+  {label:'Current records',value:result.rows.length,note:result.nextAfter?'More matching records available':'Current filtered page'},
+  {label:'Warehouse',value:result.warehouseId},{label:'Company',value:result.legalEntityId}
+ ]}/>}
  <div className={styles.notice} role="status" aria-live="polite">{status} {!access&&<a href="/employee/account">Open employee account</a>}</div>
  {governed&&<div className={styles.notice}><strong>Read-only access</strong><p>Create, edit, approval and activation are not available until the governed write gateway is activated. The lists below use the existing verified canonical reader.</p></div>}
  {access&&<section className="panel"><div className={styles.actions}>{(['ITEM','LOCATION','SUPPLIER'] as const).filter(k=>!governed||k!=='LOCATION').map(k=><button key={k} type="button" className={k===kind?styles.primary:styles.secondary} aria-pressed={k===kind} onClick={()=>{if(k!==kind){clearSelection();setKind(k);}}}>{titles[k]}</button>)}</div>

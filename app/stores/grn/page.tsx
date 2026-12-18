@@ -1,4 +1,5 @@
 'use client';
+import SummaryCards from '../../summary-cards';
 import Link from 'next/link';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import ui from '../../administration.module.css';
@@ -102,6 +103,12 @@ export default function GrnWorkflow(){
   throw Error('HF105_SCAN_KIND_OR_CONTEXT_UNAVAILABLE');
  });}
  return <WorkspaceShell title="Goods receipt and QC" section="Stores / GRN" description="Canonical invoice-linked drafts and inspection observations. Posting is not enabled here." active="/stores/grn" links={accountNavigation(!!ctx?.scopes.some(s=>s.permissions.includes('roles.read')),ctx?.masterReadEnabled===true&&!!ctx.registrationWarehouses?.length,ctx?.employeeMasterEnabled===true||!!ctx?.registrationWarehouses?.length,ctx?.governedMastersEnabled===true||ctx?.masterReadEnabled===true&&!!ctx.registrationWarehouses?.length,ctx?.qrMediaEnabled===true,ctx?.grnWorkflowAvailable===true,ctx?.stockReadEnabled===true&&ctx.scopes.some(x=>x.permissions.includes('stock.read')))}>
+ {usable&&<SummaryCards label="Current receiving document summary" cards={[
+  {label:'Loaded invoice lines',value:invoice?.lines.length??'—'},
+  {label:'Loaded GRN lines',value:doc?.lines.length??'—'},
+  {label:'QC observed lines',value:doc?doc.lines.filter(l=>l.qc!==null).length:'—'},
+  {label:'Document status',value:doc?.documentStatus??'Not loaded'}
+ ]}/>}
  <div className={ui.stack}>
  {!ctx&&<Link href="/employee/account">Open employee account</Link>}
  <p role="status" aria-live="polite">{status}</p>

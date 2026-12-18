@@ -3,6 +3,7 @@ import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react
 import {accountLabels,amounts,arcs,facts,fmt,grid,moveLabel,panels,quantity,sections,sources,spreadsheet,timeLabel,type Section,type Panel,type Summary} from '../../lib/hft/planning/operations-dashboard';
 import {downloadWorkbook} from '../masters/direct/workbook-download';
 import s from './operational-summary.module.css';
+import SummaryCards from '../summary-cards';
 
 const paths={
  Overview:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
@@ -54,7 +55,7 @@ function PanelFrame({title,action,note,children,dark=false}:{title:string;action
   <div className={s.plot}>{children}</div><div className={s.note}>{note}</div></article>;
 }
 function Stock({data:d,unit,setUnit}:{data:Summary;unit:string;setUnit:(s:string)=>void}){
- const x=d.stockByUom.find(r=>r.uom===unit)??d.stockByUom[0];
+ const x=d.stockByUom.find(r=>r.uom===unit)??d.stockByUom.find(r=>r.uom.toLowerCase()==='nos')??d.stockByUom.find(r=>BigInt(r.availableMicro)>0n)??d.stockByUom[0];
  const raw=x?amounts(x):[];
  return <PanelFrame dark title="Posted stock" action={x&&<select className={s.unit} value={x.uom} aria-label="Stock unit" onChange={e=>setUnit(e.target.value)}>{d.stockByUom.map(r=><option key={r.uom} value={r.uom}>{r.uom}</option>)}</select>}
  note="Available stock excludes holds and reservations.">
@@ -65,18 +66,18 @@ function Stock({data:d,unit,setUnit}:{data:Summary;unit:string;setUnit:(s:string
 function Register({data:d} : {data:Summary}){
  const entries=sources.slice(0,5).map(([key,label])=>({label,n:d.sourceCounts[key]??null}));
  const max=Math.max(1,...entries.map(x=>x.n??0));
- return <PanelFrame title="Saved register" action={<span className={s.pill}>Rows</span>} note={d.sourceRevision?(d.sourceBaselineVerified?'Owner-confirmed source baseline':'Register captured')+' · '+timeLabel(d.sourceRevision):'No register captured in this warehouse.'}>
+ return <PanelFrame title="Historical source register" action={<span className={s.pill}>Rows</span>} note={d.sourceRevision?(d.sourceBaselineVerified?'Owner-confirmed historical capture':'Historical capture')+' · '+timeLabel(d.sourceRevision):'No register captured in this warehouse.'}>
   <div className={s.columns}>{entries.map(({label,n},i)=><div key={label}><div className={s.columnArea}><strong>{n===null?'—':fmt(n)}</strong><div style={{height:(n??0)/max*75+'%',minHeight:n?2:0,background:color(i)}}/></div><span>{label}</span></div>)}</div>
  </PanelFrame>;
 }
 function Plan({data:{metrics:m},open}:{data:Summary;open?:()=>void}){
  const steps=[['Models',m.models,'Drone models'],['Planning',m.bomRevisions,'BOM revisions'],['Approval',m.bomActivations,'Activations']] as const;
- return <PanelFrame title="Build planning" action={open&&<button type="button" className={s.jump} onClick={open}>Planner <Icon name="Open"/></button>} note={!m.bomRevisions?'No BOM revisions are recorded.':!m.bomActivations?'No BOM activations recorded.':'Activations are historical events. Check effective revisions in planning.'}>
+ return <PanelFrame title="Build planning" action={open&&<button type="button" className={s.jump} onClick={open}>Planner <Icon name="Open"/></button>} note={!m.bomRevisions?'Buildability not assessed: no BOM revisions are recorded.':!m.bomActivations?'Buildability not assessed: no BOM activations recorded.':'Activations are historical events. Check effective revisions in planning.'}>
   <div className={s.steps}>{steps.map(([icon,n,label])=><div key={label} data-ready={n>0}><span><Icon name={icon}/></span><strong>{fmt(n)}</strong><small>{label}</small></div>)}</div>
  </PanelFrame>;
 }
-type Props={data:Summary;offline?:boolean;warehouse?:ReactNode;refresh?:()=>void;planner?:()=>void;inventory?:string};
-export default function OperationsDashboard({data:d,offline=false,warehouse,refresh,planner,inventory}:Props){
+type Props={data:Summary;offline?:boolean;warehouse?:ReactNode;refresh?:()=>void;planner?:()=>void;materialDemand?:()=>void;inventory?:string};
+export default function OperationsDashboard({data:d,offline=false,warehouse,refresh,planner,materialDemand,inventory}:Props){
  const [section,setSection]=useState<Section>('Overview'),[numbers,setNumbers]=useState(false),[recent,setRecent]=useState(false);
  const [unit,setUnit]=useState(''),[page,setPage]=useState(0),[size,setSize]=useState({w:0,h:0});
  const viewport=useRef<HTMLDivElement>(null);
@@ -94,6 +95,8 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
   for(let i=0;i<rows.length;i+=500)downloadWorkbook('HFT-MIS-'+d.scope.warehouseId+'-'+d.asOf.slice(0,10)+'-'+(i/500+1),headers,rows.slice(i,i+500));
  }
  const {metrics:m}=d,panes=panels[section],g=grid(size.w,size.h,panes.length);
+ const movement=(kind:string)=>d.movementCounts.find(x=>x.kind===kind)?.total??0;
+ const selectedStock=d.stockByUom.find(r=>r.uom===unit)??d.stockByUom.find(r=>r.uom.toLowerCase()==='nos')??d.stockByUom.find(r=>BigInt(r.availableMicro)>0n)??d.stockByUom[0];
  const rows=facts(d).filter(x=>section==='Overview'||x.area===section);
  const rowSize=size.w<600?62:42;
  const perPage=Math.max(1,Math.floor((size.h-42)/rowSize));
@@ -124,6 +127,13 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
     <button className={s.download} type="button" aria-label="Export MIS to Excel" title="Export MIS to Excel" onClick={download}><Icon name="Export"/><span>Excel</span></button>
    </div>
   </header>
+  <div className={s.kpi}><SummaryCards label="Live warehouse KPIs" cards={[
+   {label:'Available item codes',value:fmt(m.availableItems),note:'Distinct posted codes',onClick:()=>choose('Stock')},
+   {label:selectedStock?'Available '+selectedStock.uom:'Available stock',value:selectedStock?quantity(selectedStock.availableMicro):'—',note:'GOOD, unreserved; units separate',onClick:()=>choose('Stock')},
+   {label:'Inward / Outward',value:fmt(movement('RECEIVE'))+' / '+fmt(movement('ISSUE')),note:'Committed receipts / issues, excludes openings',onClick:()=>choose('Activity')},
+   {label:'Opening postings',value:fmt(movement('OPENING')),note:'Ledger commands, not source rows',onClick:()=>choose('Activity')},
+   {label:'Buildability',value:m.bomActivations?'Assess':'Not assessed',note:m.bomActivations?'Calculate from effective BOM and stock':'No activated BOM records',onClick:materialDemand??(()=>choose('Planning')),critical:!m.bomActivations}
+  ]}/></div>
   <div className={s.controls}>
    <nav className={s.tabs} aria-label="MIS sections">{sections.map(tab=><button type="button" className={s.tab} key={tab} aria-pressed={section===tab} onClick={()=>choose(tab)}><Icon name={tab}/>{tab}</button>)}</nav>
    <select className={s.mobile} value={section} aria-label="MIS section" onChange={e=>choose(e.target.value as Section)}>{sections.map(t=><option key={t}>{t}</option>)}</select>
@@ -140,11 +150,11 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
   </div>}
   </div>
   <footer className={s.bottom}>
-   <span title="Reference records are separate from warehouse balances.">Register rows are separate from posted stock.</span>
+   <span title="Reference records are separate from warehouse balances.">Historical register rows are not live stock or cutover progress.</span>
    <Pager index={index} count={pages} what={numbers?'rows':'charts'} select={setPage}/>
    <div className={s.links}>
     {inventory&&<a href={inventory} className={s.jump}>Inventory <Icon name="Open"/></a>}
-    {planner&&<button type="button" className={s.jump} onClick={planner}>BOM planning <Icon name="Open"/></button>}
+    {planner&&<button type="button" className={s.jump} onClick={planner}>BOM planning <Icon name="Open"/></button>}{materialDemand&&<button type="button" className={s.jump} onClick={materialDemand}>Material demand <Icon name="Open"/></button>}
     {offline&&<span className={s.readonly}>Read only</span>}
    </div>
   </footer>
