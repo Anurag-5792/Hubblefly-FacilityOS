@@ -4,6 +4,7 @@ import {accountLabels,amounts,arcs,facts,fmt,grid,moveLabel,panels,quantity,sect
 import {downloadWorkbook} from '../masters/direct/workbook-download';
 import s from './operational-summary.module.css';
 import SummaryCards from '../summary-cards';
+import type {RoutineActivity} from '../../lib/hft/planning/routine-activity';
 
 const paths={
  Overview:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
@@ -76,9 +77,10 @@ function Plan({data:{metrics:m},open}:{data:Summary;open?:()=>void}){
   <div className={s.steps}>{steps.map(([icon,n,label])=><div key={label} data-ready={n>0}><span><Icon name={icon}/></span><strong>{fmt(n)}</strong><small>{label}</small></div>)}</div>
  </PanelFrame>;
 }
-type Props={data:Summary;offline?:boolean;warehouse?:ReactNode;refresh?:()=>void;planner?:()=>void;materialDemand?:()=>void;inventory?:string};
-export default function OperationsDashboard({data:d,offline=false,warehouse,refresh,planner,materialDemand,inventory}:Props){
- const [section,setSection]=useState<Section>('Overview'),[numbers,setNumbers]=useState(false),[recent,setRecent]=useState(false);
+type Props={data:Summary;offline?:boolean;warehouse?:ReactNode;refresh?:()=>void;planner?:()=>void;materialDemand?:()=>void;inventory?:string;history?:string;routine?:RoutineActivity|null;routineError?:string};
+export default function OperationsDashboard({data:d,offline=false,warehouse,refresh,planner,materialDemand,inventory,history,routine,routineError}:Props){
+ const supportsRoutine=!offline&&routine!==undefined;
+ const [section,setSection]=useState<Section>('Overview'),[numbers,setNumbers]=useState(false),[recent,setRecent]=useState(false),[activityPeriod,setActivityPeriod]=useState<'routine'|'all'|'recent'>(supportsRoutine?'routine':'all');
  const [unit,setUnit]=useState(''),[page,setPage]=useState(0),[size,setSize]=useState({w:0,h:0});
  const viewport=useRef<HTMLDivElement>(null);
  useEffect(()=>{try{setNumbers(localStorage.getItem(stamp)==='numbers');}catch{/* Preference is optional. */}},[]);
@@ -92,12 +94,16 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
  function display(value:boolean){setNumbers(value);setPage(0);try{localStorage.setItem(stamp,value?'numbers':'charts');}catch{/* Storage may be disabled. */}}
  function download(){
   const {headers,rows}=spreadsheet(d);
+  if(routine)for(const [label,count] of [['Routine inward',routine.inward],['Routine outward',routine.outward]] as const)
+   rows.push([d.scope.legalEntityId,d.scope.siteId,d.scope.warehouseId,routine.asOf,'Activity',label,String(count),'Commands',routine.window+' · '+timeLabel(routine.since),'','']);
   for(let i=0;i<rows.length;i+=500)downloadWorkbook('HFT-MIS-'+d.scope.warehouseId+'-'+d.asOf.slice(0,10)+'-'+(i/500+1),headers,rows.slice(i,i+500));
  }
  const {metrics:m}=d,panes=panels[section],g=grid(size.w,size.h,panes.length);
  const movement=(kind:string)=>d.movementCounts.find(x=>x.kind===kind)?.total??0;
  const selectedStock=d.stockByUom.find(r=>r.uom===unit)??d.stockByUom.find(r=>r.uom.toLowerCase()==='nos')??d.stockByUom.find(r=>BigInt(r.availableMicro)>0n)??d.stockByUom[0];
- const rows=facts(d).filter(x=>section==='Overview'||x.area===section);
+ const allFacts=facts(d);
+ if(routine)allFacts.unshift({area:'Activity',label:'Routine inward',value:String(routine.inward),unit:'Commands',note:routine.window+' · '+timeLabel(routine.since)},{area:'Activity',label:'Routine outward',value:String(routine.outward),unit:'Commands',note:routine.window+' · '+timeLabel(routine.since)});
+ const rows=allFacts.filter(x=>section==='Overview'||x.area===section);
  const rowSize=size.w<600?62:42;
  const perPage=Math.max(1,Math.floor((size.h-42)/rowSize));
  const pages=numbers?Math.ceil(rows.length/perPage):g.pages;
@@ -107,9 +113,11 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
    case 'stock':return <Stock data={d} unit={unit} setUnit={setUnit}/>;
    case 'records':return <Register data={d}/>;
    case 'plan':return <Plan data={d} open={planner}/>;
-   case 'activity':return <PanelFrame title="Stock movements" action={<select className={s.unit} value={recent?'recent':'all'} aria-label="Movement period" onChange={e=>setRecent(e.target.value==='recent')}><option value="all">All time</option><option value="recent">Last 30 days</option></select>} note={fmt(recent?m.recentMovements:m.movements)+' committed transactions · '+(recent?'Last 30 days':'All time')}>
-    <Bars rows={d.movementCounts.map(x=>({label:moveLabel(x.kind),value:recent?x.recent:x.total}))}/></PanelFrame>;
-   case 'period':return <PanelFrame dark title="Activity by period" note="Counts include transfers into this warehouse."><div className={s.split}>
+   case 'activity':return <PanelFrame title={activityPeriod==='routine'?'Routine inward / outward':'Stock movements'} action={<select className={s.unit} value={activityPeriod} aria-label="Movement period" onChange={e=>{const v=e.target.value as 'routine'|'all'|'recent';setActivityPeriod(v);setRecent(v==='recent');}}>{supportsRoutine&&<option value="routine">Operational period</option>}<option value="all">All time (audit)</option><option value="recent">Last 30 days (audit)</option></select>} note={activityPeriod==='routine'?routine?routine.window+' · '+timeLabel(routine.since)+' · Committed receipts and issues only':routineError||'Checking routine history; no unverified total shown.':fmt(recent?m.recentMovements:m.movements)+' ledger commands · Includes opening and historic activity'}>
+    {activityPeriod==='routine'?routine?<Bars rows={[{label:'Manual inward',value:routine.inward},{label:'Manual outward',value:routine.outward}]}/>:<div className={s.empty}>{routineError?'Routine history unavailable':'Checking routine activity…'}</div>:<Bars rows={d.movementCounts.map(x=>({label:moveLabel(x.kind),value:recent?x.recent:x.total}))}/></PanelFrame>;
+   case 'period':if(activityPeriod==='routine')return <PanelFrame title="Latest routine transactions" action={history&&<a className={s.jump} href={history}>History <Icon name="Open"/></a>} note={routine?'Most recent four committed receipts/issues in the operational period.':'No unverified transactions displayed.'}>
+    {routine?routine.rows.length?<div className={s.bars}>{routine.rows.slice(0,4).map(row=><div key={row.requestId} className={s.barRow} title={row.requestId}><span>{row.action==='RECEIVE'?'Inward':'Outward'}</span><span>{row.code} · {timeLabel(row.recordedAt)}</span><strong>{quantity(row.quantityMicro)} {row.uom}</strong></div>)}</div>:<div className={s.empty}>No committed inward or outward in this period.</div>:<div className={s.empty}>{routineError||'Checking routine activity…'}</div>}</PanelFrame>;
+   return <PanelFrame dark title="Activity by period" note="Counts include transfers into this warehouse."><div className={s.split}>
     <Ring values={[BigInt(m.recentMovements),BigInt(m.movements-m.recentMovements)]} colors={palette} title={fmt(m.movements)} caption="Transactions"/>
     <div className={s.legend}><div><i style={{background:palette[0]}}/>Last 30 days<strong>{fmt(m.recentMovements)}</strong></div><div><i style={{background:palette[1]}}/>Earlier<strong>{fmt(m.movements-m.recentMovements)}</strong></div></div>
    </div></PanelFrame>;
@@ -130,7 +138,7 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
   <div className={s.kpi}><SummaryCards label="Live warehouse KPIs" cards={[
    {label:'Available item codes',value:fmt(m.availableItems),note:'Distinct posted codes',onClick:()=>choose('Stock')},
    {label:selectedStock?'Available '+selectedStock.uom:'Available stock',value:selectedStock?quantity(selectedStock.availableMicro):'—',note:'GOOD, unreserved; units separate',onClick:()=>choose('Stock')},
-   {label:'Inward / Outward',value:fmt(movement('RECEIVE'))+' / '+fmt(movement('ISSUE')),note:'Committed receipts / issues, excludes openings',onClick:()=>choose('Activity')},
+   {label:!supportsRoutine?'All-time inward / outward':'Operational inward / outward',value:!supportsRoutine?fmt(movement('RECEIVE'))+' / '+fmt(movement('ISSUE')):routine?fmt(routine.inward)+' / '+fmt(routine.outward):routineError?'Unavailable':'Checking…',note:!supportsRoutine?'Historical ledger; may include tests':routine?routine.window+' · Committed receipts / issues':routineError?'Open operation history for detail':'Verifying scoped routine history',onClick:()=>{setActivityPeriod(supportsRoutine?'routine':'all');setRecent(false);choose('Activity');}},
    {label:'Opening postings',value:fmt(movement('OPENING')),note:'Ledger commands, not source rows',onClick:()=>choose('Activity')},
    {label:'Buildability',value:m.bomActivations?'Assess':'Not assessed',note:m.bomActivations?'Calculate from effective BOM and stock':'No activated BOM records',onClick:materialDemand??(()=>choose('Planning')),critical:!m.bomActivations}
   ]}/></div>
@@ -160,3 +168,4 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
   </footer>
  </section>;
 }
+
