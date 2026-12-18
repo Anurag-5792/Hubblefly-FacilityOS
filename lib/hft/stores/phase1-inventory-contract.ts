@@ -87,6 +87,13 @@ export function parseInventoryCommand(raw:unknown):InventoryCommand{
   const condition=text(p.condition,16);if(!['GOOD','DAMAGED','QUARANTINE'].includes(condition))throw Error('HF135_RETURN_INPUT_DENIED');
   return {...q,issueCommandId:id(p.issueCommandId,true),expectedVersion:version(p.expectedVersion),expectedCustodyVersion:version(p.expectedCustodyVersion),condition,inspectionNote:text(p.inspectionNote,500).trim()};
  }
+ if(action==='COUNT'&&Object.hasOwn(p,'countEvidence')){
+  exactKeys(p,[...keys,'quantity','uom','productVersion','locationId','batch','countEvidence']);
+  if(micro<=0n||typeof p.productVersion!=='string'||!/^[A-Z0-9][A-Z0-9._-]{0,63}$/.test(p.productVersion))throw Error('HF133_COUNT_REFERENCE_DENIED');
+  const batch=lot(p.batch),countEvidence=text(p.countEvidence,500).trim();
+  if(!batch||!countEvidence)throw Error('HF133_COUNT_REFERENCE_DENIED');
+  return {...q,productVersion:p.productVersion,locationId:identifier(p.locationId),batch,countEvidence};
+ }
  const pos={...q,sourceAccountId:id(p.sourceAccountId),expectedVersion:version(p.expectedVersion)};
  if(action==='ISSUE'){
   exactKeys(p,[...keys,'quantity','uom','sourceAccountId','expectedVersion','employeeId','purpose','workOrderId',...('recipientHomeEntity' in p?['recipientHomeEntity']:[])]);

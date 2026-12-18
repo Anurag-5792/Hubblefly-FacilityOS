@@ -237,9 +237,22 @@ test=r'''
             q("WITH v AS (SELECT '"+json.dumps(doc)+"'::jsonb d) INSERT INTO hft_phase1.inventory_traceability_chunk(host_entity,host_site,host_warehouse,source_revision,source_id,record_type,chunk_no,document,document_sha256,captured_by) SELECT 'HF101-HFT','HF101-SITE','HF101-WH','2026-12-14T00:00:00Z','fixture','"+typ+"',"+str(num)+",d,encode(sha256(convert_to(d::text,'UTF8')),'hex'),'fixture' FROM v;")
         sfg={"sourceTitle":"Synthetic assembly reference","designs":[{"row":6,"status":"DESIGN MASTER","code":"SFG-HF154","name":"Fixture assembly","family":"Fixture","stage":"DESIGN DEFINED","note":"Fixture only"}],"components":[]}
         q("WITH v AS (SELECT '"+json.dumps(sfg)+"'::jsonb d) INSERT INTO hft_phase1.sfg_source_snapshot(host_entity,host_site,host_warehouse,source_revision,source_id,snapshot_sha256,captured_by,document) SELECT 'HF101-HFT','HF101-SITE','HF101-WH','2026-12-14T00:00:00Z','fixture',encode(sha256(convert_to(d::text,'UTF8')),'hex'),'fixture',d FROM v;")
+        count_dir=ROOT/"review-candidates/v13-013-count-absent-batch"
+        def count_migration(name):
+            sql=(count_dir/name).read_text()
+            target=re.search(r"DO \$target\$\n[\s\S]*?END \$target\$;",sql)
+            assert target and "V13013_TARGET_DENIED" in q(sql,check=False).stderr
+            return sql.replace(target.group(),fixture_guard)
+        count_forward=count_migration("340-count-absent-batch.sql")
+        count_reverse=count_migration("rollback-v13-013.sql")
+        q(count_forward)
+        assert "V13013_BASELINE_DENIED" in q(count_forward,check=False).stderr
+        q(count_reverse)
+        q(count_forward)
         worker=subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/hf162_supplier_operations_mis_worker.mjs")],input=json.dumps({"db":DB,"oid":oid,"socket":socket_dir}),text=True,capture_output=True,cwd=ROOT,timeout=160)
         print(worker.stdout,flush=True)
         if worker.returncode:raise RuntimeError(worker.stderr[-10000:])
+        q(count_reverse)
         assert q("SELECT count(*) FROM hft.stock_command;").stdout.strip()=="45"
         assert q("SELECT count(*) FROM hft.stock_entry;").stdout.strip()=="90"
         assert q("SELECT count(*) FROM hft.stock_command WHERE approval_id IS NOT NULL OR approval_revision IS NOT NULL OR payload_contract_version<>'HFT_PHASE1_STOCK_V1';").stdout.strip()=="0"
@@ -390,9 +403,11 @@ test=r'''
         q(hf183forward)
         q(hf187forward)
         q(hf188forward)
+        q(count_forward)
         worker=subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/hf165_assembly_dispatch_worker.mjs")],input=json.dumps({"db":DB,"oid":oid,"socket":socket_dir}),text=True,capture_output=True,cwd=ROOT,timeout=120)
         print(worker.stdout,flush=True)
         if worker.returncode:raise RuntimeError(worker.stderr[-6500:])
+        q(count_reverse)
         for table,expected_count in [('stock_command',51),('stock_entry',102),('audit_outbox',51),('stock_command_seal',51),('stock_command_outcome',51)]:
             assert q("SELECT count(*) FROM hft."+table).stdout.strip()==str(expected_count)
         assert q("SELECT count(*) FROM (SELECT command_id FROM hft.stock_entry GROUP BY command_id HAVING count(*)<>2 OR sum(qty_delta_micro)<>0) x;").stdout.strip()=="0"
@@ -418,6 +433,17 @@ test=r'''
         assert q("SELECT count(*) FROM hft_phase1.operation WHERE invoice_attachment IS NOT NULL AND encode(sha256(invoice_attachment),'hex')=result->'after'->'source'->>'sha256';").stdout.strip()=="1"
         assert q("SELECT has_function_privilege('hft_r1_phase1_inventory_np_login','hft_phase1_inventory.fulfil_v1(jsonb,jsonb)','EXECUTE')").stdout.strip()=="f"
         print("HF165_INDEPENDENT_READBACK=PASS",flush=True)
+        q(count_forward)
+        worker=subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/v13013_count_absent_batch_worker.mjs")],input=json.dumps({"db":DB,"oid":oid,"socket":socket_dir}),text=True,capture_output=True,cwd=ROOT,timeout=120)
+        print(worker.stdout,flush=True)
+        if worker.returncode:raise RuntimeError(worker.stderr[-6500:])
+        for table,expected_count in [('stock_command',52),('stock_entry',104),('audit_outbox',52),('stock_command_seal',52),('stock_command_outcome',52)]:
+            assert q("SELECT count(*) FROM hft."+table).stdout.strip()==str(expected_count)
+        assert q("SELECT count(*) FROM hft.stock_account WHERE batch_key='V13013-FIX' AND item_code='HF133-BATCH' AND location_key='BIN2' AND qty_micro=48000000 AND version=1;").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM hft.stock_command WHERE kind='COUNT_ADJUSTMENT' AND batch_no='V13013-FIX';").stdout.strip()=="1"
+        assert q("SELECT count(*) FROM (SELECT command_id FROM hft.stock_entry GROUP BY command_id HAVING count(*)<>2 OR sum(qty_delta_micro)<>0) x;").stdout.strip()=="0"
+        assert "V13013_HAS_ACTIVITY" in q(count_reverse,check=False).stderr
+        print("V13013_INDEPENDENT_READBACK=PASS; 52 commands, 104 entries, 52 seals, exact 48 units",flush=True)
         return
 '''
 exec(compile(src.replace(anchor,anchor+test),str(original),"exec"),{"__file__":str(original),"__name__":"__main__"})
