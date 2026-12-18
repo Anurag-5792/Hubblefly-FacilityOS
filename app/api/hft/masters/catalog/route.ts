@@ -1,5 +1,5 @@
 import {masterReadProfileAdmitted} from '../../../../../lib/hft/live/employee-login-profile.ts';
-import {readEmployeeSession} from '../../../../../lib/hft/live/employee-login-session.ts';
+import {readEmployeeSession,resolveEmployeeSession} from '../../../../../lib/hft/live/employee-login-session.ts';
 import {readCanonicalMasters} from '../../../../../lib/hft/live/employee-login-backend.ts';
 import {validateMasterRead} from '../../../../../lib/hft/live/master-read-contract.ts';
 export const runtime='nodejs';
@@ -10,7 +10,7 @@ export async function GET(){return fail(405,'HF110_POST_REQUIRED');}
 export async function POST(req:Request){
  if(!masterReadProfileAdmitted(process.env))return fail(503,'HF110_READ_PROFILE_DENIED');
  let session:ReturnType<typeof readEmployeeSession>;
- try{session=readEmployeeSession(req,process.env);}catch{return fail(401,'HF101_SESSION_REQUIRED');}
+ try{session=await resolveEmployeeSession(req,process.env);}catch{return fail(401,'HF101_SESSION_REQUIRED');}
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'HF110_JSON_REQUIRED');
  let q:ReturnType<typeof validateMasterRead>;
  try{

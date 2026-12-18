@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../session-expiry';
 import SummaryCards from '../summary-cards';
 import {useEffect,useState} from 'react';
 import {StockCompletion} from '../stores/stock-completion';
@@ -28,7 +29,7 @@ export default function SfgWorkspace(){
   for(const x of a.sharedScopes??[])if((x.roles??[x.role]).some(r=>allowedRoles.includes(r)))add(x);
   if(!list.length)throw Error('No active SFG scope.');if(!c.signal.aborted){setCtx(a);setScopes(list);setSelected(key(list[0]));}
  }).catch(e=>{if(!c.signal.aborted){setState('error');setNotice(e.message);}});return()=>c.abort();},[]);
- useEffect(()=>{if(!ctx)return;const t=setTimeout(()=>{setCtx(null);setScopes([]);setItems([]);setSource(null);setCanEdit(false);setState('error');setNotice('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[ctx]);
+ useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{setCtx(null);setScopes([]);setItems([]);setSource(null);setCanEdit(false);setState('error');setNotice('Session expired. Sign in again.');});},[ctx]);
  useEffect(()=>{if(!scopeEntity||!scopeSite||!scopeWarehouse)return;const c=new AbortController();setItems([]);setSource(null);setCanEdit(false);setState('loading');setNotice('Reading live SFG stock and definition status…');
   fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'SFG_DIRECTORY',hostEntity:scopeEntity,hostSite:scopeSite,hostWarehouse:scopeWarehouse,query:filter,offset:String(offset)}),signal:c.signal}).then(async r=>{const v=await r.json();if(c.signal.aborted)return;if(!r.ok||v.state!=='SFG_DIRECTORY_VERIFIED'||!Array.isArray(v.items)||v.items.length>101)throw Error('SFG directory unavailable or access denied.');
    setCanPost(v.canPost===true);setItems(v.items.slice(0,100));setMore(v.items.length>100);setCanEdit(v.canEditDefinitions===true);setSource(v.source&&Array.isArray(v.source.designs)&&Array.isArray(v.source.components)?v.source:null);setSourceRevision(typeof v.sourceRevision==='string'?v.sourceRevision:'');setState('ready');setNotice('Live stock and definition status verified. Source designs are not manufacturing releases.');

@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
@@ -66,7 +67,7 @@ export default function GovernedMasters(){
   }).catch(e=>{if(!c.signal.aborted){forget();setMessage(e.message);}});
   return()=>{c.abort();invalidate();};
  },[forget,invalidate]);
- useEffect(()=>{if(!access)return;const t=setTimeout(()=>{forget();setMessage('Session expired. Sign in again.');},Math.max(0,access.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[access,forget]);
+ useEffect(()=>{if(!access)return;return scheduleSessionExpiry(access.expiresAt,()=>{forget();setMessage('Session expired. Sign in again.');});},[access,forget]);
  const scope:Scope|null=access&&warehouse?{legalEntityId:access.legalEntityId,siteId:access.siteId,warehouseId:warehouse}:null;
  const canCreate=!!access&&authorized(access,kind,warehouse,'create'),canUpdate=!!access&&authorized(access,kind,warehouse,'update');
  async function read(intent:Intent,id?:string,q=search.trim()){

@@ -2,7 +2,7 @@ import {oidcConfig,decodeFlow,cookieValue,completeLogin,completeIdentityProof,
  identityProofCookie,clearIdentityProofCookie,clearAuthCookies}
  from '../../../../../../lib/hft/live/live-oidc.ts';
 import {employeeLoginAttempt} from '../../../../../../lib/hft/live/employee-login-profile.ts';
-import {completeEmployeeLogin,clearEmployeeCookie} from '../../../../../../lib/hft/live/employee-login-session.ts';
+import {completeEmployeeLoginCookies,clearEmployeeCookie} from '../../../../../../lib/hft/live/employee-login-session.ts';
 import {hostedOperatorAttempt} from '../../../../../../lib/hft/roles/hosted-operator-profile.ts';
 import {assertLoginDestination,loginPath} from '../../../../../../lib/hft/ui-reuse/workspace-profile.ts';
 export const runtime='nodejs';
@@ -36,9 +36,9 @@ export async function GET(request:Request):Promise<Response>{
    return Response.json(receipt,{status:200,headers});
   }
   if(config.employee){
-   const cookie=await completeEmployeeLogin(config,process.env,flow,code);
+   const cookies=await completeEmployeeLoginCookies(config,process.env,flow,code,request.headers.get('cookie'));
    for(const old of clearAuthCookies)headers.append('Set-Cookie',old);
-   headers.append('Set-Cookie',cookie);headers.set('Location',base+'/');
+   for(const cookie of cookies)headers.append('Set-Cookie',cookie);headers.set('Location',base+'/');
    return new Response(null,{status:302,headers});
   }
   const destination=flow.operatorReturn??(flow.intakeReturn?'intake':'masters');

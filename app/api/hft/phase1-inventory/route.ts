@@ -1,5 +1,5 @@
 import {phase1InventoryProfileAdmitted} from '../../../../lib/hft/live/employee-login-profile.ts';
-import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
+import {resolveEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {phase1Inventory} from '../../../../lib/hft/stores/phase1-inventory-backend.ts';
 import {parseInventoryCommand} from '../../../../lib/hft/stores/phase1-inventory-contract.ts';
 export const runtime='nodejs';
@@ -8,7 +8,7 @@ const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Op
 const fail=(status:number,code:string)=>Response.json({state:'UNAVAILABLE',code},{status,headers});
 export async function POST(req:Request){
  if(!phase1InventoryProfileAdmitted(process.env))return fail(503,'HF133_PROFILE_DENIED');
- try{readEmployeeSession(req,process.env);}catch{return fail(401,'HF133_SESSION_REQUIRED');}
+ try{await resolveEmployeeSession(req,process.env);}catch{return fail(401,'HF133_SESSION_REQUIRED');}
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'HF133_JSON_REQUIRED');
  let input;
  try{const reader=req.body?.getReader();if(!reader)return fail(400,'HF133_INPUT_DENIED');let n=0;const parts:Uint8Array[]=[];

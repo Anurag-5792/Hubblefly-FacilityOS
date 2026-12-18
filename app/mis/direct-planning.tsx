@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../session-expiry';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {WorkspaceShell,accountNavigation} from '../workspace-shell';
@@ -64,7 +65,7 @@ export default function DirectPlanning({initialArea='MIS',sfgOnly=false,initialR
    if(!scopes.length)throw Error('No authorized management workspace. Ask your administrator for scoped management access.');
    if(!c.signal.aborted){setCtx(x);setPlanningScopes(scopes);const chosen=initialScope?scopes.find(s=>scopeKey(s)===initialScope):scopes[0];if(!chosen){setWarehouse('');throw Error('Requested warehouse is not authorized for planning. Return to SFG management.');}setWarehouse(scopeKey(chosen));}}).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{c.abort();work.current?.abort();};
  },[initialScope,sfgOnly]);
- useEffect(()=>{if(!ctx)return;const t=setTimeout(()=>{work.current?.abort();setCtx(null);setPlanningScopes([]);setDir(null);setCatalog(null);setReport(null);setEditor(null);setMessage('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[ctx]);
+ useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{work.current?.abort();setCtx(null);setPlanningScopes([]);setDir(null);setCatalog(null);setReport(null);setEditor(null);setMessage('Session expired. Sign in again.');});},[ctx]);
  useEffect(()=>{const selectedScope=planningScopes.find(x=>scopeKey(x)===warehouse);if(!ctx||!selectedScope||onDashboard)return;const c=new AbortController(),p={hostEntity:selectedScope.legalEntityId,hostSite:selectedScope.siteId,hostWarehouse:selectedScope.warehouseId};setDir(null);setCatalog(null);setReport(null);if(!selectedScope.planning){setMessage('Operational MIS access verified. Planning and BOM editing require their assigned roles.');return()=>c.abort();}
   if(checking){setMessage('Review a workbook against the active catalogue. No changes are made until you save a draft.');return()=>c.abort();}
   (async()=>{const d=await post({action:'PLAN_DIRECTORY',...p,query:itemSearch},c.signal);if(d.state!=='PLANNING_DIRECTORY'||![d.models,d.revisions,d.items].every(Array.isArray))throw Error('Planning directory unavailable.');

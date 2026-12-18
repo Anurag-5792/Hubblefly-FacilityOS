@@ -186,6 +186,47 @@ GRANT SELECT,INSERT ON hft_app_roles.assignment_event TO hf101_role_runtime;
         assert int(q("SELECT count(*) FROM hft_employee_login.employee_login_event").stdout)>5
         print("HF101_DIRECTORY_AND_PROVIDER_REBIND_PG18=PASS; scoped directory, missing binding, role revocation, old provider denial, immutable recovery event")
         print("HF101_EMPLOYEE_LOGIN_PG18=PASS; canonical registration, two identities, pending role, duplicate/conflict denial, role persistence/revocation, email change, deactivation/old session denial, audit and gateway ACL")
+        # V13-021 guarded incremental remembered-device tests run only in this disposable database.
+        remember_src=(ROOT/"review-candidates/v13-021-remembered-device/10-remembered-device.NONEXECUTABLE.sql").read_text()
+        remember_stop="DO $STOP_V13021$ BEGIN\n RAISE EXCEPTION 'HFT_REMEMBERED_DEVICE_INSTALLATION_NOT_ADMITTED';\nEND $STOP_V13021$;"
+        # This identity owner has the original schema ownership; no installer privileges are retained.
+        # The original fixture switches the provider admin later; admission is tested before that switch.
+        deny(remember_src,"HFT_REMEMBERED_DEVICE_INSTALLATION_NOT_ADMITTED",user="postgres")
+        assert remember_src.count(remember_stop)==1
+        q("SET ROLE hft_r1_employee_login_owner;\n"+remember_src.replace(remember_stop,"")+"\nRESET ROLE;")
+        q("GRANT EXECUTE ON FUNCTION hft_employee_login.employee_remember_issue_v1(uuid,text,text,text,text,text,text,bigint,bigint,uuid,text),hft_employee_login.employee_remember_assert_v1(uuid,text),hft_employee_login.employee_remember_revoke_v1(uuid,text) TO hf101_gateway;")
+        def rm_issue(s,d,old="NULL,NULL",version=1):
+            return "SELECT hft_employee_login.employee_remember_issue_v1('"+s+"',repeat('"+d+"',64),'HF101-HFT','HF101-OWNER','HF101-OWNER-SUB','HF101-OWNER-PERSON','HF101-SITE',1,"+str(version)+","+old+");"
+        def rm_assert(s,d):return "SELECT hft_employee_login.employee_remember_assert_v1('"+s+"',repeat('"+d+"',64));"
+        def rm_revoke(s,d):return "SELECT hft_employee_login.employee_remember_revoke_v1('"+s+"',repeat('"+d+"',64));"
+        d1,d2,d3=[str(uuid.uuid4()) for _ in range(3)]
+        a=query(rm_issue(d1,"a"))
+        assert a["sessionId"]==d1 and 2591995<=a["expiresAt"]-time.time()<=2592001
+        assert query(rm_assert(d1,"a"))==a
+        deny(rm_assert(d1,"b"),"HFREMEMBER_SESSION_DENIED")
+        deny(rm_assert(d1,"a"),"permission denied",user="hf101_role_runtime")
+        deny("SELECT * FROM hft_employee_login.employee_remembered_device_v1","permission denied")
+        deny("UPDATE hft_employee_login.employee_remembered_device_v1 SET revoked_at=clock_timestamp()","permission denied")
+        deny(rm_issue(d2,"b",version=999),"HF101_EMPLOYEE_SESSION_DENIED")
+        a2=query(rm_issue(d2,"b","'"+d1+"',repeat('a',64)"))
+        deny(rm_assert(d1,"a"),"HFREMEMBER_SESSION_DENIED")
+        assert query(rm_assert(d2,"b"))==a2
+        assert q(rm_revoke(d2,"a"),user="hf101_gateway").stdout.strip()=="f"
+        assert q(rm_revoke(d2,"b"),user="hf101_gateway").stdout.strip()=="t"
+        assert q(rm_revoke(d2,"b"),user="hf101_gateway").stdout.strip()=="f"
+        deny(rm_assert(d2,"b"),"HFREMEMBER_SESSION_DENIED")
+        query(rm_issue(d3,"c"))
+        q("UPDATE hft_employee_login.employee_remembered_device_v1 SET issued_at=issued_at-interval '2592001 seconds',expires_at=expires_at-interval '2592001 seconds' WHERE session_id='"+d3+"';")
+        deny(rm_assert(d3,"c"),"HFREMEMBER_SESSION_DENIED")
+        pins=(ROOT/"lib/hft/live/employee-remembered-pins.ts").read_text()
+        for user,n in [("hf101_gateway",9),("hf101_role_runtime",1)]:
+            rows=json.loads(q("SELECT jsonb_agg(to_jsonb(t)) FROM ("+json.loads(re.search(r'const functionsSql=("(?:[^"\\\\]|\\\\.)*");',backend).group(1))+") t",user=user).stdout)
+            assert len(rows)==11 and sum(x["executable"] for x in rows)==n,rows
+            for x in rows:
+                if x["name"].startswith("employee_remember_"):
+                    assert hashlib.sha256(x["body"].encode()).hexdigest() in pins and not x["public_execute"] and x["definer"] and x["secure_owner"],x
+        print("V13_021_REMEMBERED_DEVICE_PG18=PASS; guard, exact pins, 30-day expiry, rotation, revoke, stale identity, wrong token and runtime table ACL")
+        q("DROP FUNCTION hft_employee_login.employee_remember_issue_v1(uuid,text,text,text,text,text,text,bigint,bigint,uuid,text),hft_employee_login.employee_remember_assert_v1(uuid,text),hft_employee_login.employee_remember_revoke_v1(uuid,text); DROP TABLE hft_employee_login.employee_remembered_device_v1;")
         # New separate read gateway, candidate STOP remains enforced outside this
         # network-isolated PG18 fixture. No original HF101 body/owner grants edited.
         reader_src=(ROOT/"review-candidates/hf110-master-read/10-master-read.NONEXECUTABLE.sql").read_text()

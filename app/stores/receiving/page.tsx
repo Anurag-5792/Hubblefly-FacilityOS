@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import Link from 'next/link';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
@@ -42,7 +43,7 @@ export default function Receiving(){
   const c=x as unknown as Context;if(c.grnWorkflowAvailable!==true||!Array.isArray(c.scopes)||!c.scopes.every(s=>typeof s.warehouseId==='string'&&Array.isArray(s.permissions))||c.expiresAt<=Date.now()/1000)throw Error('HF106_CONTEXT_DENIED');
   setCtx(c);setWarehouse(c.scopes[0]?.warehouseId??'');setStatus('Verified employee scope loaded.');
  }).catch(()=>{if(!ctl.signal.aborted)setStatus('Sign in with an admitted employee account.');});return()=>{ctl.abort();invalidate();};},[invalidate]);
- useEffect(()=>{if(!ctx)return;const timer=setTimeout(()=>{invalidate();setCtx(null);setBusy(false);reset();setStatus('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(timer);},[ctx,invalidate,reset]);
+ useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{invalidate();setCtx(null);setBusy(false);reset();setStatus('Session expired. Sign in again.');});},[ctx,invalidate,reset]);
  const rights=ctx?.scopes.find(x=>x.warehouseId===warehouse)?.permissions??[],buyer=rights.includes('procurement.manage'),owner=rights.includes('roles.manage-admin'),inspector=rights.includes('qc.inspect'),checker=rights.includes('stores.check');
  const usable=!!ctx&&rights.length>0&&ctx.expiresAt>Date.now()/1000, evidenceReady=reason.trim().length>=8&&/^[a-f0-9]{64}$/.test(digest)&&digest!=='0'.repeat(64);
  const openGrn=!!grn&&['DRAFT','AUTHORIZED','PARTIALLY_RECEIVED'].includes(grn.documentStatus),eligible=fragments.filter(f=>f.released&&!f.receiptIssued),selectedFragments=eligible.filter(f=>chosenFragments.includes(f.fragmentId));

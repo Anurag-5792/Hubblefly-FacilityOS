@@ -1,5 +1,5 @@
 import {governedMastersProfileAdmitted,manufacturingVersionsProfileAdmitted} from '../../../../lib/hft/live/employee-login-profile.ts';
-import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
+import {resolveEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {validateEmployeeP3Request} from '../../../../lib/hft/live/employee-p3-proof.ts';
 import {employeeMasterRequest} from '../../../../lib/hft/live/employee-p3-backend.ts';
 export const runtime='nodejs';
@@ -9,7 +9,7 @@ const fail=(status:number,code:string)=>Response.json({state:'UNAVAILABLE',code}
 export async function GET(){return fail(405,'HF111_POST_REQUIRED');}
 export async function POST(req:Request){
  if(!governedMastersProfileAdmitted(process.env))return fail(503,'HF111_PROFILE_DENIED');
- try{readEmployeeSession(req,process.env);}catch{return fail(401,'HF101_SESSION_REQUIRED');}
+ try{await resolveEmployeeSession(req,process.env);}catch{return fail(401,'HF101_SESSION_REQUIRED');}
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'HF111_JSON_REQUIRED');
  let raw:unknown;
  try{const reader=req.body?.getReader();if(!reader)return fail(400,'HF111_BODY_REQUIRED');const chunks:Uint8Array[]=[];let n=0;

@@ -1,5 +1,5 @@
 import {employeeLoginProfileAdmitted,masterReadProfileAdmitted,employeeP3ProfileAdmitted,governedMastersProfileAdmitted,manufacturingVersionsProfileAdmitted,qrMediaProfileAdmitted,grnWorkflowProfileAdmitted,stockReadProfileAdmitted,employeeCountProfileAdmitted,phase1DirectProfileAdmitted,phase1InventoryProfileAdmitted} from '../../../../lib/hft/live/employee-login-profile.ts';
-import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
+import {readEmployeeSession,resolveEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {currentEmployee,emailTarget,registerEmployeeEmail,employeeDirectory,rebindEmployeeProvider} from '../../../../lib/hft/live/employee-login-backend.ts';
 import {employeeAccess} from '../../../../lib/hft/live/employee-login-core.ts';
 import {phase1Direct} from '../../../../lib/hft/live/phase1-direct-backend.ts';
@@ -12,7 +12,7 @@ export async function GET(){return fail(405,'HF101_POST_REQUIRED');}
 export async function POST(req:Request){
  if(!employeeLoginProfileAdmitted(process.env))return fail(503,'HF101_PROFILE_NOT_ADMITTED');
  let a:ReturnType<typeof readEmployeeSession>;
- try{a=readEmployeeSession(req,process.env);}catch{return fail(401,'HF101_SESSION_REQUIRED');}
+ try{a=await resolveEmployeeSession(req,process.env);}catch{return fail(401,'HF101_SESSION_REQUIRED');}
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'HF101_JSON_REQUIRED');
  let p:Record<string,unknown>;
  try{const reader=req.body?.getReader();if(!reader)return fail(400,'HF101_BODY_REQUIRED');const chunks:Uint8Array[]=[];let n=0;
@@ -28,7 +28,7 @@ export async function POST(req:Request){
    const sharedScopeState=enabled?shared===undefined?'UNAVAILABLE':'VERIFIED':'NOT_ENABLED';
    const registrationWarehouses=c.assignments.filter(x=>rolesAt(x,at).includes('OWNER_ADMIN')).map(x=>x.scope.warehouseId);
    if(a.exp<=Date.now()/1000)return fail(401,'HF101_SESSION_REQUIRED');
-   return Response.json({...access,employeeId:c.employeeId,fullName:c.fullName,email:c.email,legalEntityId:c.legalEntityId,siteId:c.siteId,expiresAt:a.exp,registrationWarehouses,sharedScopeState,...(shared===undefined?{}:{sharedScopes:shared}),masterReadEnabled:masterReadProfileAdmitted(process.env),employeeMasterEnabled:employeeP3ProfileAdmitted(process.env),governedMastersEnabled:governedMastersProfileAdmitted(process.env),manufacturingVersionsEnabled:manufacturingVersionsProfileAdmitted(process.env),qrMediaEnabled:qrMediaProfileAdmitted(process.env),grnWorkflowAvailable:grnWorkflowProfileAdmitted(process.env),stockReadEnabled:stockReadProfileAdmitted(process.env),employeeCountEnabled:employeeCountProfileAdmitted(process.env),phase1DirectEnabled:phase1DirectProfileAdmitted(process.env),phase1InventoryEnabled:phase1InventoryProfileAdmitted(process.env)},{headers});
+   return Response.json({...access,employeeId:c.employeeId,fullName:c.fullName,email:c.email,legalEntityId:c.legalEntityId,siteId:c.siteId,expiresAt:a.rememberedUntil??a.exp,registrationWarehouses,sharedScopeState,...(shared===undefined?{}:{sharedScopes:shared}),masterReadEnabled:masterReadProfileAdmitted(process.env),employeeMasterEnabled:employeeP3ProfileAdmitted(process.env),governedMastersEnabled:governedMastersProfileAdmitted(process.env),manufacturingVersionsEnabled:manufacturingVersionsProfileAdmitted(process.env),qrMediaEnabled:qrMediaProfileAdmitted(process.env),grnWorkflowAvailable:grnWorkflowProfileAdmitted(process.env),stockReadEnabled:stockReadProfileAdmitted(process.env),employeeCountEnabled:employeeCountProfileAdmitted(process.env),phase1DirectEnabled:phase1DirectProfileAdmitted(process.env),phase1InventoryEnabled:phase1InventoryProfileAdmitted(process.env)},{headers});
   }
   if(p.action==='DIRECTORY'){
    exactKeys(p,['action','warehouseId','query']);const warehouseId=identifier(p.warehouseId);

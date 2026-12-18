@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import {permissionLabel,roleDescription} from '../../../lib/hft/ui-reuse/access-labels.ts';
@@ -75,7 +76,7 @@ export default function RoleAssignmentPage(){
   return ()=>{controller.abort();abort.current?.abort();};
  },[]);
  useEffect(()=>{if(open)dialog.current?.showModal();else dialog.current?.close();},[open]);
- useEffect(()=>{if(!boot?.expiresAt)return;const t=setTimeout(()=>{forgetAccess();setMessage('Session expired. Sign in again. Preserve any unresolved request reference.');},Math.max(0,boot.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[boot]);
+ useEffect(()=>{if(!boot?.expiresAt)return;return scheduleSessionExpiry(boot.expiresAt,()=>{forgetAccess();setMessage('Session expired. Sign in again. Preserve any unresolved request reference.');});},[boot]);
  function changeScope(next:Scope){nextRequest();setScope(next);setEmployees([]);setEmptySearch(false);setQuery('');setView(null);setOpen(false);setBusy(false);setMessage('Scope changed. Search again to verify the employee and assignments.');}
  async function search(){if(!scope||query.trim().length<2)return;const {n,signal}=nextRequest();setBusy(true);setView(null);setEmployees([]);setEmptySearch(false);
   try{const data=await call({action:'SEARCH',scope,query},signal,contextRef.current);if(n!==epoch.current)return;

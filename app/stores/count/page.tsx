@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import {useEffect,useState,useRef} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
@@ -12,7 +13,7 @@ export default function CountPage(){
  const current=useRef<AbortController|null>(null),lock=useRef(false);
  useEffect(()=>{const c=new AbortController();try{setPending(sessionStorage.getItem(marker)||'');}catch{setPending('Local reconciliation unavailable');}
  fetch('/api/hft/employee-account',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'}),signal:c.signal}).then(async r=>{if(!r.ok)throw Error('Sign in or verify your role.');const a:Context=await r.json();if(c.signal.aborted)return;const w=a.scopes?.find(x=>x.permissions.includes('stock.read'));if(!w||a.employeeCountEnabled!==true||a.expiresAt<=Date.now()/1000)throw Error('No admitted count scope.');setCtx(a);setWarehouse(w.warehouseId);setMessage('Use an existing governed count session, epoch and evidence reference.');}).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{c.abort();current.current?.abort();};},[]);
- useEffect(()=>{if(!ctx)return;const t=setTimeout(()=>{current.current?.abort();setCtx(null);setResult(null);setMessage('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[ctx]);
+ useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{current.current?.abort();setCtx(null);setResult(null);setMessage('Session expired. Sign in again.');});},[ctx]);
  async function submit(){
   if(!ctx||lock.current||pending)return;
   let p;try{p=validateP0Operation({contractVersion:'HFT-R1-STORES-P0-PREPARE-V1',kind:'COUNT',requestId:crypto.randomUUID(),legalEntityId:ctx.legalEntityId,siteId:ctx.siteId,warehouseId:warehouse,...form});}catch(e){setMessage(e instanceof Error?e.message:'Check the count fields.');return;}

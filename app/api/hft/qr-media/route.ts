@@ -1,5 +1,5 @@
 import {qrMediaProfileAdmitted} from '../../../../lib/hft/stores/qr-media-profile.ts';
-import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
+import {readEmployeeSession,resolveEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {qrMediaRequest} from '../../../../lib/hft/stores/qr-media-gateway.ts';
 import {prepareQrMediaPayload,completeQrMediaOperation} from '../../../../lib/hft/stores/qr-media-service.ts';
 export const runtime='nodejs';export const dynamic='force-dynamic';
@@ -7,7 +7,7 @@ const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Op
 const fail=(status:number,code:string)=>Response.json({state:'UNAVAILABLE',code},{status,headers});
 export async function POST(req:Request){
  if(!qrMediaProfileAdmitted(process.env))return fail(503,'HF102_PROFILE_NOT_ADMITTED');
- let a:ReturnType<typeof readEmployeeSession>;try{a=readEmployeeSession(req,process.env);}catch{return fail(401,'HF102_SESSION_REQUIRED');}
+ let a:ReturnType<typeof readEmployeeSession>;try{a=await resolveEmployeeSession(req,process.env);}catch{return fail(401,'HF102_SESSION_REQUIRED');}
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'HF102_JSON_REQUIRED');
  let p:Record<string,unknown>,w:string,hostScope:{hostEntity:string;hostSite:string}|undefined;
  try{

@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import {useEffect,useState} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
@@ -24,7 +25,7 @@ export function CatalogWorkspace({governed=false}:{governed?:boolean}){
   }).catch(e=>{if(!c.signal.aborted){setAccess(null);setResult(null);setStatus(e.message);}});
   return()=>c.abort();
  },[]);
- useEffect(()=>{if(!access)return;const t=setTimeout(()=>{setAccess(null);setResult(null);setStatus('Session expired. Sign in again.');},Math.max(0,access.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[access]);
+ useEffect(()=>{if(!access)return;return scheduleSessionExpiry(access.expiresAt,()=>{setAccess(null);setResult(null);setStatus('Session expired. Sign in again.');});},[access]);
  useEffect(()=>{if(!access||!warehouse)return;const c=new AbortController();setResult(null);setStatus('Loading canonical records…');
   request('/api/hft/masters/catalog',{kind,warehouseId:warehouse,query:search,after,recordId},c.signal).then(v=>{
    if(c.signal.aborted)return;

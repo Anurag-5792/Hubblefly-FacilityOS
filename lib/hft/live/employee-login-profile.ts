@@ -69,3 +69,9 @@ export function employeeLoginPathAdmitted(path:string,method:string,e:Env):boole
  if(method==='GET'||method==='HEAD')return ['/','/login','/employee/account','/settings','/settings/users-roles','/api/hft/live-masters/auth/start','/api/hft/live-masters/auth/callback'].includes(path);
  return method==='POST'&&['/api/hft/employee-account','/api/hft/settings/roles','/api/hft/live-masters/signout'].includes(path);
 }
+
+/** Additive remembered-device release; enabled only after exact retained admission. */
+export const REMEMBERED_DEVICE_PROFILE='HFT_R1_EMPLOYEE_REMEMBERED_DEVICE_V1';
+export function rememberedDeviceProfileAdmitted(e:Env):boolean{
+ return employeeLoginProfileAdmitted(e)&&e.HFT_EMPLOYEE_REMEMBERED_DEVICE_PROFILE===REMEMBERED_DEVICE_PROFILE&&pin(e.HFT_EMPLOYEE_REMEMBERED_DEVICE_ADMISSION_SHA256);
+}

@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import Link from 'next/link';
 import {useEffect,useState} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
@@ -31,7 +32,7 @@ export function ReadOnlyEmployeeDirectory(){
   })().catch(e=>{if(!c.signal.aborted){setAccess(null);setRows(null);setMessage(e instanceof Error?e.message:'Directory unavailable.');}});
   return()=>c.abort();
  },[warehouse,search,refresh]);
- useEffect(()=>{if(!access)return;const t=setTimeout(()=>{setAccess(null);setRows(null);setMessage('Session expired. Sign in again.');},Math.max(0,access.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[access]);
+ useEffect(()=>{if(!access)return;return scheduleSessionExpiry(access.expiresAt,()=>{setAccess(null);setRows(null);setMessage('Session expired. Sign in again.');});},[access]);
  return <WorkspaceShell session={access} title="Employee Master" section="Administration / Employee Master" description="Search the existing authorized employee directory." active="/masters/employees" links={accountNavigation(!!access,access?.masterReadEnabled===true,true,access?.masterReadEnabled===true)}>
  <div className={s.stack}>
  <div className={s.notice}><strong>Read-only access</strong><p>Employee creation, editing and independent approval are not yet activated. Existing account and role services remain available.</p></div>

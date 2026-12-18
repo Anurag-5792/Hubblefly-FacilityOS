@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import Link from 'next/link';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
@@ -50,7 +51,7 @@ export default function GrnWorkflow(){
   }).catch(()=>{if(!ctl.signal.aborted)setStatus('Sign in and obtain an admitted GRN workflow scope.');});
   return()=>{ctl.abort();invalidate();};
  },[invalidate]);
- useEffect(()=>{if(!ctx)return;const timer=setTimeout(()=>{invalidate();setBusy(false);setCtx(null);clear();setStatus('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(timer);},[ctx,invalidate,clear]);
+ useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{invalidate();setBusy(false);setCtx(null);clear();setStatus('Session expired. Sign in again.');});},[ctx,invalidate,clear]);
  const rights=ctx?.scopes.find(s=>s.warehouseId===warehouse)?.permissions??[];
  const prepare=rights.includes('grn.prepare'),inspect=rights.includes('qc.inspect');
  const usable=!!ctx&&ctx.expiresAt>Date.now()/1000&&rights.length>0;

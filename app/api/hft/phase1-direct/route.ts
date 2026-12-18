@@ -1,6 +1,6 @@
 import {readStructured} from '../../../../lib/hft/stores/accounts-invoice.ts';
 import {phase1DirectProfileAdmitted} from '../../../../lib/hft/live/employee-login-profile.ts';
-import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
+import {resolveEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {phase1Direct} from '../../../../lib/hft/live/phase1-direct-backend.ts';
 import {parsePhase1Command} from '../../../../lib/hft/live/phase1-direct-contract.ts';
 import {largePlanningRequest} from '../../../../lib/hft/planning/bom-limits.ts';
@@ -10,7 +10,7 @@ const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Op
 const fail=(status:number,code:string)=>Response.json({state:'UNAVAILABLE',code},{status,headers});
 export async function POST(req:Request){
  if(!phase1DirectProfileAdmitted(process.env))return fail(503,'HF132_PROFILE_DENIED');
- try{readEmployeeSession(req,process.env);}catch{return fail(401,'HF132_SESSION_REQUIRED');}
+ try{await resolveEmployeeSession(req,process.env);}catch{return fail(401,'HF132_SESSION_REQUIRED');}
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'HF132_JSON_REQUIRED');
  const upload=req.headers.get('x-hft-invoice')==='attach';
  const planning=req.headers.get('x-hft-planning')==='bom';

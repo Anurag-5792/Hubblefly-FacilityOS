@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import Link from 'next/link';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
@@ -27,7 +28,7 @@ export default function EmployeeAccount(){
   setContext(c);setWarehouse(c.registrationWarehouses[0]??'');setMessage(c.sharedScopes?.length?'Signed in. Shared-company operational assignment verified.':c.state==='PENDING_ROLE'?'Signed in. Home account verified; check operational assignments.':'Signed in. Current role permissions verified.');
  }catch{if(run.n===generation.current)setMessage('Sign in with your registered email. An active, verified employee account and admitted database are required.');}finally{end(run.n);}}
  useEffect(()=>{void refresh();return()=>{generation.current++;controller.current?.abort();locked.current=false;};},[]); // eslint-disable-line react-hooks/exhaustive-deps
- useEffect(()=>{if(!context)return;const timer=setTimeout(()=>{generation.current++;controller.current?.abort();locked.current=false;setBusy(false);clear();setMessage('Session expired. Sign in again.');},Math.max(0,context.expiresAt*1000-Date.now()));return()=>clearTimeout(timer);},[context,clear]);
+ useEffect(()=>{if(!context)return;return scheduleSessionExpiry(context.expiresAt,()=>{generation.current++;controller.current?.abort();locked.current=false;setBusy(false);clear();setMessage('Session expired. Sign in again.');});},[context,clear]);
  async function searchDirectory(){const run=begin();if(!run)return;setDirectory(null);setTarget(null);clearRecovery();setEmail('');setReason('');
   try{const data=await request({action:'DIRECTORY',warehouseId:warehouse,query:search.trim()},run.signal);
    if(run.n!==generation.current)return;if(data.state!=='DIRECTORY_VERIFIED'||!Array.isArray(data.employees)||data.employees.length>30)throw Error('HF101_DIRECTORY_INVALID');

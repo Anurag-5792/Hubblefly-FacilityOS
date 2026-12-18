@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from './session-expiry';
 import {useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
 import {WorkspaceShell} from './workspace-shell';
@@ -14,7 +15,7 @@ export function ProductLanding({modules,authUnavailable=false}:{modules:readonly
  const [context,setContext]=useState<ProductContext|null>(null),[checking,setChecking]=useState(true),[error,setError]=useState(false),[generation,setGeneration]=useState(0);
  const retry=useCallback(()=>{setChecking(true);setGeneration(n=>n+1);},[]);
  useEffect(()=>{const c=new AbortController();loadProductContext(c.signal).then(a=>{if(!c.signal.aborted){setContext(a);setError(false);}}).catch(()=>{if(!c.signal.aborted){setContext(null);setError(true);}}).finally(()=>{if(!c.signal.aborted)setChecking(false);});return()=>c.abort();},[generation]);
- useEffect(()=>{if(!context)return;const timer=setTimeout(()=>{setContext(null);setError(false);},Math.max(0,context.expiresAt*1000-Date.now()));return()=>clearTimeout(timer);},[context]);
+ useEffect(()=>{if(!context)return;return scheduleSessionExpiry(context.expiresAt,()=>{setContext(null);setError(false);});},[context]);
  if(!context)return <ProductLogin checking={checking} error={error||authUnavailable} onRetry={retry}/>;
  const misScope=inventoryActionScope(context,'mis');
  const visible=modules.filter(m=>m.href&&canOpenModule(context,m.href)).map(m=>{const details=moduleDetails[m.href!]??{label:m.label,description:m.description,icon:'box'};return {...m,label:details.label,description:details.description,icon:details.icon};});

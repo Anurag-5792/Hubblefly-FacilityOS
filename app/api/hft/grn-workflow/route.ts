@@ -2,7 +2,7 @@ import {prepareGrnRequest} from '../../../../lib/hft/stores/grn-request-service.
 import {assertReceiptSourceBatch,correctionActions,assertCorrectionRead,assertCorrectionResult} from '../../../../lib/hft/stores/receipt-source-contract.ts';
 import {receivingWrites,assertReceivingReadback} from '../../../../lib/hft/stores/receiving-contract.ts';
 import {grnWorkflowProfileAdmitted} from '../../../../lib/hft/stores/grn-workflow-profile.ts';
-import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
+import {readEmployeeSession,resolveEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {grnWorkflowRequest} from '../../../../lib/hft/stores/grn-workflow-gateway.ts';
 import {assertCommittedGrnReadback} from '../../../../lib/hft/stores/grn-workflow-contract.ts';
 export const runtime='nodejs';export const dynamic='force-dynamic';
@@ -11,7 +11,7 @@ const fail=(status:number,code:string)=>Response.json({state:'UNAVAILABLE',code,
 export async function GET(){return fail(405,'HF105_POST_REQUIRED');}
 export async function POST(req:Request){
  if(!grnWorkflowProfileAdmitted(process.env))return fail(503,'HF105_PROFILE_NOT_ADMITTED');
- let actor:ReturnType<typeof readEmployeeSession>;try{actor=readEmployeeSession(req,process.env);}catch{return fail(401,'HF105_SESSION_REQUIRED');}
+ let actor:ReturnType<typeof readEmployeeSession>;try{actor=await resolveEmployeeSession(req,process.env);}catch{return fail(401,'HF105_SESSION_REQUIRED');}
  if(req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return fail(415,'HF105_JSON_REQUIRED');
  let cmd:{warehouseId:string;payload:Record<string,unknown>};
  try{const rd=req.body?.getReader();if(!rd)return fail(400,'HF105_BODY_REQUIRED');const chunks:Uint8Array[]=[];let n=0;

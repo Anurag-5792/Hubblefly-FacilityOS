@@ -1,5 +1,5 @@
 import {phase1DirectProfileAdmitted} from '../../../../lib/hft/live/employee-login-profile.ts';
-import {readEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
+import {resolveEmployeeSession} from '../../../../lib/hft/live/employee-login-session.ts';
 import {phase1Direct,writeTrial} from '../../../../lib/hft/live/phase1-direct-backend.ts';
 import {runTrial} from '../../../../lib/hft/live/eway-trial.ts';
 
@@ -10,7 +10,7 @@ export async function POST(req:Request){
  const env=process.env;
  if(!phase1DirectProfileAdmitted(env))return reply('DISABLED',503);
  if(!env.HFT_PUBLIC_ORIGIN?.startsWith('https://')||req.headers.get('origin')!==env.HFT_PUBLIC_ORIGIN||req.headers.get('content-type')!=='application/json')return reply('DENIED',403);
- try{readEmployeeSession(req,env);}catch{return reply('DENIED',401);}
+ try{await resolveEmployeeSession(req,env);}catch{return reply('DENIED',401);}
  try{
   const reader=req.body?.getReader();if(!reader)return reply('DENIED',400);
   const parts:Uint8Array[]=[];let n=0;

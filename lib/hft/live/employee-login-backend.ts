@@ -2,18 +2,20 @@ import {providerCompatibleCatalog} from './provider-crypto-admission.ts';
 import {createHash,X509Certificate} from 'node:crypto';
 import {warmPgPool,cleanReadConnection,catalogSnapshot} from './warm-pg.ts';
 import {assertVerifiedLiveTls} from './live-tls.ts';
-import {employeeLoginProfileAdmitted,masterReadProfileAdmitted} from './employee-login-profile.ts';
+import {employeeLoginProfileAdmitted,masterReadProfileAdmitted,rememberedDeviceProfileAdmitted} from './employee-login-profile.ts';
 import {assertMasterReadCatalog} from './master-read-admission.ts';
 import {validateMasterRead,validateMasterReadResult,type MasterReadRequest} from './master-read-contract.ts';
 import {employeeAccess,type EmployeeLoginContext} from './employee-login-core.ts';
 import type {RoleSqlClient} from '../roles/role-postgres.ts';
 import {EMPLOYEE_FUNCTION_PINS} from './employee-login-pins.ts';
+import {REMEMBERED_FUNCTION_PINS} from './employee-remembered-pins.ts';
+import type {DeviceCredential} from './employee-remembered-device.ts';
 type Env=Readonly<Record<string,string|undefined>>;
 const gateway='hft_r1_employee_login_np_login',owner='hft_r1_employee_login_owner';
 const gatewayFunctions=['employee_email_register_v1','employee_email_target_v1','employee_google_claim_v1','employee_login_context_v1','employee_directory_v1','employee_provider_rebind_v1'];
 const noAmbient=['PGUSER','PGPASSWORD','PGHOSTADDR','PGSERVICE','PGSERVICEFILE','PGOPTIONS','PGSSLCERT','PGSSLKEY','PGSSLROOTCERT','PGPASSFILE','DATABASE_URL','POSTGRES_URL'];
 export function assertEmployeeGatewayProfile(e:Env):void{
- if(!employeeLoginProfileAdmitted(e)||e.HFT_EMPLOYEE_LOGIN_PG_LOGIN!==gateway||
+ if(!employeeLoginProfileAdmitted(e)||(e.HFT_EMPLOYEE_REMEMBERED_DEVICE_PROFILE!==undefined&&!rememberedDeviceProfileAdmitted(e))||e.HFT_EMPLOYEE_LOGIN_PG_LOGIN!==gateway||
   (e.HFT_EMPLOYEE_LOGIN_PG_PASSWORD??'').length<16||(e.HFT_EMPLOYEE_LOGIN_PG_PASSWORD??'').length>4096||
   e.HFT_ROLE_PG_HOST!=='ep-hidden-fire-b324s21q.c-4.ap-southeast-1.aws.neon.tech'||e.HFT_ROLE_PG_HOST!==e.HFT_ROLE_APPROVED_ENDPOINT_HOST||
   e.HFT_ROLE_PG_PORT!=='5432'||noAmbient.some(k=>e[k]!==undefined))throw Error('HF101_GATEWAY_NOT_ADMITTED');
@@ -34,19 +36,27 @@ export function compatibleEmployeeAclSql(all:boolean,e:Env={}){
 }
 const ownerAclSql="SELECT (SELECT count(*)::int FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname='hft_r1_employee_login_owner')) AS memberships, (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN('hft_employee_login','pg_catalog','information_schema') AND left(n.nspname,3)<>'pg_' AND ((c.relkind IN('r','p','v','m','f') AND (has_table_privilege('hft_r1_employee_login_owner',c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,MAINTAIN') OR (has_table_privilege('hft_r1_employee_login_owner',c.oid,'SELECT') AND (n.nspname,c.relname) NOT IN (('hft','employee'),('hft','legal_entity'),('hft','site'),('hft','warehouse'),('hft_app_roles','identity_binding'),('hft_app_roles','scope_lock'),('hft_app_roles','assignment'))) OR (has_table_privilege('hft_r1_employee_login_owner',c.oid,'REFERENCES') AND (n.nspname,c.relname)<>('hft_app_roles','identity_binding')))) OR (c.relkind='S' AND has_sequence_privilege('hft_r1_employee_login_owner',c.oid,'SELECT,USAGE,UPDATE')))) AS excess, (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE (n.nspname,c.relname) IN (('hft','employee'),('hft','legal_entity'),('hft','site'),('hft','warehouse'),('hft_app_roles','identity_binding'),('hft_app_roles','scope_lock'),('hft_app_roles','assignment')) AND has_table_privilege('hft_r1_employee_login_owner',c.oid,'SELECT')) AS reads";
 const triggerSql="SELECT c.relname AS relation,t.tgname AS name,t.tgenabled AS enabled,t.tgtype::int AS type,p.proname AS fn,pg_get_userbyid(c.relowner) AS owner, t.tgqual IS NULL AND t.tgnargs=0 AS unfiltered FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname='hft_employee_login' AND NOT t.tgisinternal";
+const rememberedTableSql="SELECT pg_get_userbyid(c.relowner) AS owner,c.relkind AS kind,c.relpersistence AS persistence,c.relrowsecurity AS rls,(SELECT count(*)::int FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) AS columns,EXISTS(SELECT 1 FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE a.grantee=0) AS public_access FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='hft_employee_login' AND c.relname='employee_remembered_device_v1'";
 async function admit(c:RoleSqlClient,e:Env,role:boolean){
  assertVerifiedLiveTls(c,e.HFT_ROLE_PG_HOST!,Number(e.HFT_ROLE_PG_PORT));
- const [i,f,acl,o,tr]=await catalogSnapshot(c,[{sql:identitySql},{sql:functionsSql},{sql:compatibleEmployeeAclSql(!role,e)},{sql:ownerAclSql},{sql:triggerSql}]);
+ const [i,f,acl,o,tr,device]=await catalogSnapshot(c,[{sql:identitySql},{sql:functionsSql},{sql:compatibleEmployeeAclSql(!role,e)},{sql:ownerAclSql},{sql:triggerSql},{sql:rememberedTableSql}]);
  const id=i.rows;
  if(id.length!==1||id[0].db!==e.HFT_ROLE_PG_DATABASE||id[0].oid!=='16397'||id[0].actor!==(role?'hft_r1_roles_np_login':gateway)||id[0].actor!==id[0].login||
   id[0].version!=='180007'||id[0].replica!==false||id[0].replication!=='origin'||id[0].restricted!==true||id[0].memberships!==0||id[0].schema_owner!==owner||id[0].usage!==true||id[0].create_schema!==false)throw Error('HF101_DATABASE_IDENTITY_DENIED');
  const fs=f.rows;
- if(fs.length!==Object.keys(EMPLOYEE_FUNCTION_PINS).length||new Set(fs.map(x=>x.name)).size!==fs.length)throw Error('HF101_FUNCTION_CATALOG_DENIED');
+ const baseCount=Object.keys(EMPLOYEE_FUNCTION_PINS).length,rememberedCount=Object.keys(REMEMBERED_FUNCTION_PINS).length;
+ const expanded=fs.length===baseCount+rememberedCount;
+ if((!expanded&&fs.length!==baseCount)||new Set(fs.map(x=>x.name)).size!==fs.length||
+    (rememberedDeviceProfileAdmitted(e)&&!expanded))throw Error('HF101_FUNCTION_CATALOG_DENIED');
+ const pins=expanded?{...EMPLOYEE_FUNCTION_PINS,...REMEMBERED_FUNCTION_PINS}:EMPLOYEE_FUNCTION_PINS;
+ if(expanded){
+  const d=device.rows[0];if(device.rows.length!==1||d.owner!==owner||d.kind!=='r'||d.persistence!=='p'||d.rls!==false||d.columns!==12||d.public_access!==false)throw Error('HFREMEMBER_TABLE_CATALOG_DENIED');
+ }else if(device.rows.length!==0)throw Error('HFREMEMBER_PARTIAL_INSTALL_DENIED');
  for(const f of fs){
-  const expected=EMPLOYEE_FUNCTION_PINS[String(f.name)];
+  const expected=pins[String(f.name)];
   if(!expected||f.args!==expected.args||typeof f.body!=='string'||createHash('sha256').update(f.body).digest('hex')!==expected.sha256||
    f.owner!==owner||f.secure_owner!==true||f.definer!==expected.definer||f.kind!=='f'||f.volatility!=='v'||JSON.stringify(f.config)!=='["search_path=pg_catalog, pg_temp"]'||
-   f.public_execute!==false||f.executable!==(role?f.name==='employee_session_assert_v1':gatewayFunctions.includes(String(f.name))))throw Error('HF101_FUNCTION_CATALOG_DENIED');
+   f.public_execute!==false||f.executable!==(role?f.name==='employee_session_assert_v1':(gatewayFunctions.includes(String(f.name))||(expanded&&Object.hasOwn(REMEMBERED_FUNCTION_PINS,String(f.name))))))throw Error('HF101_FUNCTION_CATALOG_DENIED');
  }
  const a=acl.rows;
  const extra=a[0]?.other_functions;
@@ -124,4 +134,29 @@ export async function readCanonicalMasters(e:Env,a:EmployeeIdentity,input:Master
  const q=validateMasterRead(input);
  const result=await gatewayQuery<unknown>(e,'SELECT hft_master_read.master_list_v1($1,$2,$3,$4,$5::bigint,$6::bigint,$7,$8,$9,$10,$11,$12) AS value',[...args(a),a.siteId,q.warehouseId,q.kind,q.query,q.after,q.recordId],true,true);
  return validateMasterReadResult(result,q,a.legalEntityId,a.siteId);
+}
+
+type RememberedResult=Readonly<{sessionId:string;expiresAt:number;context:EmployeeLoginContext}>;
+function checkedRemembered(r:RememberedResult,credential:DeviceCredential){
+ if(!r||r.sessionId!==credential.sessionId||!Number.isSafeInteger(r.expiresAt)||r.expiresAt<=Math.floor(Date.now()/1000))throw Error('HFREMEMBER_READBACK_DENIED');
+ return {...r,context:checked(r.context)};
+}
+export async function createRememberedDevice(e:Env,a:EmployeeIdentity,credential:DeviceCredential,prior?:DeviceCredential){
+ if(!rememberedDeviceProfileAdmitted(e))throw Error('HFREMEMBER_PROFILE_DENIED');
+ const r=checkedRemembered(await gatewayQuery<RememberedResult>(e,
+  'SELECT hft_employee_login.employee_remember_issue_v1($1::uuid,$2,$3,$4,$5,$6,$7,$8::bigint,$9::bigint,$10::uuid,$11) AS value',
+  [credential.sessionId,credential.digest,a.legalEntityId,a.employeeId,a.subject,a.personId,a.siteId,a.loginVersion,a.employeeVersion,prior?.sessionId??null,prior?.digest??null]),credential);
+ const c=r.context;
+ if(c.legalEntityId!==a.legalEntityId||c.employeeId!==a.employeeId||c.subject!==a.subject||c.personId!==a.personId||c.siteId!==a.siteId||c.loginVersion!==a.loginVersion||c.employeeVersion!==a.employeeVersion)throw Error('HFREMEMBER_IDENTITY_READBACK_DENIED');
+ return r;
+}
+export async function assertRememberedDevice(e:Env,credential:DeviceCredential){
+ if(!rememberedDeviceProfileAdmitted(e))throw Error('HFREMEMBER_PROFILE_DENIED');
+ return checkedRemembered(await gatewayQuery<RememberedResult>(e,'SELECT hft_employee_login.employee_remember_assert_v1($1::uuid,$2) AS value',[credential.sessionId,credential.digest],true),credential);
+}
+export async function revokeRememberedDevice(e:Env,credential:DeviceCredential){
+ if(!rememberedDeviceProfileAdmitted(e))throw Error('HFREMEMBER_PROFILE_DENIED');
+ const r=await gatewayQuery<boolean>(e,'SELECT hft_employee_login.employee_remember_revoke_v1($1::uuid,$2) AS value',[credential.sessionId,credential.digest]);
+ if(typeof r!=='boolean')throw Error('HFREMEMBER_REVOKE_UNCONFIRMED');
+ return r;
 }

@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import ItemFinder from './item-finder';
 import {Suspense,useEffect,useState,useRef} from 'react';
@@ -68,7 +69,7 @@ function DirectInventoryWorkspace(){
    if(c.signal.aborted)return;setCtx(a);setScopes(v.scopes);const chosen=requestedScope?v.scopes.find((x:Scope)=>scopeKey(x)===requestedScope):v.scopes[0];if(!chosen){setSelected('');throw Error('Requested warehouse is not authorized. Return to Inventory and select an authorized warehouse.');}setSelected(scopeKey(chosen));if(!explicitView&&chosen.roles.some((r:string)=>['OWNER_ADMIN','STORES_IN_CHARGE'].includes(r)))setTab('SOURCE');setMessage('Warehouse '+chosen.warehouseId+' selected.');
   })().catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{c.abort();work.current?.abort();};
  },[requestedScope,explicitView]);
- useEffect(()=>{if(!ctx)return;const t=setTimeout(()=>{work.current?.abort();setCtx(null);setScopes([]);setAccounts([]);setHistory([]);setEditor(null);setMessage('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[ctx]);
+ useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{work.current?.abort();setCtx(null);setScopes([]);setAccounts([]);setHistory([]);setEditor(null);setMessage('Session expired. Sign in again.');});},[ctx]);
  useEffect(()=>{const sc=scopes.find(x=>scopeKey(x)===selected);if(!sc)return;const c=new AbortController();setItems([]);setLocations([]);setSuppliers([]);setRecipients([]);
   post({action:'CATALOG',hostEntity:sc.legalEntityId,hostSite:sc.siteId,hostWarehouse:sc.warehouseId,query:catalogSearch},c.signal).then(v=>{if(c.signal.aborted)return;if(v.state!=='CATALOG_VERIFIED'||!Array.isArray(v.items)||!Array.isArray(v.locations)||!Array.isArray(v.suppliers)||!Array.isArray(v.recipients))throw Error('Master data could not be verified.');setItems(v.items.slice(0,100));setLocations(v.locations.slice(0,1000));setSuppliers(v.suppliers.slice(0,1000));setRecipients(v.recipients.slice(0,1000));}).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>c.abort();
  },[selected,scopes,catalogSearch,refresh]);

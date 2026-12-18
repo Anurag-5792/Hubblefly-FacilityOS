@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import {useEffect,useRef,useState} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
@@ -14,7 +15,7 @@ export default function InventoryPage(){
  const [result,setResult]=useState<Read|null>(null),[status,setStatus]=useState('Checking employee access…'),[busy,setBusy]=useState(false);
  const abort=useRef<AbortController|null>(null),epoch=useRef(0);
  useEffect(()=>{const c=new AbortController();void post('/api/hft/employee-account',{action:'CONTEXT'},c.signal).then((a:Context)=>{if(c.signal.aborted)return;const first=a.scopes?.find(x=>x.permissions.includes('stock.read'));if(!first||a.stockReadEnabled!==true||a.expiresAt<=Date.now()/1000)throw Error('No admitted inventory read scope.');setCtx(a);setWarehouse(first.warehouseId);setStatus('Choose inventory filters and load the ledger.');}).catch(e=>{if(!c.signal.aborted)setStatus(e.message);});return()=>{c.abort();abort.current?.abort();};},[]);
- useEffect(()=>{if(!ctx)return;const t=setTimeout(()=>{epoch.current++;abort.current?.abort();setCtx(null);setResult(null);setBusy(false);setStatus('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[ctx]);
+ useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{epoch.current++;abort.current?.abort();setCtx(null);setResult(null);setBusy(false);setStatus('Session expired. Sign in again.');});},[ctx]);
  const clear=()=>{epoch.current++;abort.current?.abort();setBusy(false);setResult(null);setStatus('Filters changed. Reload authoritative inventory.');};
  async function load(){if(!ctx||busy||!warehouse||intent==='CUSTODY'&&!employee)return;const ctl=new AbortController(),n=++epoch.current;abort.current?.abort();abort.current=ctl;setBusy(true);setResult(null);setStatus('Verifying canonical ledger…');
   const p={contractVersion:'HFT-R1-P0-READ-V1',intent,legalEntityId:ctx.legalEntityId,siteId:ctx.siteId,warehouseId:warehouse,itemCode:item.trim(),productVersion:version.trim(),leafLocationId:leaf.trim(),employeeId:employee.trim(),cursor:'',limit:100};

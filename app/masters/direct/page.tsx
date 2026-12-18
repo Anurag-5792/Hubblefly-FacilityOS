@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import {useEffect,useState,useRef} from 'react';
 import Link from 'next/link';
@@ -71,7 +72,7 @@ export default function DirectMasterPage(){
    }
   })().catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{c.abort();work.current?.abort();};
  },[]);
- useEffect(()=>{if(!context)return;const t=setTimeout(()=>{work.current?.abort();setContext(null);setScopes([]);setRows([]);setOpen(false);setMessage('Session expired. Sign in again.');},Math.max(0,context.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[context]);
+ useEffect(()=>{if(!context)return;return scheduleSessionExpiry(context.expiresAt,()=>{work.current?.abort();setContext(null);setScopes([]);setRows([]);setOpen(false);setMessage('Session expired. Sign in again.');});},[context]);
  useEffect(()=>{if(!scope)return;const c=new AbortController();setRows([]);setMore(false);setListState('loading');
   request({action:'LIST',hostEntity:scope.legalEntityId,hostSite:scope.siteId,hostWarehouse:scope.warehouseId,kind,query:search,after,...(kind==='ITEM'?{itemGroup}:{})},c.signal).then(v=>{
    if(c.signal.aborted)return;if(v.state!=='LIST_VERIFIED'||v.kind!==kind||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Directory could not be verified.');

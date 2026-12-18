@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from './session-expiry';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {Icon} from './masters/live/workspace-components';
@@ -19,7 +20,7 @@ export function WorkspaceFrame({title,section,description,active,links,actions,c
  function rememberRail(){if(rail.current&&!hidden)try{sessionStorage.setItem(railScrollPreference,String(rail.current.scrollTop));}catch{/* UI preference only */}}
  function closeMobile(){if(window.matchMedia('(max-width: 720px)').matches){setHidden(true);try{localStorage.setItem(preference,'1');}catch{/* UI preference only */}}}
  useEffect(()=>{if(session!==undefined){setIdentity(null);return;}const c=new AbortController();loadProductContext(c.signal).then(x=>{if(!c.signal.aborted)setIdentity(x);}).catch(()=>{if(!c.signal.aborted)setIdentity(null);});return()=>c.abort();},[session]);
- useEffect(()=>{if(!identity)return;const t=setTimeout(()=>setIdentity(null),Math.max(0,identity.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[identity]);
+ useEffect(()=>{if(!identity)return;return scheduleSessionExpiry(identity.expiresAt,()=>setIdentity(null));},[identity]);
  function toggle(){setHidden(v=>{const next=!v;try{localStorage.setItem(preference,next?'1':'0');}catch{/* preference only */}return next;});}
  async function signOut(){if(busy)return;setBusy(true);setSignoutError(false);try{const r=await fetch('/api/hft/live-masters/signout',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Sign out');window.location.assign('/');}catch{setSignoutError(true);setBusy(false);}}
  const current=session===undefined?identity:session;

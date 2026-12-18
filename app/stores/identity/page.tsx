@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 /* eslint-disable @next/next/no-img-element -- verified local image/QR bytes, not remote assets. */
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
@@ -73,7 +74,7 @@ export default function StoresIdentity(){
   }).catch(()=>{if(!ctl.signal.aborted)setStatus('Sign in with your registered employee email.');});
   return()=>{ctl.abort();invalidate();};
  },[invalidate]);
- useEffect(()=>{if(!ctx)return;const timer=setTimeout(()=>{epoch.current++;abort.current?.abort();busyRef.current=false;setBusy(false);setCtx(null);reset();setStatus('Session expired. Sign in again.');},Math.max(0,ctx.expiresAt*1000-Date.now()));return()=>clearTimeout(timer);},[ctx,reset]);
+ useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{epoch.current++;abort.current?.abort();busyRef.current=false;setBusy(false);setCtx(null);reset();setStatus('Session expired. Sign in again.');});},[ctx,reset]);
  async function run(task:(call:(p:Record<string,unknown>)=>Promise<Record<string,unknown>>)=>Promise<void>,write=false){
   if(!allowed||!scope||busyRef.current||write&&held)return;
   busyRef.current=true;setBusy(true);const n=epoch.current,ctl=new AbortController();abort.current=ctl;

@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
@@ -55,7 +56,7 @@ export default function EmployeeMaster(){
   }).catch(e=>{if(!c.signal.aborted){forget();setMessage(e.message);}});
   return()=>{c.abort();invalidate();};
  },[forget,invalidate]);
- useEffect(()=>{if(!access)return;const t=setTimeout(()=>{forget();setMessage('Session expired. Sign in again.');},Math.max(0,access.expiresAt*1000-Date.now()));return()=>clearTimeout(t);},[access,forget]);
+ useEffect(()=>{if(!access)return;return scheduleSessionExpiry(access.expiresAt,()=>{forget();setMessage('Session expired. Sign in again.');});},[access,forget]);
  const scope=access&&warehouse?{legalEntityId:access.legalEntityId,siteId:access.siteId,warehouseId:warehouse}:null;
  const owner=!!access?.registrationWarehouses.includes(warehouse),canCreate=!!access&&authorized(access,warehouse,'module.EMPLOYEES.create'),canUpdate=!!access&&authorized(access,warehouse,'module.EMPLOYEES.update');
  async function read(intent:Intent,id?:string,q=search.trim()){
