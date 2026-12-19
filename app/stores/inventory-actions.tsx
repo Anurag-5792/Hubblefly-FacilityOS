@@ -1,0 +1,11 @@
+'use client';
+import Link from 'next/link';
+import s from './inventory-actions.module.css';
+export type InventoryActionScope={legalEntityId:string;siteId:string;warehouseId:string};
+const key=(scope:InventoryActionScope)=>encodeURIComponent(JSON.stringify([scope.legalEntityId,scope.siteId,scope.warehouseId]));
+function ActionIcon({kind}:{kind:'inward'|'outward'|'mis'}){return <svg viewBox="0 0 24 24" aria-hidden="true">{kind==='mis'?<path d="M3 3v18h18M7 16v-5m5 5V6m5 10v-8"/>:<><path d="M3 14v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5M3 14h5l2 3h4l2-3h5"/>{kind==='inward'?<path d="M12 3v10m-4-4 4 4 4-4"/>:<path d="M12 13V3m-4 4 4-4 4 4"/>}</>}</svg>}
+export default function InventoryActions({inward,outward,mis,disabled=false,onInward,onOutward}:{inward?:InventoryActionScope|null;outward?:InventoryActionScope|null;mis?:InventoryActionScope|null;disabled?:boolean;onInward?:()=>void;onOutward?:()=>void}){
+ const actions=[{kind:'inward' as const,label:'Manual Inward',detail:'Receive and record material',href:inward?'/stores/direct?view=invoices&start=inward&scope='+key(inward):null},{kind:'outward' as const,label:'Manual Outward',detail:'Issue or assign available stock',href:outward?'/stores/direct?view=issue&scope='+key(outward):null},{kind:'mis' as const,label:'Management MIS',detail:'Live inventory and operations',href:mis?'/mis?scope='+key(mis):null}].filter(x=>x.href!==null);
+ if(!actions.length)return null;
+ return <section className={s.section} aria-label="Quick inventory operations"><div className={s.heading}><h2>Quick operations</h2><p>Open the authorized transaction workspace</p></div><div className={s.actions}>{actions.map(x=>{const handler=x.kind==='inward'?onInward:x.kind==='outward'?onOutward:undefined;const content=<><span className={s.icon}><ActionIcon kind={x.kind}/></span><span className={s.text}><strong>{x.label}</strong><small>{x.detail}</small></span><span className={s.arrow} aria-hidden="true">›</span></>;return disabled?<span key={x.kind} className={s.action+' '+s[x.kind]} aria-disabled="true">{content}</span>:handler?<button type="button" key={x.kind} className={s.action+' '+s[x.kind]} onClick={handler} data-inventory-action={x.kind}>{content}</button>:<Link key={x.kind} className={s.action+' '+s[x.kind]} href={x.href!} data-inventory-action={x.kind}>{content}</Link>;})}</div></section>;
+}

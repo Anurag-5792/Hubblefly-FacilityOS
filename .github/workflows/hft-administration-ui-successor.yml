@@ -1,0 +1,26 @@
+name: HF101 administration workspace UI
+on:
+  push:
+    branches:
+      - engineering/hft-r1-hf101-admin-workspace-ui
+permissions:
+  contents: read
+jobs:
+  administration-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint && npm run typecheck
+      - run: node --experimental-strip-types --test tests/unit/hft-administration-labels.test.ts
+      - run: npm run build
+      - name: Mounted employee account and actual signed-out HTTP denial
+        run: node tests/browser/hft-employee-account-101-mounted.mjs
+      - name: Mounted role assignment, pending reconciliation and authorization loss
+        run: node tests/browser/hft-role-history-094-mounted.mjs

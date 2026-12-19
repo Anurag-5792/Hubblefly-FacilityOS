@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {checkSelection,findItems,specifications,type ReadItems} from '../../lib/hft/stores/item-finder.ts';
+const scope={legalEntityId:'H',siteId:'S',warehouseId:'W'};
+const signal=new AbortController().signal;
+const esc={code:'PART-01',active:true,uom:'Each',version:'3',description:'ESC',tracking:'BATCH_SERIAL',itemGroups:['Electrical'],
+ specification:{componentType:'ESC',make:'T-Motor',model:'X',partNumber:'E1',properties:[],dimensions:[{parameter:'Length',value:'2',unit:'mm'}],ratings:[{parameter:'Current',value:'40',unit:'A'},{parameter:'Voltage',value:'24',unit:'V'}]},
+ versions:[{version_code:'OLD',state:'RETIRED'},{version_code:'V1',state:'ACTIVE'},{version_code:'V2',state:'ACTIVE'}],availableMicro:'2000000'};
+const stock={code:'PART-01',productVersion:'V2',description:'ESC',tracking:'BATCH_SERIAL',uom:'Each'};
+const directory=(rows:unknown[])=>({state:'LIST_VERIFIED',kind:'ITEM',rows});
+const catalogue=(items:unknown[])=>({state:'CATALOG_VERIFIED',items});
+const read:ReadItems=async api=>api==='phase1-direct'?directory([esc]):catalogue([stock]);
+test('HF181 multi-rating query keeps scope, current version options and independent measurements',async()=>{
+ const calls:unknown[]=[];
+ const search:ReadItems=async(api,body,s)=>{calls.push(body);return read(api,body,s);};
+ const {items}=await findItems(search,scope,'  t motor 40A esc  ','',signal);
+ assert.deepEqual(calls[0],{action:'LIST',kind:'ITEM',query:'t motor 40A esc',after:'',hostEntity:'H',hostSite:'S',hostWarehouse:'W'});
+ assert.deepEqual(items[0].versions,['V1','V2']);
+ assert.deepEqual(specifications(items[0]).slice(-3),[['Length','2 mm'],['Current','40 A'],['Voltage','24 V']]);
+ assert.deepEqual(await checkSelection(search,scope,items[0],'V2',signal),stock);
+ assert.deepEqual(calls[2],{action:'CATALOG',query:'PART-01',hostEntity:'H',hostSite:'S',hostWarehouse:'W'});
+});
+test('HF181 refuses ambiguous, stale, retired or conflicting stock selections',async()=>{
+ const [pick]=(await findItems(read,scope,'esc','',signal)).items;
+ for(const patch of [{uom:'kg'},{version:'4'},{specification:null},{active:false},{versions:[]},{tracking:'NONE'}]){
+  await assert.rejects(checkSelection(async()=>directory([{...esc,...patch}]),scope,pick,'V2',signal),/changed/);
+ }
+ await assert.rejects(checkSelection(read,scope,pick,'OLD',signal),/changed/);
+ for(const rows of [[],[stock,stock],[{...stock,uom:'Sets'}],[{...stock,code:'PART-011'}],[{...stock,productVersion:'V1'}]]){
+  await assert.rejects(checkSelection(async api=>api==='phase1-direct'?directory([esc]):catalogue(rows),scope,pick,'V2',signal),/changed/);
+ }
+});
+test('HF181 full directory pages and cancellation never infer a match',async()=>{
+ const list=Array.from({length:101},(_,i)=>({...esc,code:String(1000+i)}));
+ const page=await findItems(async()=>directory(list),scope,'40 A','',signal);
+ assert.equal(page.items.length,100);assert.equal(page.next,'1099');
+ await assert.rejects(findItems(async()=>directory(list),scope,'40 A',page.next,signal));
+ await assert.rejects(findItems(async()=>directory([esc,esc]),scope,'ESC','',signal));
+ await assert.rejects(findItems(async()=>({state:'DENIED'}),scope,'A','',signal));
+ const c=new AbortController();
+ await assert.rejects(findItems(async()=>{c.abort();return directory([esc]);},scope,'A','',c.signal));
+});
+test('HF181 battery search retains chemistry, voltage, capacity and continuous and burst C-ratings',async()=>{
+ const ratings=[['Nominal voltage','22.2','V'],['Capacity','16000','mAh'],['Continuous C-rating','8','C'],['Burst C-rating','12','C']].map(([parameter,value,unit])=>({parameter,value,unit}));
+ const battery={...esc,specification:{...esc.specification,componentType:'Battery',properties:[{parameter:'Chemistry',value:'LiPo'}],ratings}};
+ const r=await findItems(async()=>directory([battery]),scope,'Battery LiPo 16000mAh','',signal);
+ const fields=Object.fromEntries(specifications(r.items[0]));
+ assert.deepEqual([fields.Chemistry,fields.Capacity,fields['Nominal voltage'],fields['Continuous C-rating'],fields['Burst C-rating']],['LiPo','16000 mAh','22.2 V','8 C','12 C']);
+});

@@ -204,7 +204,7 @@ export default function MastersPage(){
  return <main className="masters-shell">
   <header className="masters-head">
    <div><Link href="/stores" className="mis-link">Stores / Master Data</Link>
-    <p className="eyebrow">HFT FacilityOS · Nonproduction source candidate</p>
+    <p className="eyebrow">HFT-OS · Nonproduction source candidate</p>
     <h1>Employee & Stores Masters</h1>
     <p>Every change is a request. No master is activated by submitting this form.
      Signed sessions, scoped permissions and a qualified database are required.</p>

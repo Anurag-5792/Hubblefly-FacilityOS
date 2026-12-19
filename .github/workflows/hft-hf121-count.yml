@@ -1,0 +1,39 @@
+name: HF121A authenticated physical count
+on:
+  push:
+    branches:
+      - engineering/hft-r1-hf121-count-observation
+permissions:
+  contents: read
+jobs:
+  count-application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint && npm run typecheck
+      - run: npm run build
+      - run: node tests/browser/hf121-count-http.mjs
+  count-native-transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d8710d83477ee2e5a4cf18c6d3c0a1ef0bdb93b0
+          path: accepted-native
+          persist-credentials: false
+      - run: python3 tests/postgres/hf121_count_transport.py accepted-native

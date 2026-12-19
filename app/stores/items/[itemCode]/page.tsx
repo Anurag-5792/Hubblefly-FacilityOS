@@ -89,7 +89,7 @@ export default function ItemVersionGallery(){
  return <main className="masters-shell">
   <header className="masters-head">
    <div><Link className="mis-link" href="/stores/masters">Item Master</Link>
-    <p className="eyebrow">Hubblefly FacilityOS · Item version evidence</p>
+    <p className="eyebrow">HFT-OS · Item version evidence</p>
     <h1>Product versions · {itemCode}</h1>
     <p>Version identity is separate from the Item Master editing revision.
      Historical and retired versions remain in the census. Only verified HFT-owned

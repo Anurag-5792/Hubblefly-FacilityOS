@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,randomUUID} from 'node:crypto';
+import fs from 'node:fs';
+import pg from 'pg';
+import {admitPhase1Catalog,executePhase1OnPool} from '../../lib/hft/live/phase1-direct-backend.ts';
+import {parsePhase1Command} from '../../lib/hft/live/phase1-direct-contract.ts';
+import {issueEmployeeCookie,readEmployeeSession} from '../../lib/hft/live/employee-login-session.ts';
+const fixture=JSON.parse(fs.readFileSync(0,'utf8'));
+const target={db:fixture.db,oid:fixture.oid,provider:false};
+const pool=new pg.Pool({host:fixture.socket,user:'hft_r1_phase1_np_login',database:fixture.db,max:1});
+const identity=new pg.Pool({host:fixture.socket,user:'hf101_gateway',database:fixture.db,max:1});
+const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+const commit=process.env.GITHUB_SHA??'a'.repeat(40);
+const env={NODE_ENV:'production',VERCEL_ENV:'preview',HFT_ENVIRONMENT:'retained-stores-nonproduction',HFT_AUTH_SOURCE:'verified',HFT_OPERATIONS_SOURCE:'database',HFT_LIVE_POSTING_ENABLED:'false',HFT_EMPLOYEE_LOGIN_PROFILE:'HFT_R1_CANONICAL_EMPLOYEE_LOGIN_V1',HFT_EMPLOYEE_LOGIN_SOURCE_COMMIT:commit,VERCEL_GIT_COMMIT_SHA:commit,HFT_EMPLOYEE_LOGIN_ADMISSION_SHA256:'b'.repeat(64),HFT_ROLE_ASSIGNMENT_RUNTIME_PROFILE:'HFT_R1_APP_ROLES_RETAINED_NP_077_V1',HFT_ROLE_RESOURCE_PROJECT:'wandering-cake-50222227',HFT_ROLE_RESOURCE_BRANCH:'br-shiny-night-b3qgsj8t',HFT_ROLE_PG_DATABASE:'hft_r1_retained_masters_np077',HFT_ROLE_PG_SERVER_VERSION_NUM:'180007',HFT_SESSION_ISSUER:'hft-r1-employee-v1',HFT_SESSION_AUDIENCE:'hft-r1-canonical-employee-v1',HFT_PUBLIC_ORIGIN:'https://fixture.example.invalid',HFT_LIVE_R1_SESSION_ED25519_PRIVATE_KEY_PEM:privateKey.export({format:'pem',type:'pkcs8'}),HFT_SESSION_ED25519_PUBLIC_KEY_PEM:publicKey.export({format:'pem',type:'spki'})};
+function cookieSession(c){const cookie=issueEmployeeCookie(env,c).split(';')[0];return readEmployeeSession(new Request(env.HFT_PUBLIC_ORIGIN+'/api/hft/phase1-direct',{method:'POST',headers:{origin:env.HFT_PUBLIC_ORIGIN,cookie}}),env);}
+async function claim(email,subject){const r=await identity.query('SELECT hft_employee_login.employee_google_claim_v1($1,$2) AS c',[email,subject]);return cookieSession(r.rows[0].c);}
+const scope={hostEntity:'HF101-HFT',hostSite:'HF101-SITE',hostWarehouse:'HF101-WH'};
+const op=(kind,action,code,expectedVersion,extra={})=>({kind,action,code,expectedVersion:String(expectedVersion),requestId:randomUUID(),...scope,...extra});
+const call=(actor,raw)=>executePhase1OnPool(pool,actor,parsePhase1Command(raw),c=>admitPhase1Catalog(c,env,target));
+const list=(actor,kind,extra={})=>call(actor,{action:'LIST',kind,...scope,query:'',after:'',...extra});
+try{
+ const owner=await claim('owner@example.invalid','10001');
+ const local=op('EMPLOYEE','CREATE','HF132-LOCAL',0,{fullName:'Synthetic local employee',department:'Operations',designation:'Operator',email:'hf132-local@example.invalid'});
+ const created=await call(owner,local);assert.equal(created.durable,true);assert.equal(created.after.employeeId,'HF132-LOCAL');
+ const replay=await call(owner,local);assert.deepEqual(replay,created);
+ await assert.rejects(()=>call(owner,{...local,fullName:'Conflicting replay'}),/HF132_REQUEST_CONFLICT/);
+ await assert.rejects(()=>call(owner,op('EMPLOYEE','CREATE','HF132-DUPLICATE',0,{fullName:'Duplicate',department:'Operations',designation:'Operator',email:'hf132-local@example.invalid'})),/HF132_EMAIL_DUPLICATE/);
+ const localActor=await claim('hf132-local@example.invalid','13201');
+ await assert.rejects(()=>call(localActor,op('ITEM','CREATE','FORBIDDEN',0,{description:'Forbidden',uom:'EA',tracking:'NONE'})),/HF132_ACCESS_DENIED/);
+ await assert.rejects(()=>call(owner,op('EMPLOYEE','EDIT','HF132-LOCAL',99,{fullName:'Stale',department:'Operations',designation:'Operator'})),/HF132_REVISION_CONFLICT/);
+ const edited=await call(owner,op('EMPLOYEE','EDIT','HF132-LOCAL',1,{fullName:'Synthetic local updated',department:'Operations',designation:'Executive'}));
+ assert.equal(edited.after.version,'2');
+ const deactivated=await call(owner,op('EMPLOYEE','DEACTIVATE','HF132-LOCAL',2));assert.equal(deactivated.after.active,false);
+ await assert.rejects(()=>call(localActor,{action:'CONTEXT'}),/HF101_EMPLOYEE_SESSION_DENIED/);
+ const shared=op('EMPLOYEE','CREATE_SHARED','HF132-SHARED',0,{fullName:'Synthetic shared employee',department:'Operations',designation:'Executive',email:'hf132-shared@example.invalid',homeEntity:'HF132-DD',homeLegalName:'Synthetic separate employer',homeSite:'EMPLOYMENT-ADMIN',ordinaryRole:'STORES_OPERATOR'});
+ assert.throws(()=>parsePhase1Command({...shared,ordinaryRole:'OWNER_ADMIN'}),/HF132_SHARED_ROLE_DENIED/);
+ const x=await call(owner,shared);assert.equal(x.after.legalEntityId,'HF132-DD');assert.equal(x.sharedAssignment.host_entity,'HF101-HFT');assert.equal(x.sharedAssignment.ordinary_role,'STORES_OPERATOR');
+ const sharedActor=await claim('hf132-shared@example.invalid','13202');
+ assert.equal(sharedActor.legalEntityId,'HF132-DD');
+ const context=await call(sharedActor,{action:'CONTEXT'});assert.equal(context.sharedScopes.length,1);assert.equal(context.sharedScopes[0].warehouseId,scope.hostWarehouse);
+ const supplier=await call(owner,op('SUPPLIER','CREATE','HF132-SUPPLIER',0,{legalName:'Synthetic supplier'}));assert.equal(supplier.durable,true);
+ const supplierEdit=await call(owner,op('SUPPLIER','EDIT','HF132-SUPPLIER',1,{legalName:'Synthetic supplier updated'}));assert.equal(supplierEdit.after.legal_name,'Synthetic supplier updated');
+ const item=await call(owner,op('ITEM','CREATE','HF132-ITEM',0,{description:'Synthetic item',uom:'Nos',tracking:'BATCH'}));assert.equal(item.after.uom,'Nos');
+ const itemEdit=await call(owner,op('ITEM','EDIT','HF132-ITEM',1,{description:'Synthetic item updated'}));assert.equal(itemEdit.after.uom,'Nos');assert.equal(itemEdit.after.control_type,'BATCH');
+ const items=await list(sharedActor,'ITEM');assert.ok(items.rows.some(r=>r.code==='HF132-ITEM'&&r.uom==='Nos'&&r.description==='Synthetic item updated'));
+ const suppliers=await list(sharedActor,'SUPPLIER');assert.ok(suppliers.rows.some(r=>r.code==='HF132-SUPPLIER'));
+ await assert.rejects(()=>list(sharedActor,'EMPLOYEE'),/HF132_ACCESS_DENIED/);
+ await assert.rejects(()=>list(sharedActor,'ITEM',{hostWarehouse:'WRONG-WH'}),/HF132_SCOPE_DENIED/);
+ await assert.rejects(()=>call(sharedActor,op('ITEM','EDIT','HF132-ITEM',2,{description:'Forbidden'})),/HF132_ACCESS_DENIED/);
+ const revoked=await call(owner,op('EMPLOYEE','REVOKE_SHARED','HF132-SHARED',1,{homeEntity:'HF132-DD'}));assert.equal(revoked.after.active,false);
+ assert.deepEqual((await call(sharedActor,{action:'CONTEXT'})).sharedScopes,[]);
+ await assert.rejects(()=>list(sharedActor,'ITEM'),/HF132_ACCESS_DENIED/);
+ console.log('HF132_DIRECT_EMPLOYEE_MASTER_TRANSPORT=PASS; signed employee cookie, native create/register/edit/deactivate, distinct employer/host role, first-bind, revocation, direct item/supplier writes and fresh committed readback, negative access and replay cases');
+}finally{await pool.end();await identity.end();}

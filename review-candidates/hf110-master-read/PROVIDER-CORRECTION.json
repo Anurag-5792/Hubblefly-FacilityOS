@@ -1,0 +1,23 @@
+{
+  "schema": "HF110_PROVIDER_MEMBERSHIP_CORRECTION_V1",
+  "state": "SOURCE_CANDIDATE_NO_RETAINED_AUTHORITY",
+  "original_application": "e559e45d4530e8ac812fa153a70a060cc9cb8de5",
+  "failed_execution_commit": "adfb8c693387d0620e328b6fcfdade60e0bcbcce",
+  "failed_sql_blob": "8781bd2667b1a4b5ae4678860b4eabbd9c1d9fdb",
+  "failed_qualification_comment": 7403625822,
+  "original_source_sql_blob": "74d52de98475bc5fba0036915ad19e4bd830d1f6",
+  "native_body_sha256": "ffa0edef465cd0ffa4732ce3c26742553ecbe39cbbeb54ada7b373c6dbd93cda",
+  "corrected_executable": "review-candidates/hf110-master-read/20-forward-master-read-provider.sql",
+  "retained_authority": null,
+  "qualification": "Required on actual provider disposable, separate specific authority and valid protected recovery; local synthetic catalog tests do not establish Neon installation",
+  "admin_membership": "Allow zero or the exact cloud_admin-granted ADMIN-only edge to the existing retained database owner; no SET/INHERIT, no other member, grantor or indirect administrator; existing installer administrative authority remains explicit.",
+  "prohibited": [
+    "retained DDL without exact authority",
+    "cloud_admin impersonation on provider",
+    "broad grant",
+    "reader mutation privileges",
+    "stock",
+    "credential change",
+    "production"
+  ]
+}

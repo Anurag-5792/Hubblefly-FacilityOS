@@ -223,14 +223,14 @@ export default function DraftPage(){
  }
  return <main className="masters-shell">
   <header className="masters-head">
-   <div><p className="eyebrow">Hubblefly FacilityOS · Retained nonproduction</p>
+   <div><p className="eyebrow">HFT-OS · Retained nonproduction</p>
     <h1>Draft Masters Workspace</h1>
     <p className="masters-help">Store provisional business data safely.
      This is separate from protected P3 approvals and inventory.</p></div>
    <span className="status">DRAFT — NOT APPROVED</span>
   </header>
   <div className="masters-actions">
-   <Link className="mis-link" href="/">FacilityOS home</Link>
+   <Link className="mis-link" href="/">HFT-OS home</Link>
    <Link className="mis-link" href="/draft/sign-in">Corporate sign-in</Link>
    <button type="button" disabled={busy} onClick={()=>void signOut()}>Sign out</button>
   </div>
