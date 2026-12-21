@@ -33,7 +33,7 @@ export default function ReceiptReport({scope,close,show}:{scope:ReceiptScope;clo
  const download=()=>{if(!data)return;try{downloadBookBytes('HFT-Receiving-QC',receiptWorkbook(rows,scope,data.time,filter));}
   catch{setError('The workbook could not be created. Narrow the invoice dates or select one supplier.');}};
  return <dialog className={css.panel} ref={dialog} aria-label="Receiving reconciliation" onCancel={close}>
-  <header><div><small>STORES · SINGAPORE TEST</small><h2>Receiving reconciliation</h2>
+  <header><div><small>STORES · WAREHOUSE REPORT</small><h2>Receiving reconciliation</h2>
    <p>{hostEntity} / {hostSite} / {hostWarehouse} {data&&' · '+data.time+' IST'}</p></div>
    <button type="button" onClick={()=>setLoad(v=>v+1)}>Refresh</button><button type="button" onClick={close}>Close report</button></header>
   {error&&<p role="alert">{error}</p>}
