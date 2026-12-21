@@ -145,14 +145,16 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
    const group=d.movementCounts.some(x=>moveLabel(x.kind)===label)||label==='Opening'?label:undefined;
    setPick({title:label+(period==='recent'&&label!=='Last 30 days'?' · Last 30 days':''),source:'audit',period,group,link:history});return;
   }
-  if(area==='Register'){setPick({title:'Historical register · '+label,source:'figures',group:area,search:label,link:'/stores/direct?view=source&scope='+scope});return;}
+  if(area==='Register'){
+   const type=['OPENING','RECEIPT','ISSUE','INTERNAL_ISSUE','BALANCE','SERIAL_REFERENCE','BATCH_REFERENCE','LEGACY_STICKER'][sources.findIndex(([,name])=>name===label)]??'ITEM';
+   setPick({title:'Historical register · '+label,source:'figures',group:area,search:label,link:'/stores/direct?view=source&recordType='+type+'&scope='+scope});return;}
   if(area==='Planning'){
-   if(label==='Drone models')window.location.assign('/mis?view=models&scope='+scope);
-   else if(planner)planner();else setPick({title:label,source:'figures',group:area});
+   if(planner)window.location.assign('/mis?view='+(label==='Drone models'?'models':'bom')+'&scope='+scope);
+else setPick({title:label,source:'figures',group:area});
    return;
   }
   if(/^(Active|Suppliers)/.test(label)){
-   setPick({title:'Company and site · '+label,source:'figures',group:'Stock',search:label.replace('Active identities','Active stock identities'),link:'/masters/direct'});return;
+   setPick({title:'Company and site · '+label,source:'figures',group:'Stock',search:label.replace('Active identities','Active stock identities').replace(/^Suppliers$/,'Active suppliers'),link:'/masters/direct?scope='+scope+'&directory='+(label.includes('suppliers')||label==='Suppliers'?'SUPPLIER':label.includes('employees')?'EMPLOYEE':'ITEM')});return;
   }
   const group=label==='Available items'?'Available':accountLabels.includes(label)?label:undefined;
   setPick({title:label==='Registered serials'?'Serials in positive stock · excludes depleted accounts':group||'Positive stock accounts',source:'stock',group,unit:accountLabels.includes(label)?u:undefined,serialOnly:label==='Registered serials',link:inventory});
@@ -210,5 +212,3 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
   </footer>
  </section>{pick&&!offline&&<MeasureDetail d={d} pick={pick} routine={routine} close={()=>setPick(null)}/>}</InspectContext.Provider>;
 }
-
-
