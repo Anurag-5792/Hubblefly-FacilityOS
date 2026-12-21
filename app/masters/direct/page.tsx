@@ -52,7 +52,7 @@ export default function DirectMasterPage(){
    if(c.signal.aborted)return;
    const url=new URLSearchParams(window.location.search),wanted=url.get('scope')??'',candidate=url.get('candidate')??'',chosen=wanted?list.find(x=>scopeKey(x)===wanted):list[0];
    if(!chosen)throw Error('Requested master workspace is not authorized.');
-   setContext(a);setScopes(list);setSelected(scopeKey(chosen));setKind(own.length?'EMPLOYEE':'ITEM');setMessage('Select a record or add a new one.');
+   setContext(a);setScopes(list);setSelected(scopeKey(chosen));setKind(url.get('directory')==='SUPPLIER'?'SUPPLIER':url.get('directory')==='ITEM'||!own.length||chosen.role?'ITEM':'EMPLOYEE');setMessage('Select a record or add a new one.');
    const lookup=url.get('item')?.trim();
    if(lookup&&!candidate&&lookup.length<=80&&!/[\x00-\x1f\x7f]/.test(lookup)){
     setKind('ITEM');setQuery(lookup);setSearch(lookup);setAfter('');
