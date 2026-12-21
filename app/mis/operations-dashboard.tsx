@@ -1,5 +1,6 @@
 'use client';
-import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
+import MeasureDetail,{type Selection} from "./measure-detail";
+import {createContext,useContext,useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {accountLabels,amounts,arcs,facts,fmt,grid,moveLabel,panels,quantity,sections,sources,spreadsheet,timeLabel,type Section,type Panel,type Summary} from '../../lib/hft/planning/operations-dashboard';
 import {downloadWorkbook} from '../masters/direct/workbook-download';
 import s from './operational-summary.module.css';
@@ -26,8 +27,15 @@ const blue='#3974ce',teal='#008879',orange='#de6a26';
 const color=(n:number)=>[blue,teal,orange,'#8865cc','#429fbd'][n%5];
 const stamp='hft.mis.presentation.v1';
 const barStyle=(width:number,background:string):CSSProperties=>({width:width+'%',background});
+type Inspect=(label:string,area:string,unit?:string,note?:string)=>void;
+const InspectContext=createContext<Inspect|null>(null);
+function Hit({label,area,unit,note}:{label:string;area:string;unit?:string;note?:string}){
+ const inspect=useContext(InspectContext);
+ return inspect?<button type="button" className={s.hit} aria-label={'Inspect '+label+(unit?' '+unit:'')} title={'Inspect '+label} onClick={()=>inspect(label,area,unit,note)}/>:null;
+}
 function Ring({values,colors,title,caption}:{values:bigint[];colors:string[];title:string;caption:string}){
- return <div className={s.ring} role="img" aria-label={title+' '+caption}>
+ return <div className={s.ring} role="group" aria-label={title+' '+caption}>
+  <Hit label={caption==="Transactions"?"Total movements":"Available"} area={caption==="Transactions"?"Activity":"Stock"} unit={caption==="Transactions"?undefined:caption.slice(0,-10)}/>
   <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="49" stroke="currentColor" opacity=".14"/>
    {arcs(values).map(({start,span},i)=>span>0?<circle key={i} cx="60" cy="60" r="49" stroke={colors[i]} pathLength="100" strokeDasharray={span+' '+(100-span)} strokeDashoffset={-start} transform="rotate(-90 60 60)"/>:null)}
   </svg>
@@ -41,12 +49,12 @@ function Pager({index,count,select,what}:{index:number;count:number;select:(n:nu
  <button className={s.icon} aria-label={'Next '+what} type="button" disabled={index+1>=count} onClick={()=>select(index+1)}><Icon name="Next"/></button></div>;
 }
 type Point={label:string;value:number|null};
-function Bars({rows,skip=0}:{rows:Point[];skip?:number}){
+function Bars({rows,skip=0,area="Activity"}:{rows:Point[];skip?:number;area?:string}){
  const [part,setPart]=useState(0),top=Math.max(...rows.map(x=>x.value??0),1);
  const pages=Math.ceil(rows.length/4),page=Math.min(part,Math.max(pages-1,0));
  if(!rows.length)return <div className={s.empty}>No transactions for this warehouse.</div>;
  return <div className={s.bars}>
-  {rows.slice(page*4,page*4+4).map(({label,value},i)=><div key={label} title={label} className={s.barRow}><span>{label}</span>
+  {rows.slice(page*4,page*4+4).map(({label,value},i)=><div key={label} title={label} className={s.barRow}><Hit area={area} label={label}/><span>{label}</span>
   <div className={s.track}><div style={barStyle(100*(value??0)/top,color(i+skip))}/></div><strong>{value===null?'—':fmt(value)}</strong></div>)}
   <Pager what="chart group" index={page} count={pages} select={setPart}/>
  </div>;
@@ -61,24 +69,25 @@ function Stock({data:d,unit,setUnit}:{data:Summary;unit:string;setUnit:(s:string
  return <PanelFrame dark title="Posted stock" action={x&&<select className={s.unit} value={x.uom} aria-label="Stock unit" onChange={e=>setUnit(e.target.value)}>{d.stockByUom.map(r=><option key={r.uom} value={r.uom}>{r.uom}</option>)}</select>}
  note="Available stock excludes holds and reservations.">
  {x?<div className={s.split}><Ring values={raw.map(q=>BigInt(q))} colors={palette} title={quantity(x.availableMicro)} caption={x.uom+' available'}/>
- <div className={s.legend}>{raw.map((n,i)=><div key={i}><i style={{background:palette[i]}}/><span>{accountLabels[i]}</span><strong>{quantity(n)}</strong></div>)}</div></div>:<div className={s.empty}>No posted stock accounts.</div>}
+ <div className={s.legend}>{raw.map((n,i)=><div key={i}><Hit area="Stock" label={accountLabels[i]} unit={x.uom}/><i style={{background:palette[i]}}/><span>{accountLabels[i]}</span><strong>{quantity(n)}</strong></div>)}</div></div>:<div className={s.empty}>No posted stock accounts.</div>}
  </PanelFrame>;
 }
 function Register({data:d} : {data:Summary}){
  const entries=sources.slice(0,5).map(([key,label])=>({label,n:d.sourceCounts[key]??null}));
  const max=Math.max(1,...entries.map(x=>x.n??0));
  return <PanelFrame title="Historical source register" action={<span className={s.pill}>Rows</span>} note={d.sourceRevision?(d.sourceBaselineVerified?'Owner-confirmed historical capture':'Historical capture')+' · '+timeLabel(d.sourceRevision):'No register captured in this warehouse.'}>
-  <div className={s.columns}>{entries.map(({label,n},i)=><div key={label}><div className={s.columnArea}><strong>{n===null?'—':fmt(n)}</strong><div style={{height:(n??0)/max*75+'%',minHeight:n?2:0,background:color(i)}}/></div><span>{label}</span></div>)}</div>
+  <div className={s.columns}>{entries.map(({label,n},i)=><div key={label}><Hit area="Register" label={label}/><div className={s.columnArea}><strong>{n===null?'—':fmt(n)}</strong><div style={{height:(n??0)/max*75+'%',minHeight:n?2:0,background:color(i)}}/></div><span>{label}</span></div>)}</div>
  </PanelFrame>;
 }
 function Plan({data:{metrics:m},open}:{data:Summary;open?:()=>void}){
  const steps=[['Models',m.models,'Drone models'],['Planning',m.bomRevisions,'BOM revisions'],['Approval',m.bomActivations,'Activations']] as const;
  return <PanelFrame title="Build planning" action={open&&<button type="button" className={s.jump} onClick={open}>Planner <Icon name="Open"/></button>} note={!m.bomRevisions?'Buildability not assessed: no BOM revisions are recorded.':!m.bomActivations?'Buildability not assessed: no BOM activations recorded.':'Activations are historical events. Check effective revisions in planning.'}>
-  <div className={s.steps}>{steps.map(([icon,n,label])=><div key={label} data-ready={n>0}><span><Icon name={icon}/></span><strong>{fmt(n)}</strong><small>{label}</small></div>)}</div>
+  <div className={s.steps}>{steps.map(([icon,n,label])=><div key={label} data-ready={n>0}><Hit area="Planning" label={label}/><span><Icon name={icon}/></span><strong>{fmt(n)}</strong><small>{label}</small></div>)}</div>
  </PanelFrame>;
 }
 type Props={data:Summary;offline?:boolean;warehouse?:ReactNode;refresh?:()=>void;planner?:()=>void;materialDemand?:()=>void;inventory?:string;history?:string;routine?:RoutineActivity|null;routineError?:string};
 export default function OperationsDashboard({data:d,offline=false,warehouse,refresh,planner,materialDemand,inventory,history,routine,routineError}:Props){
+ const [pick,setPick]=useState<Selection|null>(null);
  const supportsRoutine=!offline&&routine!==undefined;
  const [section,setSection]=useState<Section>('Overview'),[numbers,setNumbers]=useState(false),[recent,setRecent]=useState(false),[activityPeriod,setActivityPeriod]=useState<'routine'|'all'|'recent'>(supportsRoutine?'routine':'all');
  const [unit,setUnit]=useState(''),[page,setPage]=useState(0),[size,setSize]=useState({w:0,h:0});
@@ -116,18 +125,51 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
    case 'activity':return <PanelFrame title={activityPeriod==='routine'?'Routine inward / outward':'Stock movements'} action={<select className={s.unit} value={activityPeriod} aria-label="Movement period" onChange={e=>{const v=e.target.value as 'routine'|'all'|'recent';setActivityPeriod(v);setRecent(v==='recent');}}>{supportsRoutine&&<option value="routine">Operational period</option>}<option value="all">All time (audit)</option><option value="recent">Last 30 days (audit)</option></select>} note={activityPeriod==='routine'?routine?routine.window+' · '+timeLabel(routine.since)+' · Committed receipts and issues only':routineError||'Checking routine history; no unverified total shown.':fmt(recent?m.recentMovements:m.movements)+' ledger commands · Includes opening and historic activity'}>
     {activityPeriod==='routine'?routine?<Bars rows={[{label:'Manual inward',value:routine.inward},{label:'Manual outward',value:routine.outward}]}/>:<div className={s.empty}>{routineError?'Routine history unavailable':'Checking routine activity…'}</div>:<Bars rows={d.movementCounts.map(x=>({label:moveLabel(x.kind),value:recent?x.recent:x.total}))}/>}</PanelFrame>;
    case 'period':if(activityPeriod==='routine')return <PanelFrame title="Latest routine transactions" action={history&&<a className={s.jump} href={history}>History <Icon name="Open"/></a>} note={routine?'Most recent four committed receipts/issues in the operational period.':'No unverified transactions displayed.'}>
-    {routine?routine.rows.length?<div className={s.bars}>{routine.rows.slice(0,4).map(row=><div key={row.requestId} className={s.barRow} title={row.requestId}><span>{row.action==='RECEIVE'?'Inward':'Outward'}</span><span>{row.code} · {timeLabel(row.recordedAt)}</span><strong>{quantity(row.quantityMicro)} {row.uom}</strong></div>)}</div>:<div className={s.empty}>No committed inward or outward in this period.</div>:<div className={s.empty}>{routineError||'Checking routine activity…'}</div>}</PanelFrame>;
+    {routine?routine.rows.length?<div className={s.bars}>{routine.rows.slice(0,4).map(row=><div key={row.requestId} className={s.barRow} title={row.requestId}><Hit area="Transaction" label={row.requestId}/><span>{row.action==='RECEIVE'?'Inward':'Outward'}</span><span>{row.code} · {timeLabel(row.recordedAt)}</span><strong>{quantity(row.quantityMicro)} {row.uom}</strong></div>)}</div>:<div className={s.empty}>No committed inward or outward in this period.</div>:<div className={s.empty}>{routineError||'Checking routine activity…'}</div>}</PanelFrame>;
    return <PanelFrame dark title="Activity by period" note="Counts include transfers into this warehouse."><div className={s.split}>
     <Ring values={[BigInt(m.recentMovements),BigInt(m.movements-m.recentMovements)]} colors={palette} title={fmt(m.movements)} caption="Transactions"/>
-    <div className={s.legend}><div><i style={{background:palette[0]}}/>Last 30 days<strong>{fmt(m.recentMovements)}</strong></div><div><i style={{background:palette[1]}}/>Earlier<strong>{fmt(m.movements-m.recentMovements)}</strong></div></div>
+    <div className={s.legend}><div><Hit area="Activity" label="Last 30 days"/><i style={{background:palette[0]}}/>Last 30 days<strong>{fmt(m.recentMovements)}</strong></div><div><Hit area="Activity" label="Earlier"/><i style={{background:palette[1]}}/>Earlier<strong>{fmt(m.movements-m.recentMovements)}</strong></div></div>
    </div></PanelFrame>;
    case 'references':return <PanelFrame title="Traceability records" note={d.unresolvedCandidates===null?'Candidate matching unavailable.':fmt(d.unresolvedCandidates)+' candidate codes lack an active master.'}>
-    <Bars rows={sources.slice(5).map(([key,label])=>({label,value:d.sourceCounts[key]??null}))} skip={1}/></PanelFrame>;
+    <Bars area="Register" rows={sources.slice(5).map(([key,label])=>({label,value:d.sourceCounts[key]??null}))} skip={1}/></PanelFrame>;
    case 'catalogue':return <PanelFrame title={section==='Planning'?'Company masters':'Warehouse coverage'} note={section==='Planning'?fmt(m.employees)+' active employees at this site.':'Available items count distinct item codes.'}>
-    <Bars rows={section==='Planning'?[{label:'Active items',value:m.activeItems},{label:'Active identities',value:m.activeIdentities},{label:'Suppliers',value:m.suppliers}]:[{label:'Available items',value:m.availableItems},{label:'Positive accounts',value:m.positiveAccounts},{label:'Registered serials',value:m.serials}]}/></PanelFrame>;
+    <Bars area="Stock" rows={section==='Planning'?[{label:'Active items',value:m.activeItems},{label:'Active identities',value:m.activeIdentities},{label:'Suppliers',value:m.suppliers}]:[{label:'Available items',value:m.availableItems},{label:'Positive accounts',value:m.positiveAccounts},{label:'Registered serials',value:m.serials}]}/></PanelFrame>;
   }
  }
- return <section className={s.board} data-mis-board="" aria-label="Management MIS">
+ const scope=encodeURIComponent(JSON.stringify([d.scope.legalEntityId,d.scope.siteId,d.scope.warehouseId]));
+ const inspect:Inspect=(label,area,u,note)=>{
+  if(area==='Transaction'){setPick({title:'Routine transaction',source:'routine',search:label,link:history});return;}
+  if(area==='Activity'){
+   if(/^(Routine|Manual) /.test(label)){setPick({title:label,source:'routine',group:label.endsWith('inward')?'Inward':'Outward',link:history});return;}
+   const period=label==='Earlier'?'earlier':label==='Last 30 days'||note==='Last 30 days'||(!note&&recent&&label!=='Total movements')?'recent':undefined;
+   const group=d.movementCounts.some(x=>moveLabel(x.kind)===label)||label==='Opening'?label:undefined;
+   setPick({title:label+(period==='recent'&&label!=='Last 30 days'?' · Last 30 days':''),source:'audit',period,group,link:history});return;
+  }
+  if(area==='Register'){setPick({title:'Historical register · '+label,source:'figures',group:area,search:label,link:'/stores/direct?view=source&scope='+scope});return;}
+  if(area==='Planning'){
+   if(label==='Drone models')window.location.assign('/mis?view=models&scope='+scope);
+   else if(planner)planner();else setPick({title:label,source:'figures',group:area});
+   return;
+  }
+  if(/^(Active|Suppliers)/.test(label)){
+   setPick({title:'Company and site · '+label,source:'figures',group:'Stock',search:label.replace('Active identities','Active stock identities'),link:'/masters/direct'});return;
+  }
+  const group=label==='Available items'?'Available':accountLabels.includes(label)?label:undefined;
+  setPick({title:label==='Registered serials'?'Serials in positive stock · excludes depleted accounts':group||'Positive stock accounts',source:'stock',group,unit:accountLabels.includes(label)?u:undefined,serialOnly:label==='Registered serials',link:inventory});
+ };
+ const contextual=section==='Stock'?[
+  ...accountLabels.map((label,i)=>({label:label+(selectedStock?' · '+selectedStock.uom:''),value:selectedStock?quantity(amounts(selectedStock)[i]):'—',note:i===0?'Good and unreserved':'Selected unit',onClick:()=>inspect(label,'Stock',selectedStock?.uom)})),
+  {label:'Positive accounts',value:fmt(m.positiveAccounts),note:'All units · gross stock',onClick:()=>inspect('Positive accounts','Stock')},
+  {label:'Registered serials',value:fmt(m.serials),note:'Inspect serials still in stock',onClick:()=>inspect('Registered serials','Stock')}
+ ]:section==='Activity'?[
+  ...['Routine inward','Routine outward'].map((label,i)=>({label,value:routine?fmt(i?routine.outward:routine.inward):'—',note:routine?.window??'Routine totals unavailable',onClick:routine?()=>inspect(label,'Activity'):undefined})),
+  ...['Total movements','Last 30 days','Opening'].map((label,i)=>({label,value:fmt([m.movements,m.recentMovements,movement('OPENING')][i]),note:'Audit · '+(i===1?'rolling period':'all time'),onClick:()=>inspect(label,'Activity',undefined,'All time')}))
+ ]:section==='Register'?sources.slice(0,5).map(([key,label])=>({label:label+' rows',value:d.sourceCounts[key]===undefined?'—':fmt(d.sourceCounts[key]),note:'Historical capture',onClick:()=>inspect(label,'Register')})):section==='Planning'?[
+  ...['Drone models','BOM revisions','Activations'].map((label,i)=>({label,value:fmt([m.models,m.bomRevisions,m.bomActivations][i]),note:i===2?'Historical events':'Planning scope',onClick:()=>inspect(label,'Planning')})),
+  {label:'Available item codes',value:fmt(m.availableItems),note:'All warehouse units',onClick:()=>inspect('Available items','Stock')},
+  {label:'Buildability',value:m.bomActivations?'Assess':'Not assessed',note:'Material demand',onClick:materialDemand}
+ ]:null;
+ return <InspectContext.Provider value={offline?null:inspect}><section className={s.board} data-mis-board="" aria-label="Management MIS">
   <header className={s.header}>
    <div className={s.title}><h1>Management MIS</h1><p><span data-offline={offline}/>{offline?'Snapshot':'Updated'} · {timeLabel(d.asOf)}</p></div>
    <div className={s.tools}>{warehouse??<span className={s.site}>{d.scope.legalEntityId} / {d.scope.siteId} / {d.scope.warehouseId}</span>}
@@ -135,11 +177,11 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
     <button className={s.download} type="button" aria-label="Export MIS to Excel" title="Export MIS to Excel" onClick={download}><Icon name="Export"/><span>Excel</span></button>
    </div>
   </header>
-  <div className={s.kpi}><SummaryCards label="Live warehouse KPIs" cards={[
+  <div className={s.kpi}><SummaryCards label="Live warehouse KPIs" cards={offline?allFacts.filter(x=>section==="Overview"||x.area===section).slice(0,5).map(x=>({label:x.label+" · "+x.unit+" · "+x.note,value:x.value,note:"Snapshot"})):contextual??[
    {label:'Available item codes',value:fmt(m.availableItems),note:'Distinct posted codes',onClick:()=>choose('Stock')},
-   {label:selectedStock?'Available '+selectedStock.uom:'Available stock',value:selectedStock?quantity(selectedStock.availableMicro):'—',note:'GOOD, unreserved; units separate',onClick:()=>choose('Stock')},
+   {label:selectedStock?'Available '+selectedStock.uom:'Available stock',value:selectedStock?quantity(selectedStock.availableMicro):'—',note:'Good and unreserved',onClick:()=>inspect('Available','Stock',selectedStock?.uom)},
    {label:!supportsRoutine?'All-time inward / outward':'Operational inward / outward',value:!supportsRoutine?fmt(movement('RECEIVE'))+' / '+fmt(movement('ISSUE')):routine?fmt(routine.inward)+' / '+fmt(routine.outward):routineError?'Unavailable':'Checking…',note:!supportsRoutine?'Historical ledger; may include tests':routine?routine.window+' · Committed receipts / issues':routineError?'Open operation history for detail':'Verifying scoped routine history',onClick:()=>{setActivityPeriod(supportsRoutine?'routine':'all');setRecent(false);choose('Activity');}},
-   {label:'Opening postings',value:fmt(movement('OPENING')),note:'Ledger commands, not source rows',onClick:()=>choose('Activity')},
+   {label:'Opening postings',value:fmt(movement('OPENING')),note:'All-time ledger commands',onClick:()=>inspect('Opening','Activity',undefined,'All time')},
    {label:'Buildability',value:m.bomActivations?'Assess':'Not assessed',note:m.bomActivations?'Calculate from effective BOM and stock':'No activated BOM records',onClick:materialDemand??(()=>choose('Planning')),critical:!m.bomActivations}
   ]}/></div>
   <div className={s.controls}>
@@ -151,7 +193,7 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
   {numbers?<div className={s.facts} role="table" aria-label={section+' figures'}>
    <div className={s.fact} role="row">{['Section','Measure','Value','Unit','Coverage'].map(x=><span key={x} role="columnheader">{x}</span>)}</div>
    {rows.slice(index*perPage,(index+1)*perPage).map((row,n)=><div className={s.fact} role="row" key={n}>
-    {[row.area,row.label,row.value,row.unit,row.note].map((v,k)=><span role="cell" key={k} title={v}>{v}</span>)}
+    {[row.area,row.label,row.value,row.unit,row.note].map((v,k)=><span role="cell" key={k} title={v}>{v}{k===1&&<Hit label={row.label} area={row.area} unit={row.unit} note={row.note}/>}</span>)}
    </div>)}
   </div>:<div className={s.charts} style={{gridTemplateColumns:'repeat('+g.columns+',minmax(0,1fr))',gridTemplateRows:'repeat('+g.rows+',minmax(0,1fr))'}}>
    {panes.slice(index*g.size,(index+1)*g.size).map(item=><div className={s.slot} key={item}>{panel(item)}</div>)}
@@ -166,6 +208,7 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
     {offline&&<span className={s.readonly}>Read only</span>}
    </div>
   </footer>
- </section>;
+ </section>{pick&&!offline&&<MeasureDetail d={d} pick={pick} routine={routine} close={()=>setPick(null)}/>}</InspectContext.Provider>;
 }
+
 
