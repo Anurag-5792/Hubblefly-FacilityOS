@@ -85,6 +85,12 @@ try{
   }else assert.equal(route.status,200);
   await send('Page.navigate',{url:base+destination});
   await wait(()=>readbacks.includes(action)&&run("document.querySelector('main')!==null && document.body.innerText.includes('Synthetic Manager')"),path+' '+action,9000);
+  if(path==='/employee/account'){
+   await click('Check Stores access');
+   await wait(()=>run("document.body.innerText.includes('Inventory access and dispatch permission verified for HF101-WH')"),'HF200_MANAGER_ACCESS');
+   assert.ok(readbacks.includes('DISPATCH_DRAFT_LIST'));
+   console.log('HF200 scoped manager access check PASS');
+  }
   if(path==='/stores/dispatch'){
    await click('Enter from paper');
    await wait(()=>run("document.querySelector('dialog[open]')?.innerText.includes('Outward tax invoice draft')"),'Manager invoice dialog');
@@ -97,4 +103,5 @@ try{
 }catch(e){if(ws)console.error((await run('document.body.innerText')).slice(-1300));throw e;}
 finally{if(ws)ws.close();for(const c of [browser,server])if(c?.pid)try{process.kill(-c.pid,'SIGTERM');}catch{}await sleep(350);if(tmp)await rm(tmp,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 }
+
 
