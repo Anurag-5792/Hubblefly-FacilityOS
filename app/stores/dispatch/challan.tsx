@@ -58,7 +58,7 @@ function Parties({doc:d,linked=false}:{doc:DispatchDocument;linked?:boolean}){
  </>;
 }
 export function ChallanReview({doc,invoiceView=false}:{doc:DispatchDocument;invoiceView?:boolean}){
- return <div className={css.review}><b>{invoiceView?'Invoice review':'Delivery challan'} · Singapore test</b><p>Invoice {doc.documentNumber} · {doc.documentDate}</p><Parties doc={doc}/><Goods doc={doc}/></div>;
+ return <div className={css.review}><b>{invoiceView?'Invoice review':'Delivery challan'} · Preview</b><p>Invoice {doc.documentNumber} · {doc.documentDate}</p><Parties doc={doc}/><Goods doc={doc}/></div>;
 }
 export function DraftTotals({doc}:{doc:DispatchDocument}){
  return <Totals doc={doc}/>;
@@ -80,7 +80,7 @@ export function ChallanPrint({record,code,scope}:{record:Info[0]&{eway?:LinkedWa
     <button type="button" onClick={()=>setOpen(false)}>Close</button>
    </nav>
    {copies.filter(x=>choice==='all'||choice===x).map(copy=><article key={copy} className={css.sheet}>
-    <div className={css.strip}><b>SINGAPORE TEST · NOT FOR TRANSPORT</b><strong>{copy}</strong></div>
+    <div className={css.strip}><b>{c.number.startsWith('TDC/')?'SINGAPORE TEST · NOT FOR TRANSPORT':'ISSUED · INVOICE-LINKED'}</b><strong>{copy}</strong></div>
     <header><div><small>HFT-OS · {c.entity} / {c.site} / {c.warehouse}</small><h1>Delivery challan</h1></div>
      <div><b>{c.number}</b><div>{c.date.split('-').reverse().join(' / ')}</div></div></header>
     <p><b>Outward invoice</b> {c.invoiceNumber} · {c.invoiceDate} · Locked revision {c.invoiceRevision}</p>
@@ -95,3 +95,4 @@ export function ChallanPrint({record,code,scope}:{record:Info[0]&{eway?:LinkedWa
   </dialog>,document.body)}
  </>;
 }
+
