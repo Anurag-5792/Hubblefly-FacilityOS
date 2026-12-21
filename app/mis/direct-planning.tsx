@@ -78,7 +78,7 @@ export default function DirectPlanning({initialArea='MIS',sfgOnly=false,initialR
     d.revisions=full.revisions;
    }
    const v=demand?directPlan(await post({action:'PLAN_SOURCE',...p,selection:'[]'},c.signal),{legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.hostWarehouse},[]):null;
-   if(!c.signal.aborted){setDir(d);setCatalog(v?.catalog??null);setMessage('Planning records loaded. Select a model or create a new one.');}
+   if(!c.signal.aborted){setDir(d);setCatalog(v?.catalog??null);setMessage(demand?(v?.catalog.models.length?'Choose active models and enter planned quantities.':'No effective drone BOMs in this warehouse.'):sfgOnly?'Assembly definitions loaded. Select a revision to review its components.':"Planning records loaded. Select a model or create a new one.");}
   })().catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>c.abort();
  },[ctx,warehouse,itemSearch,refresh,planningScopes,onDashboard,checking,demand]);
  function clear(){setModelForm(null);setEditor(null);setLinePage(0);}
