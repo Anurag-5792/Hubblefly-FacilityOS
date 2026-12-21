@@ -1,5 +1,6 @@
 'use client';
 import {createContext,useContext,useEffect,useId,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import admin from './administration.module.css';
 import s from './action-dialog.module.css';
 
 export const ActionStatus=createContext({busy:false,message:''});
@@ -23,7 +24,7 @@ export function ActionDialog({title,id,children,close,busy,message}:{title:strin
  return <dialog ref={dialog} className={s.popup} aria-labelledby={label} onCancel={e=>{e.preventDefault();if(!locked)close();}}>
   <div className={s.top}><h2 id={label}>{title}</h2><button type="button" aria-label="Close dialog" disabled={locked} onClick={close}>×</button></div>
   <div className={s.feedback} role="status" aria-live="polite">{locked?'Saving…':notice!==initial.current?notice:''}</div>
-  <div id={id} tabIndex={-1} className={s.body} ref={body} inert={locked}>{children}</div>
+  <div id={id} tabIndex={-1} className={s.body+' '+admin.editPanel} ref={body} inert={locked}>{children}</div>
  </dialog>;
 }
 
