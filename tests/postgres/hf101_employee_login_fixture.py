@@ -22,7 +22,11 @@ def main():
     try:
         run("run","-d","--rm","--network","none","--name",C,"-v",socket_dir+":/var/run/postgresql","-e","POSTGRES_HOST_AUTH_METHOD=trust","postgres:18.7")
         for _ in range(60):
-            if run("exec",C,"pg_isready","-U","postgres",check=False).returncode==0:break
+            # The entrypoint briefly runs a temporary server on the same socket.
+            # Wait until the final postgres process replaces the entrypoint.
+            if (run("exec",C,"cat","/proc/1/comm",check=False).stdout.strip()=="postgres"
+                    and run("exec",C,"pg_isready","-U","postgres",check=False).returncode==0):
+                break
             time.sleep(1)
         else:raise RuntimeError("fixture startup")
         q("CREATE DATABASE "+DB,db="postgres")
@@ -353,3 +357,4 @@ GRANT hft_r1_master_reader_owner TO hft_r1_retained_masters_np077_owner WITH ADM
         assert not os.path.exists(socket_root), "HF101_DISPOSABLE_SOCKET_CLEANUP_FAILED"
         print("HF101_DISPOSABLE_SOCKET_CLEANUP=PASS")
 if __name__=="__main__":main()
+
