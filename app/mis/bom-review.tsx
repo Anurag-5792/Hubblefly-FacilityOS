@@ -104,6 +104,7 @@ export default function BomReview({scope,canEdit,disabled,read,submit}:Props){
    <input hidden ref={input} type="file" aria-label="BOM workbook" accept=".xlsx" disabled={frozen} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void load(f);}}/>
    <button type="button" className={s.primary} disabled={frozen} onClick={()=>input.current?.click()}>{data?'Change workbook':'Choose workbook'}</button>
   </div>
+  {!data&&<div className={css.stats} aria-label="BOM check summary"><strong>{scope.hostWarehouse}</strong><span>Workbook required</span><span>{canEdit?'Draft editing':'Read only'}</span></div>}
   {!data&&!loading&&<div className={css.guide}>
    <div><b>01  ·  Select a model</b><p>Use the BOM review tab. The six models come from columns E to J.</p></div>
    <div><b>02  ·  Resolve checks</b><p>Confirm codes, units, quantities and Keep decisions. Clear column AF only after verifying the detail.</p></div>
