@@ -4,6 +4,8 @@ root=Path(__file__).resolve().parent
 base=root/'hf162_supplier_operations_mis_fixture.py'
 setup=base.read_text().split('        worker=subprocess.run(["node"')[0]
 assert setup.endswith('        q(count_forward)\n')
+source=base.read_text()
+setup+=source[source.index("        def dispatch_series(name):"):source.index("        q(count_forward)",source.index("        def dispatch_series(name):"))]
 verify=r"""
         q(fixture_guard)
         migration=(ROOT/'review-candidates/hf192-named-issue/apply.sql').read_text()
