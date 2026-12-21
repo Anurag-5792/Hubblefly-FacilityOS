@@ -61,16 +61,22 @@ export default function DispatchWorkspace(){
  const [listState,setListState]=useState<'loading'|'ready'|'failed'>('loading');
  const [lookupState,setLookupState]=useState(''),[itemRetry,retryItems]=useState(0);
  const [canPost,setCanPost]=useState(false);
+ const [accessRetry,retryAccess]=useState(0);
  const [ctx,setCtx]=useState<ProductContext|null>(null),[scopes,setScopes]=useState<Scope[]>([]),[selected,setSelected]=useState(''),[rows,setRows]=useState<Saved[]>([]),[items,setItems]=useState<Item[]>([]),[query,setQuery]=useState(''),[filter,setFilter]=useState(''),[offset,setOffset]=useState(0),[more,setMore]=useState(false),[refresh,setRefresh]=useState(0),[itemQuery,setItemQuery]=useState(''),[itemSearch,setItemSearch]=useState(''),[editor,setEditor]=useState<{code:string;revision:number;document:DispatchDocument}|null>(null),[pending,setPending]=useState<Pending|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('Checking dispatch preparation access…');
  const lock=useRef(false),mounted=useRef(true);const scope=scopes.find(x=>key(x)===selected),he=scope?.legalEntityId,hs=scope?.siteId,hw=scope?.warehouseId;
  const params=scope?{hostEntity:scope.legalEntityId,hostSite:scope.siteId,hostWarehouse:scope.warehouseId}:null;
  useEffect(()=>{mounted.current=true;const c=new AbortController();try{const raw=sessionStorage.getItem(storage);if(raw)setPending(JSON.parse(raw));}catch{setMessage('Original operation tracking unavailable.');}
-  loadProductContext(c.signal).then(a=>{if(!a?.phase1DirectEnabled)throw Error('Sign in to a permitted dispatch workspace.');const list:Scope[]=[];const add=(x:Scope)=>{if(!list.some(y=>key(y)===key(x)))list.push(x);};
+  loadProductContext(c.signal,true).then(a=>{if(!a)throw Error('Sign in with your registered email. Your session is missing or expired.');if(!a.phase1DirectEnabled)throw Error('Dispatch access is not enabled. Check your assignment.');const list:Scope[]=[];const add=(x:Scope)=>{if(!list.some(y=>key(y)===key(x)))list.push(x);};
    for(const w of a.registrationWarehouses)add({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId:w});for(const x of a.scopes)if(x.permissions.includes('stores.transfer'))add({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId:x.warehouseId});for(const x of a.sharedScopes??[])if((x.roles??[x.role]).includes('STORES_IN_CHARGE'))add(x);
-   if(!list.length)throw Error('No authorized dispatch scope.');if(!c.signal.aborted){setCtx(a);setScopes(list);setSelected(key(list[0]));}
-  }).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{mounted.current=false;c.abort();};},[]);
+   if(!list.length)throw Error('No authorized dispatch scope.');const requested=new URLSearchParams(window.location.search).get('scope');
+   const target=requested?list.find(x=>key(x)===requested):list[0];
+   if(!target)throw Error('Requested warehouse is not authorized for dispatch. Check employee access.');
+   if(!c.signal.aborted){setCtx(a);setScopes(list);setSelected(key(target));}
+  }).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{mounted.current=false;c.abort();};},[accessRetry]);
  useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{showReport(false);setWay(null);setReview(null);setCtx(null);setScopes([]);setRows([]);setEditor(null);setCapture(null);setChecked(false);setItems([]);setMessage('Session expired. Sign in again.');});},[ctx]);
- useEffect(()=>{if(!he||!hs||!hw)return;const c=new AbortController();setRows([]);setCanPost(false);setListState('loading');setMore(false);setFocus(false);setWay(null);setMessage('Loading document preparations…');post('/api/hft/phase1-direct',{action:'DISPATCH_DRAFT_LIST',hostEntity:he,hostSite:hs,hostWarehouse:hw,query:filter,offset:String(offset)},c.signal).then(v=>{if(c.signal.aborted)return;if(v.state!=='DISPATCH_DRAFTS_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Document list unavailable.');setListState('ready');setCanPost(v.canPost===true);setRows(v.rows.slice(0,100));setMore(v.rows.length>100);setMessage('Only the final stock issue deducts inventory. Search by invoice or challan number.');}).catch(()=>{if(!c.signal.aborted){setListState('failed');setMessage('Dispatch documents unavailable or access denied.');}});return()=>c.abort();},[he,hs,hw,filter,offset,refresh]);
+ useEffect(()=>{if(!he||!hs||!hw)return;const c=new AbortController();setRows([]);setCanPost(false);setListState('loading');setMore(false);setFocus(false);setWay(null);setMessage('Loading document preparations…');post('/api/hft/phase1-direct',{action:'DISPATCH_DRAFT_LIST',hostEntity:he,hostSite:hs,hostWarehouse:hw,query:filter,offset:String(offset)},c.signal).then(v=>{if(c.signal.aborted)return;if(v.state!=='DISPATCH_DRAFTS_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Document list unavailable.');setListState('ready');setCanPost(v.canPost===true);setRows(v.rows.slice(0,100));setMore(v.rows.length>100);setMessage('Only the final stock issue deducts inventory. Search by invoice or challan number.');}).catch(e=>{if(!c.signal.aborted){setListState('failed');
+    if(e instanceof Failure&&e.status===401){setCtx(null);setScopes([]);setMessage('Sign in with your registered email. Your session is missing or expired.');}
+    else setMessage(e instanceof Failure&&e.status===403?'Dispatch access denied. Check your warehouse assignment.':'Dispatch documents unavailable. Use Search / refresh to retry.');}});return()=>c.abort();},[he,hs,hw,filter,offset,refresh]);
  const editing=!!editor;
  useEffect(()=>{
   if(!he||!hs||!hw||!editing)return;
@@ -229,7 +235,11 @@ export default function DispatchWorkspace(){
   {label:'Locked / challan ready on page',value:rows.filter(r=>r.record.state==='LOCKED'||r.record.state==='CHALLAN_READY').length},
   {label:'Dispatched on page',value:rows.filter(r=>r.record.state==='DISPATCHED').length}
  ]}/>}
- <div className={s.stack}><div className={s.notice} role="status">{message}</div><section className="panel"><h2>Invoice to dispatch</h2><ol className={css.steps}><li>Save outward invoice</li><li>Review and lock</li><li>Create delivery challan</li><li>Issue stock and print</li></ol><p>Stock is deducted once when you issue the challan. Previewing or reprinting does not move stock. Link any required external e-way bill before issue. No government submission or verification occurs. <a href="https://ewaybillgst.gov.in/" target="_blank" rel="noreferrer">Official e-way bill portal</a>.</p></section>
+ <div className={s.stack}><div className={s.notice} role="status">{message}</div>
+ {!ctx&&message!=='Checking dispatch preparation access…'&&message!=='Checking authorized inventory access…'&&<div className={s.actions}>
+ <button type="button" onClick={()=>retryAccess(n=>n+1)}>Retry access check</button>
+ <a href="/employee/account">Check employee access</a>
+ {message.includes('Sign in')&&<a href="/api/hft/live-masters/auth/start?return=employee">Sign in with Google</a>}</div>}<section className="panel"><h2>Invoice to dispatch</h2><ol className={css.steps}><li>Save outward invoice</li><li>Review and lock</li><li>Create delivery challan</li><li>Issue stock and print</li></ol><p>Stock is deducted once when you issue the challan. Previewing or reprinting does not move stock. Link any required external e-way bill before issue. No government submission or verification occurs. <a href="https://ewaybillgst.gov.in/" target="_blank" rel="noreferrer">Official e-way bill portal</a>.</p></section>
  {ctx&&scope&&<><section className="panel"><label>Warehouse<select value={selected} disabled={busy||editing} onChange={e=>{setRows([]);setItems([]);setCanPost(false);setSelected(e.target.value);setEditor(null);setCapture(null);setChecked(false);setOffset(0);}}>{scopes.map(x=><option key={key(x)} value={key(x)}>{x.legalEntityId} / {x.siteId} / {x.warehouseId}</option>)}</select></label>
  {pending&&<div className={s.notice}>Original request requires confirmation. <button type="button" disabled={busy||pending.hostEntity!==he||pending.hostSite!==hs||pending.hostWarehouse!==hw} onClick={()=>void reconcile()}>Confirm / retry original document save</button>{!pending.command&&<button type="button" disabled={busy||pending.hostEntity!==he||pending.hostSite!==hs||pending.hostWarehouse!==hw} onClick={()=>void discardLegacy()}>Clear legacy tracking after verification</button>}</div>}
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();setFilter(query.trim());setOffset(0);setRefresh(x=>x+1);}}><label>Search invoice, IRN, challan, consignee or e-way bill<input value={query} maxLength={80} onChange={e=>setQuery(e.target.value)}/></label><button>Search / refresh</button></form>
@@ -300,5 +310,6 @@ export default function DispatchWorkspace(){
  <section className="panel"><h2>Stock and handover</h2><p>One locked invoice covers one full dispatch. At issue, scan or type each serial and choose the actual batch and bin for other tracked items. Print from the posted row.</p><Link href="/stores/issue">Internal material issue</Link> · <Link href="/stores/direct">Inventory & Stores</Link></section></>}
  </div></WorkspaceShell>;
 }
+
 
 
