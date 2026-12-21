@@ -203,7 +203,11 @@ export default function DispatchWorkspace(){
  function exportDraft(x:Saved){const d=x.record.document,keys=Object.keys(documentFields) as DraftField[];downloadWorkbook('HFT-OS-Dispatch-DRAFT-'+x.code,['Status','Reference','Revision',...keys.map(k=>titles[k]),'Separate freight (invoice)','Item name','Item code','Version','UOM','Tracking','Quantity','HSN','Taxable value','Tax details','Planned batch','Planned serial'],d.lines.map(l=>['DRAFT - NOT FOR TRANSPORT',x.code,String(x.record.revision),...keys.map(k=>d[k]),d.freight??'',l.itemName,l.itemCode,l.productVersion,l.uom,l.tracking,l.quantity,l.hsn,l.taxableValue,l.taxDetails,l.batch,l.serial]));}
  const disabled=busy||!!pending;
  return <WorkspaceShell session={ctx} title="Dispatch documents" section="Operations / Dispatch documents" description="Outward tax invoices and linked delivery challans" active="/stores/dispatch" links={accountNavigation(!!ctx?.registrationWarehouses.length)}>
- {ctx&&scope&&message.startsWith('Only the final stock issue')&&<SummaryCards label="Dispatch register page summary" cards={[
+ {ctx&&scope&&!rows.length&&!message.startsWith('Only the final stock issue')&&<SummaryCards label="Dispatch preparation" cards={[
+  {label:'Warehouse',value:hw,note:hs},{label:'Document',value:editor?'Editing':review?'Review':'Register'},
+  {label:'Pending confirmation',value:pending?'Check status':'None',critical:!!pending}
+ ]}/>}
+ {ctx&&scope&&(rows.length>0||message.startsWith('Only the final stock issue'))&&<SummaryCards label="Dispatch register page summary" cards={[
   {label:'Documents on page',value:rows.length,note:more?'More matching records available':'Current filtered page'},
   {label:'Drafts on page',value:rows.filter(r=>r.record.state==='DRAFT').length},
   {label:'Locked / challan ready on page',value:rows.filter(r=>r.record.state==='LOCKED'||r.record.state==='CHALLAN_READY').length},
