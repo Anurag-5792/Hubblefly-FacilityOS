@@ -662,7 +662,18 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  const dispatchButton=name=>run("[...document.querySelectorAll('button')].some(b=>b.innerText==="+JSON.stringify(name)+"&&!b.disabled)");
  await wait(()=>dispatchButton('Enter from paper'),'INVOICE_REGISTER');
  assert.equal(await dispatchButton('Create delivery challan'),false);
- await activate('Enter from paper');await wait(()=>has('Outward tax invoice draft'),'PAPER_FORM');await activate('Cancel');
+ await activate('Enter from paper');await wait(()=>has('Outward tax invoice draft'),'PAPER_FORM');
+ await setField('Find active item or SFG','PART-A');
+ const search199=()=>run("document.querySelector('dialog[open] input[maxlength=\"80\"]')!==null");
+ assert.equal(await search199(),true);
+ await run("[...document.querySelectorAll('dialog label')].find(l=>l.innerText.includes('Find active item')).querySelector('input').focus()");
+ for(let i=1;i<=2;i++){
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  await wait(()=>run("window.__calls.filter(c=>c.action==='CATALOG'&&c.query==='PART-A').length>="+i),'FIND_ITEM_RETRY');
+ }
+ assert.equal(await run("window.__calls.some(c=>c.action==='DISPATCH_DRAFT_SAVE')"),false);
+ await activate('Cancel');
  await wait(()=>dispatchButton('Upload invoice'),'UPLOAD_READY');
  const attach=async (bytes,name)=>run("(()=>{const el=document.querySelector('input[type=file]'),dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(atob("+JSON.stringify(bytes.toString('base64'))+"),c=>c.charCodeAt(0))],"+JSON.stringify(name)+"));el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}));})()");
  // Minimal generated text PDF exercises the real Next.js worker without customer data.
@@ -1035,4 +1046,5 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  console.log('HF143_HEADER_SIGNIN=PASS; signed-out dashboard header, direct Google entry, legacy login redirect, signed-in dashboard, sidebar persistence, mobile width and inherited signed-out API denial');
 }catch(e){console.error('HF143_HEADER_SIGNIN=FAIL',e);if(ws)try{console.error('SYNTHETIC_UI_STATE',await run('document.body.innerText.slice(0,1800)'));}catch{}process.exitCode=1;}
 finally{if(ws)ws.close();for(const c of [browser,server])if(c?.pid)try{process.kill(-c.pid,'SIGTERM');}catch{}await sleep(350);if(tmp)await rm(tmp,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+
 
