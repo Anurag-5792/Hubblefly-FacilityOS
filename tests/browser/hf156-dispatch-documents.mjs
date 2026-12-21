@@ -117,7 +117,7 @@ const mock='('+(()=>{
  if(path.endsWith('/phase1-direct')&&p.kind==='SUPPLIER'&&['CREATE','EDIT'].includes(p.action)){const rows=JSON.parse(sessionStorage.getItem('hf162.fixture.suppliers')??'[]'),previous=rows.find(x=>x.code===p.code),contact=p.supplierContact?JSON.parse(p.supplierContact):previous?.contact??{contactPerson:'',mobile:'',email:'',address:'',gstNumber:''},version=String(Number(previous?.version??0)+1);const row={code:p.code,legalName:p.legalName,active:true,version,contact};sessionStorage.setItem('hf162.fixture.suppliers',JSON.stringify([...rows.filter(x=>x.code!==p.code),row]));return Response.json({state:'COMMITTED',requestId:p.requestId,kind:p.kind,code:p.code,action:p.action,durable:true,after:{legal_entity_id:p.hostEntity,supplier_id:p.code,legal_name:p.legalName,active:true,version:Number(version),contact}});}
  if(path.endsWith('/phase1-direct')&&p.action==='OPERATIONAL_MIS')return Response.json({state:'OPERATIONAL_MIS_VERIFIED',asOf:new Date().toISOString(),scope:{legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.hostWarehouse},metrics:{activeItems:180,activeIdentities:179,suppliers:1,employees:2,availableItems:1,positiveAccounts:1,serials:0,movements:3,recentMovements:3,models:1,bomRevisions:0,bomActivations:0},stockByUom:[{uom:'Meter',availableMicro:'2000000',custodyMicro:'0',exceptionMicro:'0'},{uom:'Nos',availableMicro:'1000000',custodyMicro:'0',exceptionMicro:'0'}],movementCounts:[{kind:'OPENING',total:1,recent:1},{kind:'ISSUE',total:1,recent:1},{kind:'RETURN',total:1,recent:1}],sourceRevision:'2026-12-14T15:34:09.610Z',sourceBaselineVerified:true,sourceCounts:{Opening:777,IN:1,Out:164,'Current Stock':616,HFT:139,SERIAL_REFERENCE:9537,BATCH_REFERENCE:462,LEGACY_STICKER:9997},unresolvedCandidates:541});
  if(location.search==='?qa168'){
-  const number='TDC/2627/000001',releaseId='release-167';
+  const number='HFTD/2627/000001',releaseId='release-167';
   if(p.action==='DISPATCH_DRAFT_SAVE'){
    const value=JSON.parse(p.payload),r=window.__outward;
    if(!value.transition){
@@ -158,7 +158,7 @@ const mock='('+(()=>{
    return Response.json({state:'DISPATCH_DRAFTS_VERIFIED',canPost:true,rows:code?[{code,record}]:[]});
   }
   if(p.action==='CATALOG')return Response.json({state:'CATALOG_VERIFIED',items:[{code:'PART-A',productVersion:'V1',uom:'Nos',description:'Fixture part',tracking:'BATCH_SERIAL'}]});
-  if(p.action==='SHIP_PLAN')return Response.json({state:'PLAN_VERIFIED',revision:p.revision,code,scope:[p.hostEntity,p.hostSite,p.hostWarehouse],locations:['BIN2'],consignee:'Fixture buyer',reference:'Number on posting',invoice:record.invoice,challanId:record.challanId,
+  if(p.action==='SHIP_PLAN')return Response.json({state:'PLAN_VERIFIED',revision:p.revision,code,scope:[p.hostEntity,p.hostSite,p.hostWarehouse],locations:['BIN2'],consignee:'Fixture buyer',reference:'HFTD number on posting',invoice:record.invoice,challanId:record.challanId,
     lines:[{line:1,code:'PART-A',name:'Fixture part',productVersion:'V1',uom:'Nos',tracking:'BATCH_SERIAL',quantityMicro:'1000000',options:[{accountId:'12345678-1234-4234-8234-123456789abc',version:'1',locationId:'BIN2',batch:'LOT-165',serial:'SN-168',freeMicro:'1000000'}]}]});
   if(p.action==='SHIP')return Response.json({state:'COMMITTED',durable:true,code,requestId:p.requestId,action:p.action,reference:number,lines:[{name:'Fixture part',code:'PART-A',requestId:p.requestId,stockKind:'DISPATCH',locationId:'BIN2',batch:'LOT-165',serial:'SN-168',quantityMicro:'1000000',uom:'Nos'}]});
  }
@@ -778,7 +778,7 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  await activate('Print challan');await wait(()=>has('ORIGINAL FOR CONSIGNEE'),'PRINT_OPEN');
  const checkCopies=async count=>{
   assert.equal(await run("document.querySelectorAll('dialog[open] article').length"),count);
-  assert.equal(await run("[...document.querySelectorAll('dialog[open] article')].every(el=>['NOT FOR TRANSPORT','TDC/2627/000001','INV/168/001','SN-168','LOT-165','12345678901234','118.00','CGST 9%','SGST 9%'].every(t=>el.innerText.includes(t)))"),true);
+  assert.equal(await run("[...document.querySelectorAll('dialog[open] article')].every(el=>!el.innerText.includes('NOT FOR TRANSPORT')&&['ISSUED · INVOICE-LINKED','HFTD/2627/000001','INV/168/001','SN-168','LOT-165','12345678901234','118.00','CGST 9%','SGST 9%'].every(t=>el.innerText.includes(t)))"),true);
   const pdf=await send('Page.printToPDF',{printBackground:true,paperWidth:8.27,paperHeight:11.69});
   const bytes=Buffer.from(pdf.data,'base64').toString('latin1');
   assert.equal(bytes.startsWith('%PDF-'),true);
@@ -1035,3 +1035,4 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  console.log('HF143_HEADER_SIGNIN=PASS; signed-out dashboard header, direct Google entry, legacy login redirect, signed-in dashboard, sidebar persistence, mobile width and inherited signed-out API denial');
 }catch(e){console.error('HF143_HEADER_SIGNIN=FAIL',e);if(ws)try{console.error('SYNTHETIC_UI_STATE',await run('document.body.innerText.slice(0,1800)'));}catch{}process.exitCode=1;}
 finally{if(ws)ws.close();for(const c of [browser,server])if(c?.pid)try{process.kill(-c.pid,'SIGTERM');}catch{}await sleep(350);if(tmp)await rm(tmp,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+
