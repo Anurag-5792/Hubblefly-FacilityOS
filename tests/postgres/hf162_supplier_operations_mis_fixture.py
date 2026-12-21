@@ -403,6 +403,14 @@ test=r'''
         q(hf183forward)
         q(hf187forward)
         q(hf188forward)
+        def dispatch_series(name):
+            sql=(ROOT/"review-candidates/hf198-operational-dispatch"/name).read_text()
+            for begin,finish in [('target','source'),('owner','patch'),('restore','verify')]:
+                sql=sql.split('-- '+begin)[0]+sql.split('-- '+finish)[1]
+            q(fixture_guard+sql)
+        dispatch_series("apply.sql")
+        dispatch_series("rollback.sql")
+        dispatch_series("apply.sql")
         q(count_forward)
         worker=subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/hf165_assembly_dispatch_worker.mjs")],input=json.dumps({"db":DB,"oid":oid,"socket":socket_dir}),text=True,capture_output=True,cwd=ROOT,timeout=120)
         print(worker.stdout,flush=True)
@@ -447,3 +455,4 @@ test=r'''
         return
 '''
 exec(compile(src.replace(anchor,anchor+test),str(original),"exec"),{"__file__":str(original),"__name__":"__main__"})
+
