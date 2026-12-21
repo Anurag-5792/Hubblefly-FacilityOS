@@ -122,6 +122,12 @@ export default function EmployeeMaster(){
  if(readOnly)return <ReadOnlyEmployeeDirectory/>;
  return <WorkspaceShell session={access} title="Employee Master" section="Administration / Employee Master" description="Governed employee records, independent approvals and verified identity onboarding." active="/masters/employees" links={accountNavigation(!!access?.scopes.some(x=>x.permissions.includes('roles.read')),access?.masterReadEnabled===true&&!!access.registrationWarehouses.length,true)}
  actions={access?<button className={s.primary} disabled={disabled||!canCreate} onClick={()=>{clearDetail();setEditor({...emptyEditor});}}>Add Employee</button>:undefined}>
+ {access&&!rows&&<SummaryCards label="Directory scope" cards={[
+  {label:'Company',value:access.legalEntityId,note:access.siteId},
+  {label:'Warehouse',value:warehouse||'Select scope'},
+  {label:'Review queue loaded',value:queue?.length??'—',note:'Current authorized scope'},
+  {label:'Unconfirmed request',value:pending?'Check status':'None',critical:!!pending}
+ ]}/>}
  {access&&rows&&<SummaryCards label="Employee search summary" cards={[
   {label:'Employees returned',value:rows.length,note:'Current search result'},
   {label:'Active in result',value:rows.filter(r=>r.active).length},
