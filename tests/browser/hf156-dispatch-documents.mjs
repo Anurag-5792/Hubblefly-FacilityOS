@@ -194,7 +194,7 @@ const mock='('+(()=>{
  if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES'&&p.query==='ITEM-A')return Response.json({state:'BALANCES_VERIFIED',rows:[]});
  if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES'&&p.query==='SFG-FIXTURE')return Response.json({state:'BALANCES_VERIFIED',rows:[{accountId:'12345678-1234-4234-8234-123456789abc',code:'SFG-FIXTURE',productVersion:'STOCK',uom:'Nos',locationId:'BIN1',batch:'LOT-SFG',serial:'SER-SFG',bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',quantityMicro:'1000000',reservedMicro:'0',accountVersion:'2',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialBatchNo:'LOT-SFG'}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='ISSUE')return Response.json({state:'COMMITTED',durable:true,requestId:p.requestId,stockChanged:true});
- if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES')return Response.json({state:'BALANCES_VERIFIED',rows:Array.from({length:36},(_,i)=>({accountId:String(i+1),code:'FIXTURE-'+(i+1),description:'Synthetic stock fixture',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',locationId:'BIN1',batch:'FIX-BATCH',serial:'FIX-'+(i+1),bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',custodianHomeEntity:null,quantityMicro:'1000000',reservedMicro:'0',accountVersion:'1',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialRegistryVersion:'1'}))});
+ if(path.endsWith('/phase1-inventory')&&p.action==='BALANCES')return Response.json({state:'BALANCES_VERIFIED',rows:Array.from({length:location.pathname==='/mis'?536:36},(_,i)=>({accountId:String(i+1),code:'FIXTURE-'+(i+1),description:'Synthetic stock fixture',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',locationId:'BIN1',batch:'FIX-BATCH',serial:'FIX-'+(i+1),bucket:'AVAILABLE',condition:'GOOD',custodianEmployeeId:'',custodianHomeEntity:null,quantityMicro:'1000000',reservedMicro:'0',accountVersion:'1',serialState:'AVAILABLE',serialWarehouseId:'WH1',serialRegistryVersion:'1'})).slice(Number(p.after||0),Number(p.after||0)+101)});
  if(path.endsWith('/phase1-inventory')&&p.action==='HISTORY')return Response.json({state:'HISTORY_VERIFIED',rows:[]});
  if(path.endsWith('/phase1-inventory')&&p.action==='RECEIPTS'&&location.search.includes('qa166'))
   return Response.json({state:'RECEIPTS_VERIFIED',rows:[{operatorId:'QA166',recordedAt:'2026-10-24',batch:'LOT-176',serial:'',locationId:'BIN1',requestId:'RECEIPT-A',result:{
@@ -342,6 +342,10 @@ try{
  await send('Page.navigate',{url:base+'/masters/direct'});await wait(()=>has('Master records'),'SUPPLIER_MASTER_RETURN');await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Suppliers').click()");await wait(()=>has('Fixture Contact'),'SUPPLIER_CONTACT_LIST');await run("Array.from(document.querySelectorAll('tr')).find(r=>r.innerText.includes('HF147-SUP')).querySelector('button').click()");await wait(()=>has('Edit supplier'),'SUPPLIER_EDIT');assert.equal(await run("Array.from(document.querySelectorAll('label')).find(l=>l.textContent==='Email address').querySelector('input').value"),'fixture@example.invalid');await run("(()=>{const i=Array.from(document.querySelectorAll('label')).find(l=>l.textContent==='Mobile number').querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'8888888888');i.dispatchEvent(new Event('input',{bubbles:true}));})()");await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Save').click()");await wait(()=>has('8888888888'),'SUPPLIER_EDIT_SAVED');console.log('HF162_SUPPLIER_CONTACT_UI=PASS; inline create, directory and edit readback');
  // Re-open actual generated files. Spreadsheet rows must carry the current edit and the employer scope.
  const {readDirectImportMatrix}=await import('../../lib/hft/masters/p3-xlsx-transfer.ts');
+ const verifyExport=async expr=>{
+  const result=await run("(async()=>{const make=URL.createObjectURL,press=HTMLAnchorElement.prototype.click;let blob,filename;try{URL.createObjectURL=b=>{blob=b;return make.call(URL,b)};HTMLAnchorElement.prototype.click=function(){filename=this.download};("+expr+").click();for(let i=0;!blob&&i<150;i++)await new Promise(r=>setTimeout(r,20));window.__testBook=blob;return [filename,...new Uint8Array(await blob.slice(0,2).arrayBuffer())]}finally{URL.createObjectURL=make;HTMLAnchorElement.prototype.click=press}})()");
+  assert.match(result[0],/\.xlsx$/);assert.deepEqual(result.slice(1),[80,75]);
+ };
  const exportedPage=async caption=>{
   await wait(()=>has(caption),'EXCEL_BUTTON_'+caption);
   const bytes=await run("(async()=>{const make=URL.createObjectURL,press=HTMLAnchorElement.prototype.click;let blob;try{URL.createObjectURL=b=>{blob=b;return make.call(URL,b)};HTMLAnchorElement.prototype.click=function(){};Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(caption)+").click();return Array.from(new Uint8Array(await blob.arrayBuffer()))}finally{URL.createObjectURL=make;HTMLAnchorElement.prototype.click=press}})()");
@@ -372,10 +376,18 @@ try{
  assert.equal(await run("document.querySelector('[aria-label=\"Stock unit\"]').value"),'Nos');
  const misTab=label=>run("Array.from(document.querySelectorAll('[data-mis-board] button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");
  await run("document.querySelector('[aria-label=\"Inspect Available Nos\"]').click()");
- await wait(()=>has('36 matches'),'MIS_STOCK_READ');
- await run("(()=>{const input=document.querySelector('dialog input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'FIXTURE-32');input.dispatchEvent(new Event('input',{bubbles:true}))})()");
- await wait(async()=>await has('1 match')&&run("document.querySelector('dialog tbody').textContent.includes('FIXTURE-32')"),'MIS_FILTER_DETAIL');
- await run("Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent==='Reset filters').click()");await wait(()=>has('36 matches'),'MIS_RESET');
+ await wait(()=>has('536 matches'),'MIS_STOCK_READ');
+ const exportDetail199=async expected=>{
+  await verifyExport("Array.from(document.querySelectorAll('dialog footer button')).find(b=>b.textContent.startsWith('Excel'))");
+  const n=await run("(async()=>{const xml=await window.__testBook.text();return [xml.split('<row ').length-1,xml.includes('FIXTURE-532')]})()");
+  assert.deepEqual(n,[expected+1,true]);
+ };
+ await exportDetail199(536);
+ await run("(()=>{const input=document.querySelector('dialog input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'FIXTURE-532');input.dispatchEvent(new Event('input',{bubbles:true}))})()");
+ await wait(async()=>await has('1 match')&&run("document.querySelector('dialog tbody').textContent.includes('FIXTURE-532')"),'MIS_FILTER_DETAIL');
+ await exportDetail199(1);
+ console.log('HF199 MIS detail export PASS 536 rows and 1 filtered row');
+ await run("Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent==='Reset filters').click()");await wait(()=>has('536 matches'),'MIS_RESET');
  await run("Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent==='Close').click()");
  await misTab('Register');await wait(()=>has('Traceability records'),'MIS_REGISTER');
  await misTab('Numbers');await wait(()=>has('Coverage'),'MIS_NUMBERS');assert.equal(await run(dashboardFits),true);
@@ -391,10 +403,6 @@ try{
   }
  }
  await misTab('Overview');
- const verifyExport=async expr=>{
-  const result=await run("(async()=>{const make=URL.createObjectURL,press=HTMLAnchorElement.prototype.click;let blob,filename;try{URL.createObjectURL=b=>{blob=b;return make.call(URL,b)};HTMLAnchorElement.prototype.click=function(){filename=this.download};("+expr+").click();for(let i=0;!blob&&i<150;i++)await new Promise(r=>setTimeout(r,20));window.__testBook=blob;return [filename,...new Uint8Array(await blob.slice(0,2).arrayBuffer())]}finally{URL.createObjectURL=make;HTMLAnchorElement.prototype.click=press}})()");
-  assert.match(result[0],/\.xlsx$/);assert.deepEqual(result.slice(1),[80,75]);
- };
  await verifyExport('document.querySelector(\'[aria-label="Export MIS to Excel"]\')');
  console.log('HF166_MIS_EXCEL_AND_LAYOUT=PASS');
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
