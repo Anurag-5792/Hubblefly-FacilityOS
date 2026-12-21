@@ -155,7 +155,13 @@ export default function DirectPlanning({initialArea='MIS',sfgOnly=false,initialR
  <div className={checking&&scope?.planning&&!pending?reviewStyles.frame:s.stack} data-bom-review={checking&&scope?.planning&&!pending?'active':undefined}><div hidden={checking&&message.startsWith('Review a workbook')} className={s.notice} role="status"  aria-live="polite">{message} {!ctx&&message.startsWith("Sign in")&&<Link href="/">Open sign-in</Link>}</div>
  {pending&&<section className="panel"><p>Original operation: {pending.requestId}</p><button disabled={busy} type="button" onClick={()=>void reconcile()}>Confirm original result</button></section>}
  {ctx&&scope&&<>
- {dir&&!checking&&<SummaryCards label="Planning summary" cards={[{label:'Drone models',value:dir.models.length},{label:'BOM revisions',value:displayedRevisions.length},{label:'Active revisions',value:displayedRevisions.filter(r=>r.active).length},{label:'Active drone BOMs',value:catalog?catalog.models.length:'—',note:catalog?'Effective model catalogue':'Load Material demand to verify'}]}/>}
+ {dir&&!checking&&<SummaryCards label="Planning summary" cards={demand&&catalog?[
+  {label:'Effective drone BOMs',value:catalog.models.length,note:'Active model catalogue'},
+  {label:'Models selected',value:catalog.models.filter(m=>!!planned[m.id]).length,note:'Current plan'},
+  {label:'Component lines',value:report?.grossLeaf.length??'—',note:'Calculated requirements'},
+  {label:'Component shortages',value:report?report.grossLeaf.filter(r=>Number(r.shortage)>0).length:'—',note:'Lines below demand',critical:!!report?.grossLeaf.some(r=>Number(r.shortage)>0)},
+  {label:'Assembly shortages',value:report?report.assemblies.filter(r=>Number(r.shortage)>0).length:'—',note:'Separate from components'}
+ ]:[{label:'Drone models',value:dir.models.length},{label:'BOM revisions',value:displayedRevisions.length},{label:'Active revisions',value:displayedRevisions.filter(r=>r.active).length},{label:'Active drone BOMs',value:catalog?catalog.models.length:'—',note:catalog?'Effective model catalogue':'Load Material demand to verify'}]}/>}
  <section className={checking?reviewStyles.nav:"panel"}><div className={s.actions}>
  {!sfgOnly&&<button type="button" disabled={disabled} onClick={()=>setArea('MIS')}>← Back to MIS</button>}
  <label>Warehouse{warehouseSelector}</label><button disabled={disabled} type="button" onClick={()=>setRefresh(x=>x+1)}>Refresh</button>
