@@ -73,4 +73,5 @@ jobs:
         with:
           node-version: 22.23.4
       - run: npm ci --no-audit --no-fund
+      - run: npm run build
       - run: python3 tests/postgres/hf194_stores_fixture.py
