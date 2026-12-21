@@ -15,12 +15,13 @@ verify=r"""
         worker=subprocess.run(["node","--experimental-strip-types",str(ROOT/"tests/postgres/hf194_stores_worker.mjs")],input=json.dumps({"db":DB,"oid":oid,"socket":socket_dir}),text=True,capture_output=True,cwd=ROOT,timeout=160)
         print(worker.stdout,flush=True)
         if worker.returncode:raise RuntimeError(worker.stderr[-4000:])
-        for table,n in [('stock_command',11),('stock_entry',22),('stock_command_seal',11),('stock_command_outcome',11),('audit_outbox',11)]:
+        for table,n in [('stock_command',12),('stock_entry',24),('stock_command_seal',12),('stock_command_outcome',12),('audit_outbox',12)]:
             assert q("SELECT count(*) FROM hft."+table).stdout.strip()==str(n),table
         assert q("SELECT count(*) FROM (SELECT command_id FROM hft.stock_entry GROUP BY 1 HAVING count(*)<>2 OR sum(qty_delta_micro)<>0) x").stdout.strip()=="0"
         assert q("SELECT count(*) FROM hft.employee_custody WHERE issued_micro=returned_micro AND issued_micro=3000000").stdout.strip()=="1"
         assert q("SELECT count(*) FROM hft.stock_account WHERE batch_key='LOT-194' AND account_kind='AVAILABLE' AND condition='GOOD' AND ((location_key='BIN1' AND qty_micro=3000000) OR (location_key='BIN2' AND qty_micro=2000000))").stdout.strip()=="2"
-        print("HF194 PASS: 11 sealed commands, 22 balanced entries across native and mounted flows",flush=True)
+        print("HF194 PASS: 12 sealed commands, 24 balanced entries across native and mounted flows",flush=True)
         return
 """
 exec(compile(setup+verify+base.read_text()[base.read_text().rindex("'''"):],str(base),"exec"),{"__file__":str(base),"__name__":"__main__"})
+
