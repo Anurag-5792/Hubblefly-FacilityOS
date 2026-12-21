@@ -280,7 +280,7 @@ try{
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Items').click()");
  await wait(()=>has('Synthetic tracked item'),'MASTER_ITEMS');
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Add item').click()");
- await wait(()=>run("document.activeElement?.id==='master-record-editor'"),'MASTER_EDITOR_FOCUS');
+ await wait(()=>run("document.activeElement?.id==='master-record-editor'&&!!document.activeElement.closest('dialog:modal')"),'MASTER_EDITOR_FOCUS');
  assert.deepEqual(await run(navPaths),menu);
  await run("Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Cancel').click()");
  await send('Page.navigate',{url:base+'/stores/direct?view=balances'});
@@ -293,6 +293,21 @@ try{
  assert.equal(await run("document.querySelector('#facilityos-sidebar').getBoundingClientRect().top"),railTop);
  assert.equal(await run("document.querySelector('#workspace-main header').getBoundingClientRect().top"),headerTop);
  assert.equal(await run('window.scrollY'),0);
+ for(const action of ['Issue','Transfer','Count']){
+  const trigger="Array.from(document.querySelectorAll('tbody button')).filter(b=>b.innerText==="+JSON.stringify(action)+"&&!b.disabled).at(-1)";
+  const before=await run("document.querySelector('#workspace-main').scrollTop");
+  await run("(()=>{const b="+trigger+";b.focus({preventScroll:true});b.click()})()");
+  await wait(()=>run("!!document.querySelector('dialog:modal #inventory-operation-editor')"),'MODAL_'+action);
+  assert.equal(await run("document.querySelector('#workspace-main').scrollTop"),before);
+  if(action==='Issue'){
+   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  }else await run("document.querySelector('dialog:modal button[aria-label=\"Close dialog\"]').click()");
+  await wait(()=>run("!document.querySelector('dialog:modal')"),'CLOSE_'+action);
+  assert.equal(await run("document.querySelector('#workspace-main').scrollTop"),before);
+  assert.equal(await run("document.activeElement==="+trigger),true);
+ }
+ console.log('HF196_ROW_ACTIONS=PASS; modal focus, escape, close and list position');
  await run("document.querySelector('#workspace-main').scrollTop=0;Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Operation history').click()");
  await wait(()=>has('No recorded operations in this view'),'HISTORY_EMPTY');
  assert.deepEqual(await run(navPaths),menu);
