@@ -129,6 +129,12 @@ export default function GovernedMasters(){
  if(readOnly)return <CatalogWorkspace governed/>;
  return <WorkspaceShell session={access} title="Governed masters" section={'Masters / '+titles[kind]} description="Work with canonical item descriptions and supplier records. Independent approval and stock controls remain enforced." active="/masters/governed" links={accountNavigation(!!access?.scopes.some(x=>x.permissions.includes('roles.read')),access?.masterReadEnabled===true&&!!access.registrationWarehouses.length,access?.employeeMasterEnabled===true,true)}
  actions={access?<button className={s.primary} disabled={disabled||!canCreate} onClick={()=>{clearDetail();setEditor({...fresh});}}>Add {label}</button>:undefined}>
+ {access&&!rows&&<SummaryCards label="Directory scope" cards={[
+  {label:'Company',value:access.legalEntityId,note:access.siteId},
+  {label:'Warehouse',value:warehouse||'Select scope'},
+  {label:'Review queue loaded',value:queue?.length??'—',note:'Current authorized scope'},
+  {label:'Unconfirmed request',value:pending?'Check status':'None',critical:!!pending}
+ ]}/>}
  {access&&rows&&<SummaryCards label="Governed master search summary" cards={[
   {label:'Records returned',value:rows.length,note:'Current search result'},
   {label:'My requests loaded',value:requests?.length??'—'},
