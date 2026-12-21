@@ -6,7 +6,7 @@ import {receiptReview} from '../../../lib/hft/stores/operations-review';
 import {existingPurchases,nextMissing,purchaseChecks,purchaseKey,purchaseWorkbook,sourceCount,type SavedPurchase} from '../../../lib/hft/stores/purchase-review';
 import {downloadBookBytes,downloadWorkbook} from '../../masters/direct/workbook-download';
 import {useEffect,useRef,useState} from 'react';
-import {formatQuantity} from '../../../lib/hft/domain/quantity';
+import {formatQuantity,parseQuantity} from '../../../lib/hft/domain/quantity';
 import s from '../../administration.module.css';
 import {EmptyRows,type ListState} from '../../operational-ui';
 import {InvoiceIntake,SourceFacts} from '../invoice-intake';
@@ -103,7 +103,12 @@ export default function ReceivingWorkspace({finder,scope,items,locations,supplie
  }
  async function saveReceipt(){if(!line||!review?.ok||!canReceive||disabled||photoBusy||!evidence.date)return;if(await write('RECEIVE',line.code,{...delivery,invoiceLineId:line.invoiceLineId,productVersion:line.productVersion,uom:line.uom,movementDetails:JSON.stringify({...evidence,reference:evidence.reference||delivery.physicalReceiptId})})){closeReceipt();setAfter('');}}
  return <div className={s.stack}> 
- {listState==='ready'&&<SummaryCards label="Procurement and receiving page summary" cards={[
+ {listState==='ready'&&<SummaryCards label="Procurement and receiving page summary" cards={mode==='RECEIVE'&&line?[
+  {label:'Invoice balance',value:amount(line.remainingMicro)+' '+line.uom,note:line.code},
+  {label:'QC accepted',value:review?.ok?delivery.quantity+' '+line.uom:'—',note:'Preview before posting'},
+  {label:'QC rejected',value:review?.ok?formatQuantity(parseQuantity(delivery.deliveredQuantity)-parseQuantity(delivery.quantity))+' '+line.uom:'—',note:'Excluded from stock'},
+  {label:'Remaining after QC',value:review?.ok?formatQuantity(BigInt(line.remainingMicro)-parseQuantity(delivery.quantity))+' '+line.uom:'—',note:'Invoice line preview'}
+ ]:[
   {label:'Invoices on page',value:new Set(rows.map(r=>r.invoiceId)).size,note:more?'More matching lines available':'Current filtered page'},
   {label:'Invoice lines on page',value:rows.length},{label:'Lines awaiting receipt on page',value:rows.filter(r=>BigInt(r.remainingMicro)>0n).length},{label:'Fully received lines on page',value:rows.filter(r=>BigInt(r.remainingMicro)===0n).length}
  ]}/>}
