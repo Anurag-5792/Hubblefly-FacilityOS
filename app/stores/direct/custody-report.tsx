@@ -37,7 +37,7 @@ export default function CustodyReport({scope,close,show}:{scope:CustodyScope;clo
  const people=new Set(waiting.map(x=>JSON.stringify([x.issue.result.employeeHomeEntity,x.issue.result.employeeId])));
  const problems=(data?.rows??[]).filter(x=>x.notes.length).length;
  return <dialog className={css.panel} ref={dialog} aria-label="Employee custody statement" onCancel={close}>
-  <header><div><small>STORES · SINGAPORE TEST</small><h2>Employee custody statement</h2>
+  <header><div><small>STORES · WAREHOUSE REPORT</small><h2>Employee custody statement</h2>
    <p>{hostEntity} / {hostSite} / {hostWarehouse} {data&&' · '+data.at+' IST'}</p></div>
    <button type="button" onClick={()=>setLoad(v=>v+1)}>Refresh</button><button type="button" onClick={close}>Close statement</button></header>
   {error&&<p role="alert">{error}</p>}
