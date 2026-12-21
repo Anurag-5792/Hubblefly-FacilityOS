@@ -20,12 +20,12 @@ type Item={code:string;description:string|null;productVersion:string;uom:string;
 type Location={locationId:string;parentId:string|null};
 type Supplier={code:string;name:string};
 type InvoiceLine={invoiceLineId:string;invoiceId:string;supplierId:string;supplierName:string;invoiceNumber:string;invoiceDate:string;status:string;lineNumber:number;code:string;productVersion:string;uom:string;tracking:string;orderedMicro:string;receivedMicro:string;remainingMicro:string};
-type Props={finder:boolean;scope:Scope;items:Item[];locations:Location[];suppliers:Supplier[];refresh:number;disabled:boolean;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;onSearchItems:(query:string)=>void;onSupplierCreated:(supplier:Supplier)=>void;initialItem?:string;initialQr?:string;startInward?:boolean};
+type Props={initialQueue?:boolean;finder:boolean;scope:Scope;items:Item[];locations:Location[];suppliers:Supplier[];refresh:number;disabled:boolean;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;onSearchItems:(query:string)=>void;onSupplierCreated:(supplier:Supplier)=>void;initialItem?:string;initialQr?:string;startInward?:boolean};
 const key=(x:Item)=>JSON.stringify([x.code,x.productVersion]);
 const amount=(v:string)=>{try{return formatQuantity(BigInt(v));}catch{return '—';}};
 const emptyInvoice={itemKey:'',supplierId:'',invoiceNumber:'',invoiceDate:'',lineNumber:'1',quantity:''};
 const emptyDelivery={physicalReceiptId:'',locationId:'',deliveredQuantity:'',quantity:'',batch:'',serial:'',qcNote:''};
-export default function ReceivingWorkspace({finder,scope,items,locations,suppliers,refresh,disabled,write,onSearchItems,onSupplierCreated,initialItem='',initialQr='',startInward=false}:Props){
+export default function ReceivingWorkspace({initialQueue=false,finder,scope,items,locations,suppliers,refresh,disabled,write,onSearchItems,onSupplierCreated,initialItem='',initialQr='',startInward=false}:Props){
  const [report,setReport]=useState(false);
  const [listState,setListState]=useState<ListState>('loading');
  const [rows,setRows]=useState<InvoiceLine[]>([]),[filter,setFilter]=useState(initialItem.slice(0,80)),[query,setQuery]=useState(initialItem.slice(0,80)),[after,setAfter]=useState(''),[more,setMore]=useState(false),[message,setMessage]=useState('Loading invoice lines…');
@@ -37,9 +37,35 @@ export default function ReceivingWorkspace({finder,scope,items,locations,supplie
  const {legalEntityId,siteId,warehouseId}=scope;
  const canCreateSupplier=scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE'].includes(r));
  const canProcure=scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE','PROCUREMENT'].includes(r)),canReceive=scope.roles.some(r=>['OWNER_ADMIN','STORES_IN_CHARGE','STORES_OPERATOR'].includes(r));
- useEffect(()=>{const c=new AbortController();setRows([]);setMore(false);setListState('loading');setMessage('Loading invoice lines…');
-  fetch('/api/hft/phase1-inventory',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'INVOICES',hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId,query,after}),signal:c.signal}).then(async r=>{const v=await r.json();if(!r.ok||v.state!=='INVOICES_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Invoice lines unavailable.');if(!c.signal.aborted){setRows(v.rows.slice(0,100));setMore(v.rows.length>100);setListState('ready');setMessage(v.rows.length?'Invoice lines loaded.':'No matching invoices.');}}).catch(e=>{if(!c.signal.aborted){setListState('error');setMessage(e.message);}});return()=>c.abort();
- },[legalEntityId,siteId,warehouseId,query,after,refresh]);
+ const [awaiting,setAwaiting]=useState(initialQueue);
+ useEffect(()=>{
+  const c=new AbortController();
+  setRows([]);setMore(false);setListState('loading');setMessage('Loading invoice lines…');
+  async function load(){
+   const matches:InvoiceLine[]=[];
+   let cursor=after;
+   for(let page=0;page<100;page++){
+    const response=await fetch('/api/hft/phase1-inventory',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'INVOICES',hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId,query,after:cursor}),signal:c.signal});
+    const v=await response.json();
+    if(!response.ok||v.state!=='INVOICES_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error();
+    if(!awaiting)return v.rows as InvoiceLine[];
+    for(const x of v.rows.slice(0,100) as InvoiceLine[]){
+     if(!x.invoiceLineId||x.invoiceLineId<=cursor||!/^\d+$/.test(x.remainingMicro))throw Error();
+     cursor=x.invoiceLineId;
+     if(x.status==='VERIFIED'&&BigInt(x.remainingMicro)>0n)matches.push(x);
+     if(matches.length===101)return matches;
+    }
+    if(v.rows.length<=100)return matches;
+   }
+   throw Error();
+  }
+  load().then(lines=>{
+   if(c.signal.aborted)return;
+   setRows(lines.slice(0,100));setMore(lines.length>100);setListState('ready');
+   setMessage(awaiting?(lines.length?'Verified lines awaiting receipt or QC.':'No matching lines awaiting receipt or QC.'):lines.length?'Invoice lines loaded.':'No matching invoices.');
+  }).catch(()=>{if(!c.signal.aborted){setListState('error');setMessage('Invoice lines unavailable. Check access or narrow the search.');}});
+  return()=>c.abort();
+ },[legalEntityId,siteId,warehouseId,query,after,refresh,awaiting]);
  const [purchase,setPurchase]=useState<Reading|null>(null),[verified,setVerified]=useState(false);
  const [pendingScan,setPendingScan]=useState(false),[retry,recheck]=useState(0),[note,setNote]=useState('');
  const [history,setHistory]=useState<{key:string;lines:SavedPurchase[];error:string}|null>(null);
@@ -114,12 +140,13 @@ export default function ReceivingWorkspace({finder,scope,items,locations,supplie
   {label:'Invoices on page',value:new Set(rows.map(r=>r.invoiceId)).size,note:more?'More matching lines available':'Current filtered page'},
   {label:'Invoice lines on page',value:rows.length},{label:'Lines awaiting receipt on page',value:rows.filter(r=>BigInt(r.remainingMicro)>0n).length},{label:'Fully received lines on page',value:rows.filter(r=>BigInt(r.remainingMicro)===0n).length}
  ]}/>}
- <h3>Manual inward / supplier receipts</h3><p>Use an actual supplier invoice or delivery reference, then record delivered and QC-accepted quantities. Returns from employee custody and transfers have their own operations. Complete an item's initial opening admission before its first routine stock movement. Other untouched items can still be migrated.</p><p>Register actual invoice lines, then record the delivered and QC-accepted quantities against each line. Rejected quantities do not enter available stock. No separate approval is required.</p>
+ <h3>{awaiting?'Goods receipts · Pending GRN / QC':'Manual inward / supplier receipts'}</h3>
+ <div className={s.actions} role="group" aria-label="Invoice line filter">{[true,false].map(flag=><button type="button" key={String(flag)} className={flag===awaiting?s.primary:s.secondary} aria-pressed={flag===awaiting} disabled={disabled} onClick={()=>{setAfter('');setAwaiting(flag);}}>{flag?'Awaiting receipt / QC':'All invoice lines'}</button>)}</div><p>Use an actual supplier invoice or delivery reference, then record delivered and QC-accepted quantities. Returns from employee custody and transfers have their own operations. Complete an item's initial opening admission before its first routine stock movement. Other untouched items can still be migrated.</p><p>Register actual invoice lines, then record the delivered and QC-accepted quantities against each line. Rejected quantities do not enter available stock. No separate approval is required.</p>
  {report&&<ReceiptReport key={JSON.stringify([legalEntityId,siteId,warehouseId,refresh])} scope={{hostEntity:legalEntityId,hostSite:siteId,hostWarehouse:warehouseId}} close={()=>setReport(false)}
-  show={v=>{setReport(false);setQuery(v.slice(0,80));setFilter(v.slice(0,80));setAfter('');}}/>}
+  show={v=>{setReport(false);setAwaiting(false);setQuery(v.slice(0,80));setFilter(v.slice(0,80));setAfter('');}}/>}
  <div className={s.actions}>{mode==='LIST'&&<button type="button" disabled={disabled} onClick={()=>setReport(true)}>Reconcile invoices / GRN / QC</button>}{canProcure&&<button type="button" className={s.primary} disabled={disabled} onClick={()=>{const matches=items.filter(x=>x.code===initialItem);if(matches.length===1)setInvoice(v=>({...v,itemKey:key(matches[0])}));setMode('ADD');}}>Register invoice line</button>}</div>
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();setQuery(filter.trim());setAfter('');}}><label>Invoice, supplier or item<input value={filter} maxLength={80} onChange={e=>setFilter(e.target.value)}/></label><button>Search</button></form>
- <p role="status">{message}</p>{!!rows.length&&listState==="ready"&&<button type="button" disabled={disabled} onClick={exportLines}>Export invoice lines on this page</button>}<div className={s.tableWrap}><table><thead><tr><th>Invoice / line</th><th>Supplier</th><th>Item / version</th><th>Ordered</th><th>Accepted</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{!rows.length&&<EmptyRows columns={7} state={listState} title="No supplier invoices in this view" description="Register a genuine invoice line when supplier and item masters are available."/>}{rows.map(x=><tr key={x.invoiceLineId}><td>{x.invoiceNumber} / {x.lineNumber}<br/>{x.invoiceDate}</td><td>{x.supplierName} ({x.supplierId})</td><td>{x.code} / {x.productVersion}</td><td>{amount(x.orderedMicro)} {x.uom}</td><td>{amount(x.receivedMicro)}</td><td>{amount(x.remainingMicro)}</td><td>{canReceive&&x.status==='VERIFIED'&&<button type="button" disabled={disabled||x.remainingMicro==='0'} onClick={()=>chooseReceipt(x)}>Record GRN / QC</button>}</td></tr>)}</tbody></table></div>{more&&<button type="button" onClick={()=>setAfter(rows[rows.length-1].invoiceLineId)}>Next page</button>}{after&&<button type="button" onClick={()=>setAfter('')}>First page</button>}
+ <p role="status">{message}</p>{!!rows.length&&listState==="ready"&&<button type="button" disabled={disabled} onClick={exportLines}>Export invoice lines on this page</button>}<div className={s.tableWrap}><table><thead><tr><th>Invoice / line</th><th>Supplier</th><th>Item / version</th><th>Ordered</th><th>Accepted</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{!rows.length&&<EmptyRows columns={7} state={listState} title={awaiting?'No pending lines in this view':'No supplier invoices in this view'} description={awaiting?'Use All invoice lines to see completed receipts, or register a supplier invoice.':'Register a genuine invoice line when supplier and item masters are available.'}/>}{rows.map(x=><tr key={x.invoiceLineId}><td>{x.invoiceNumber} / {x.lineNumber}<br/>{x.invoiceDate}</td><td>{x.supplierName} ({x.supplierId})</td><td>{x.code} / {x.productVersion}</td><td>{amount(x.orderedMicro)} {x.uom}</td><td>{amount(x.receivedMicro)}</td><td>{amount(x.remainingMicro)}</td><td>{canReceive&&x.status==='VERIFIED'&&<button type="button" disabled={disabled||x.remainingMicro==='0'} onClick={()=>chooseReceipt(x)}>Record GRN / QC</button>}</td></tr>)}</tbody></table></div>{more&&<button type="button" onClick={()=>setAfter(rows[rows.length-1].invoiceLineId)}>Next page</button>}{after&&<button type="button" onClick={()=>setAfter('')}>First page</button>}
  {mode==='ADD'&&canProcure&&<ActionDialog title="Register actual supplier invoice line" close={closeReceipt}>
  <InvoiceIntake inward disabled={disabled} onPending={setPendingScan} onRead={async r=>fillLine(r,0)}/>
  {purchase&&<div className={intake.summary}>
@@ -134,7 +161,7 @@ export default function ReceivingWorkspace({finder,scope,items,locations,supplie
    <div className={s.actions}>
     {!!next&&next!==Number(invoice.lineNumber)&&<button type="button" disabled={disabled} onClick={()=>fillLine(purchase,next-1,true)}>Go to missing line {next}</button>}
     <button type="button" disabled={disabled} onClick={reviewExport}>Export purchase review</button>
-    {!!saved.length&&<button type="button" disabled={disabled} onClick={()=>{setQuery(invoiceNumber.slice(0,80));setFilter(invoiceNumber.slice(0,80));setAfter('');setMode('LIST');}}>Show saved invoice</button>}
+    {!!saved.length&&<button type="button" disabled={disabled} onClick={()=>{setQuery(invoiceNumber.slice(0,80));setFilter(invoiceNumber.slice(0,80));setAfter('');setAwaiting(false);setMode('LIST');}}>Show saved invoice</button>}
    </div>
   </>}
   {!!lookup&&<button type="button" disabled={disabled} onClick={()=>recheck(n=>n+1)}>Recheck saved lines</button>}
