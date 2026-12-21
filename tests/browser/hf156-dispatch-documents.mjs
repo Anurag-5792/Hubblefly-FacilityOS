@@ -928,10 +928,11 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  console.log('HF186_REPLAY_UI=PASS 105 accounts, two-page double read, matched/unknown/check, exact serial, Excel, mobile and no writes');
  for(const view of ['issue','invoices&start=inward','balances']){
   await send('Page.navigate',{url:base+'/stores/direct?view='+view+'&qa181=1'});
-  await wait(()=>dispatchButton('Find by make or rating'),'HF181_READY_'+view);
-  await activate('Find by make or rating');await wait(()=>has('Find a component'),'HF181_OPEN');
-  await setField('Make, model, part number or ratings','T Motor 40A ESC');
-  await activate('Find variants');await wait(()=>has('Fixture 2'),'HF181_VARIANTS');
+  const openFinder=view==='issue'?'Browse catalogue / search by make or rating':'Find by make or rating';
+  await wait(()=>dispatchButton(openFinder),'HF181_READY_'+view);
+  await activate(openFinder);await wait(()=>has('Find a component'),'HF181_OPEN');
+  await setField(view==='issue'?'Item code, name, make or rating':'Make, model, part number or ratings','T Motor 40A ESC');
+  await activate(view==='issue'?'Search catalogue':'Find variants');await wait(()=>has('Fixture 2'),'HF181_VARIANTS');
   assert.equal(await has('40 A')&&await has('24 V')&&await has('Inactive item'),true);
   assert.equal(await has('Use ITEM-A / V0'),false);
   const choice=view==='balances'?'Search balances for ITEM-A':'Use ITEM-A / STOCK';
