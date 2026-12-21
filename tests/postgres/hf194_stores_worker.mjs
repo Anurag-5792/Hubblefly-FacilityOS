@@ -76,4 +76,11 @@ try{
  await assert.rejects(()=>call(manager,{...move,requestId:randomUUID()}),/STALE|VERSION/);
  await assert.rejects(()=>call(manager,{...move,hostWarehouse:'WRONG-WH',requestId:randomUUID()}),/HF133_SCOPE_DENIED/);
  console.log('HF194 transfer, stale version, invalid warehouse OK');
+ const {exerciseStores}=await import('./hf194_ui.mjs');
+ await exerciseStores({manager,call,admin});
+ const ui=(await balances(manager)).filter(x=>x.batch==='UILOT');
+ assert.equal(ui.find(a=>a.bucket==='CUSTODY').quantityMicro,'1000000');
+ assert.equal(ui.find(a=>a.locationId==='BIN1'&&a.bucket==='AVAILABLE').quantityMicro,'1000000');
+ assert.equal(ui.find(a=>a.locationId==='BIN2'&&a.bucket==='AVAILABLE').quantityMicro,'2000000');
+ console.log('HF194 UI readback PASS: 1 custody and 1 + 2 free');
 }finally{await pool.end();await adminPool.end();await identity.end();}
