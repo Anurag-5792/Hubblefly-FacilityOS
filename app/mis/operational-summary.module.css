@@ -126,3 +126,19 @@
 
 .kpi>section{margin-bottom:0}.kpi{min-width:0}.kpi>section>button{min-height:70px;padding:8px 12px;text-align:left}.kpi>section>button strong{font-size:clamp(16px,1.8cqw,23px)}.kpi>section>button small{font-size:11px}.links{flex-wrap:wrap}
 @container board (max-width:680px){.board{height:auto;min-height:600px;grid-template-rows:auto auto auto minmax(230px,1fr) auto}.kpi>section{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.legend>div,.columns>div,.barRow,.fact{position:relative}
+.board button.hit{position:absolute;inset:0;width:100%;height:100%;z-index:2;border-radius:6px;background:transparent}
+.board button.hit:is(:hover,:focus-visible){background:#5caaf21a;box-shadow:inset 0 0 0 1px #659fcd;outline-offset:-2px}
+.board .ring button.hit{border-radius:50%}
+.detail{box-sizing:border-box;color:#183450;background:#fff;width:min(1140px,96vw);max-width:96vw;padding:20px;border:0;border-radius:16px;box-shadow:0 24px 80px #0d243945;font:14px/1.45 system-ui;font-variant-numeric:tabular-nums;max-height:92dvh;overflow:auto}
+.detail::backdrop{background:#10283f9c}
+.detail header,.detail footer,.filters{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.detail header{justify-content:space-between}.detail h2{margin:0;font-size:21px}.detail small{color:#567085}
+.filters{padding:14px 0}.detail :is(button,input,select){border:1px solid #cad8e6;background:#fff;color:inherit;border-radius:7px;padding:8px 10px;font:inherit;max-width:100%;width:auto;min-height:36px}
+.detail button{cursor:pointer;background:#edf5ff;color:#174e87;font-weight:600}.detail button:hover{background:#d6eaff}.detail button:disabled{opacity:.48;cursor:default}
+.detail footer{justify-content:flex-end}.detail a{margin-right:auto;color:#135aa3}
+.scroll{max-height:50dvh;overflow:auto;margin:12px 0;border:1px solid #dce6ef;border-radius:9px}
+.scroll table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}.scroll :is(th,td){padding:9px 12px;border-bottom:1px solid #e8eff6;white-space:nowrap}
+.scroll th{position:sticky;top:0;background:#eaf2fa}.scroll tr:hover{background:#f2f8fd}
+@media(max-width:600px){.detail{padding:12px}.detail header>div{flex:1}.detail :is(input,select,button){font-size:13px;padding:6px}.detail footer{gap:6px}.scroll{max-height:39dvh}}
