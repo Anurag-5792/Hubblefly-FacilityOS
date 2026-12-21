@@ -47,3 +47,29 @@ test('HF181 battery search retains chemistry, voltage, capacity and continuous a
  const fields=Object.fromEntries(specifications(r.items[0]));
  assert.deepEqual([fields.Chemistry,fields.Capacity,fields['Nominal voltage'],fields['Continuous C-rating'],fields['Burst C-rating']],['LiPo','16000 mAh','22.2 V','8 C','12 C']);
 });
+
+test('UAT-020 outward browsing reaches every page and rechecks an item beyond the first 100',async()=>{
+ const rows=Array.from({length:205},(_,i)=>({...esc,code:'PART-'+(1000+i)}));
+ const calls:string[]=[];
+ const browse:ReadItems=async(api,body)=>{
+  const p=body as {query:string;after:string};
+  assert.equal(api,'phase1-direct');
+  assert.deepEqual(body,{action:'LIST',kind:'ITEM',hostEntity:'H',hostSite:'S',hostWarehouse:'W',query:'',after:p.after});
+  calls.push(p.after);
+  return directory(rows.filter(r=>r.code>p.after).slice(0,101));
+ };
+ const first=await findItems(browse,scope,'','',signal,true);
+ const second=await findItems(browse,scope,'',first.next,signal,true);
+ const last=await findItems(browse,scope,'',second.next,signal,true);
+ assert.deepEqual(calls,['','PART-1099','PART-1199']);
+ assert.equal(last.next,'');
+ assert.deepEqual([...first.items,...second.items,...last.items].map(r=>r.code),rows.map(r=>r.code));
+ const target={...stock,code:rows[100].code};
+ const verify:ReadItems=async(api,body)=>{
+  assert.equal((body as {query:string}).query,target.code);
+  return api==='phase1-direct'?directory([rows[100]]):catalogue([target]);
+ };
+ assert.deepEqual(await checkSelection(verify,scope,second.items[0],'V2',signal),target);
+ await assert.rejects(findItems(browse,scope,'','',signal),/Enter a code/);
+ await assert.rejects(findItems(async()=>({state:'DENIED'}),scope,'','',signal,true));
+});

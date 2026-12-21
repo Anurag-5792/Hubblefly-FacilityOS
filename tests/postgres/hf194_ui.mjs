@@ -59,7 +59,11 @@ try{
  await input('Supplier code','HF194-UI');await input('Supplier name','Fixture Parts Limited');await click('Save supplier and select');await saved('CREATE');
  await input('Invoice / actual','UI-194');await input('Invoice date','2026-12-01');await input('Item / version','HF133-BATCH / V1');await input('Invoice quantity','5');await click('Save invoice line');await saved('INVOICE_LINE');
  await input('Actual delivery reference','UI-DEL');await input('Storage position','BIN1');await input('Batch number','UILOT');await input('Actually delivered','5');await input('QC accepted','4');await input('Actual QC observation','One damaged unit excluded');await click('Record QC and post accepted stock');await saved('RECEIVE');
- await click('Manual Outward');await input('Item / active version','HF133-BATCH / V1');await input('Available stock source','UILOT');
+ await click('Manual Outward');
+ await click('Browse catalogue / search by make or rating');await click('Show all items');
+ await wait(()=>run("document.querySelector('dialog[aria-labelledby=variant-title]')?.innerText.includes('Next matches')"),'Outward catalogue');
+ await input('Item code, name, make or rating','HF133-BATCH');await click('Search catalogue');
+ await click('Use HF133-BATCH / V1');await input('Available stock source','UILOT');
  await click('Issue by name');await input('Full name','Fixture Name');await input('Quantity','2');await input('Purpose','Fixture purpose');await click('Post material issue');await saved('ISSUE');
  await click('Employee custody / returns');await click('Return');await input('Returned quantity','3');await input('Actual inspection observation','Undamaged');assert.equal(await run("[...document.querySelectorAll('button')].find(b=>b.innerText==='Post return').disabled"),true);
  await input('Returned quantity','1');await click('Post return');await saved('RETURN');

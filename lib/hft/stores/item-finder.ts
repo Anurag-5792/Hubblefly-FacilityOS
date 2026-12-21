@@ -9,9 +9,9 @@ export const changed='The item or version changed. Search again and check its sp
 const invalid='Incomplete item directory. Refresh the search.';
 const present=(x:unknown):x is string=>typeof x==='string'&&!!x.trim()&&!/[\x00-\x1f\x7f]/.test(x);
 const scopeFields=(s:ItemScope)=>({hostEntity:s.legalEntityId,hostSite:s.siteId,hostWarehouse:s.warehouseId});
-export async function findItems(read:ReadItems,scope:ItemScope,query:string,after:string,signal:AbortSignal){
+export async function findItems(read:ReadItems,scope:ItemScope,query:string,after:string,signal:AbortSignal,allowBrowse=false){
  const q=query.trim();
- if(!present(q)||q.length>80)throw Error('Enter a code, name, make, model or rating.');
+ if((!present(q)&&!(allowBrowse&&q===''))||q.length>80)throw Error('Enter a code, name, make, model or rating.');
  signal.throwIfAborted();
  const data=await read('phase1-direct',{action:'LIST',kind:'ITEM',...scopeFields(scope),query:q,after},signal) as {state:string;kind:string;rows:Result[]};
  signal.throwIfAborted();

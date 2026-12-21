@@ -11,13 +11,13 @@ const read:ReadItems=async(api,body,signal)=>{
  if(!r.ok)throw Error('Item lookup unavailable. Check your session and warehouse access.');
  return r.json();
 };
-type Props={scope:ItemScope;initial:string;disabled:boolean;choose:(item:StockItem)=>void;balances?:boolean};
+type Props={scope:ItemScope;initial:string;disabled:boolean;choose:(item:StockItem)=>void;balances?:boolean;allowBrowse?:boolean};
 export default function ItemFinder(props:Props){
  const [open,setOpen]=useState(false);
- return <><button type="button" disabled={props.disabled} onClick={()=>setOpen(true)}>Find by make or rating</button>
+ return <><button type="button" disabled={props.disabled} onClick={()=>setOpen(true)}>{props.allowBrowse?'Browse catalogue / search by make or rating':'Find by make or rating'}</button>
   {open&&!props.disabled&&<Finder {...props} close={()=>setOpen(false)}/>}</>;
 }
-function Finder({scope,initial,choose,close,balances}:Props&{close:()=>void}){
+function Finder({scope,initial,choose,close,balances,allowBrowse}:Props&{close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),work=useRef<AbortController|null>(null);
  const [query,setQuery]=useState(initial),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [results,setResults]=useState<Awaited<ReturnType<typeof findItems>>|null>(null),[previous,setPrevious]=useState<string[]>([]);
@@ -33,7 +33,7 @@ function Finder({scope,initial,choose,close,balances}:Props&{close:()=>void}){
  function search(history:string[]=[]){
   setPage(0);setResults(null);
   void run(async sig=>{
-   const result=await findItems(read,scope,query,history.at(-1)??'',sig);
+   const result=await findItems(read,scope,query,history.at(-1)??'',sig,allowBrowse);
    if(!sig.aborted){setResults(result);setPrevious(history);}
   });
  }
@@ -61,9 +61,9 @@ function Finder({scope,initial,choose,close,balances}:Props&{close:()=>void}){
  return <dialog ref={dialog} className={css.panel} aria-labelledby="variant-title" onCancel={close}>
   <header><div><h2 id="variant-title">Find a component</h2><p>{scope.legalEntityId} / {scope.siteId} / {scope.warehouseId}</p></div>
    <button type="button" onClick={close}>Close finder</button></header>
-  <form className={css.filters} onSubmit={e=>{e.preventDefault();if(!busy&&query.trim())search();}}>
-   <label>Make, model, part number or ratings<input autoComplete="off" maxLength={80} placeholder="T Motor 40A ESC" value={query} disabled={busy} onChange={e=>{setQuery(e.target.value);setResults(null);setError('');}}/></label>
-   <button type="submit" className={s.primary} disabled={busy||!query.trim()}>Find variants</button>
+  <form className={css.filters} onSubmit={e=>{e.preventDefault();if(!busy&&(allowBrowse||query.trim()))search();}}>
+   <label>{allowBrowse?'Item code, name, make or rating (leave blank for all)':'Make, model, part number or ratings'}<input autoComplete="off" maxLength={80} placeholder="T Motor 40A ESC" value={query} disabled={busy} onChange={e=>{setQuery(e.target.value);setResults(null);setError('');}}/></label>
+   <button type="submit" className={s.primary} disabled={busy||(!allowBrowse&&!query.trim())}>{allowBrowse?(query.trim()?'Search catalogue':'Show all items'):'Find variants'}</button>
   </form>
   <p>Compare up to three codes. Check the exact version and unit. Directory quantities combine versions. Stores checks stock again before issue.</p>
   {error&&<p role="alert">{error}</p>}
@@ -73,6 +73,11 @@ function Finder({scope,initial,choose,close,balances}:Props&{close:()=>void}){
    <div className={f.grid}>{compare.map(r=>card(r,true))}</div></>}
   {results&&<>
    {!results.items.length?<p role="status">No matching components in this catalogue.</p>:<div className={f.grid}>{results.items.slice(page*6,page*6+6).map(r=>card(r,false))}</div>}
+   {allowBrowse&&(previous.length>0||results.next)&&<footer>
+    <button type="button" disabled={busy||!previous.length} onClick={()=>search(previous.slice(0,-1))}>Previous 100</button>
+    <span>Items {previous.length*100+1}–{previous.length*100+results.items.length}</span>
+    <button type="button" disabled={busy||!results.next} onClick={()=>search([...previous,results.next])}>Next 100</button>
+   </footer>}
    <footer><button type="button" disabled={busy||!page&&!previous.length} onClick={()=>page?setPage(page-1):search(previous.slice(0,-1))}>Previous matches</button>
     <span>{results.items.length?previous.length*100+page*6+1:0}–{previous.length*100+Math.min(page*6+6,results.items.length)} {results.next?'· More matches':''}</span>
     <button type="button" disabled={busy||(page+1)*6>=results.items.length&&!results.next} onClick={()=>((page+1)*6<results.items.length)?setPage(page+1):search([...previous,results.next])}>Next matches</button>

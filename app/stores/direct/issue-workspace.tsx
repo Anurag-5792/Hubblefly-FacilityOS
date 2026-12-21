@@ -74,7 +74,8 @@ export default function IssueWorkspace({finder,scope,items,recipients,refresh,di
  <h2>Issue Material / SFG</h2>
  <p>Posting deducts available stock immediately and records who received it.</p>
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();search(query);}}><label>Find item or SFG<input maxLength={80} value={query} disabled={blocked} onChange={e=>setQuery(e.target.value)} placeholder="Item code or description"/></label><button type="submit" disabled={blocked}>Find item / SFG</button><button type="button" disabled={blocked} onClick={()=>search('SFG-')}>Show SFGs</button></form>
- {finder&&<ItemFinder scope={scope} initial={query} disabled={blocked||photoBusy} choose={i=>{
+ {items.length===100&&<p role="status">Quick selection shows the first 100 matches. {finder?'Browse the catalogue for more items or narrow your search.':'Narrow your search by item code or description.'}</p>}
+ {finder&&<ItemFinder allowBrowse scope={scope} initial={query} disabled={blocked||photoBusy} choose={i=>{
   initialApplied.current=true;search(i.code);setEmployee('');setPurpose('');setWorkOrder('');setSelection(itemKey(i));
  }}/>}
  <form className={s.form} onSubmit={e=>{e.preventDefault();void submit();}}>
