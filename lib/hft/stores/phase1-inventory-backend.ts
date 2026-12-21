@@ -124,7 +124,8 @@ export async function admitInventoryCatalog(c:RoleSqlClient,e:Env,target:{db:str
   const p=expected[String(v.name)];
   const digest=typeof v.body==='string'?createHash('sha256').update(v.body).digest('hex'):'';
   const named=v.name===ns+'.dispatch_v1'&&digest==='c93760a49b04403d9d5a66390827eeb5f75e045aeafe1039c91a0d3796aaaa20';
-  if(!p||(!named&&digest!==p.sha256)||v.args!==p.args||v.definer!==p.definer||v.volatility!=='v'||(p.scoped&&JSON.stringify(v.config)!=='["search_path=pg_catalog, pg_temp"]')||(String(v.name).startsWith(ns+'.')&&v.owner!==owner))throw Error('HF133_FUNCTION_PIN_DENIED:'+String(v.name));
+  const operational=v.name===ns+'.fulfil_v1'&&digest==='26b88952b45a54910af10d5321591e8028875aac95d0dd15dd46d6b6c6430ce6';
+  if(!p||(!operational&&!named&&digest!==p.sha256)||v.args!==p.args||v.definer!==p.definer||v.volatility!=='v'||(p.scoped&&JSON.stringify(v.config)!=='["search_path=pg_catalog, pg_temp"]')||(String(v.name).startsWith(ns+'.')&&v.owner!==owner))throw Error('HF133_FUNCTION_PIN_DENIED:'+String(v.name));
  }
  
  for(const [relation,name,fn,type,always] of triggers){
@@ -149,6 +150,7 @@ export async function executeInventoryOnPool(pool:RoleSqlPool,a:Session,p:Invent
    const v=r.rows[0]?.value;if(r.rows.length!==1||!v||typeof v!=='object')throw Error('HF133_RESULT_DENIED');
    if(!reading&&(v.state!=='COMMITTED'||v.requestId!==q.requestId||v.action!==q.action||v.code!==q.code||v.kind!=='INVENTORY'))throw Error('HF133_RESULT_DENIED');
    if(a.exp<=Date.now()/1000)throw Error('HF133_SESSION_DENIED');
+   if(q.action==='SHIP'&&!/^HFTD\/\d{4}\/\d{6}$/.test(String(v.reference)))throw Error('HF198_NOT_READY');
    if(!reading){committing=true;commitStarted=true;}
    await c.query('COMMIT');begun=false;if(reading)reuse=await cleanReadConnection(c,pid);return v;
   }catch(err){if(begun&&!commitStarted)try{await c.query('ROLLBACK');}catch{/* discarded */}throw err;}
@@ -170,3 +172,4 @@ export async function phase1Inventory(req:Request,e:Env,p:InventoryCommand){
  const pool=warmPgPool('inventory',{host:e.HFT_ROLE_PG_HOST,port:5432,database:e.HFT_ROLE_PG_DATABASE,user:login,password:pwd,ssl:{rejectUnauthorized:true,servername:e.HFT_ROLE_PG_HOST,ca:e.HFT_ROLE_PG_CA_PEM,minVersion:'TLSv1.2'},max:1,connectionTimeoutMillis:4000,statement_timeout:12000,allowExitOnIdle:true});
  return executeInventoryOnPool(pool,a,p,async c=>{assertVerifiedLiveTls(c,e.HFT_ROLE_PG_HOST!,5432);await admitInventoryCatalog(c,e,{db:e.HFT_ROLE_PG_DATABASE!,oid:'16397',provider:true});});
 }
+
