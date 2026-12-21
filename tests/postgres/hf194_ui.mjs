@@ -74,7 +74,16 @@ try{
  for(const [path,action] of Object.entries(targets)){
   assert.ok(links.includes(path),path+' missing in '+JSON.stringify(links));
   readbacks.length=0;
-  await send('Page.navigate',{url:base+path});
+  const route=await fetch(base+path,{redirect:'manual'});
+  let destination=path;
+  if(route.status===307){
+   const target=new URL(route.headers.get('location'),base);
+   assert.ok(['127.0.0.1','localhost'].includes(target.hostname)&&target.port===String(PORT));
+   assert.equal(target.pathname,'/stores/direct');
+   // Keep the same fixture origin for the browser's intercepted account requests.
+   destination=target.pathname+target.search;
+  }else assert.equal(route.status,200);
+  await send('Page.navigate',{url:base+destination});
   await wait(()=>readbacks.includes(action)&&run("document.querySelector('main')!==null && document.body.innerText.includes('Synthetic Manager')"),path+' '+action,9000);
   if(path==='/stores/dispatch'){
    await click('Enter from paper');
