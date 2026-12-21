@@ -355,11 +355,14 @@ try{
  await run("document.querySelector('[aria-label=\"Inspect Available Nos\"]').click()");
  await wait(()=>has('36 matches'),'MIS_STOCK_READ');
  await run("(()=>{const input=document.querySelector('dialog input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'FIXTURE-32');input.dispatchEvent(new Event('input',{bubbles:true}))})()");
- await wait(async()=>await has('1 matches')&&run("document.querySelector('dialog tbody').textContent.includes('FIXTURE-32')"),'MIS_FILTER_DETAIL');
+ await wait(async()=>await has('1 match')&&run("document.querySelector('dialog tbody').textContent.includes('FIXTURE-32')"),'MIS_FILTER_DETAIL');
  await run("Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent==='Reset filters').click()");await wait(()=>has('36 matches'),'MIS_RESET');
  await run("Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent==='Close').click()");
  await misTab('Register');await wait(()=>has('Traceability records'),'MIS_REGISTER');
  await misTab('Numbers');await wait(()=>has('Coverage'),'MIS_NUMBERS');assert.equal(await run(dashboardFits),true);
+ await run("document.querySelector('[aria-label=\"Inspect Opening Rows\"]').click()");
+ await wait(()=>run("!!document.querySelector('dialog a[href*=OPENING]')"),'MIS_REGISTER_FILTER');
+ await run("document.querySelector('dialog header button').click()");
  await misTab('Charts');await misTab('Overview');await wait(()=>has('Posted stock'),'MIS_RESTORED');
  for(const tab of ['Overview','Stock','Activity','Register','Planning']){
   await misTab(tab);
