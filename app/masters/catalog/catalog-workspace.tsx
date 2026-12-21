@@ -1,11 +1,12 @@
 'use client';
 import {scheduleSessionExpiry} from '../../session-expiry';
+import Link from 'next/link';
 import SummaryCards from '../../summary-cards';
 import {useEffect,useState} from 'react';
 import {WorkspaceShell,accountNavigation} from '../../workspace-shell';
 import styles from '../../administration.module.css';
 import type {MasterReadKind,MasterReadResult} from '../../../lib/hft/live/master-read-contract.ts';
-type Access={registrationWarehouses:string[];expiresAt:number;masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean};
+type Access={phase1DirectEnabled?:boolean;registrationWarehouses:string[];expiresAt:number;masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean};
 const titles:Record<MasterReadKind,string>={ITEM:'Item Master',LOCATION:'Location Master',SUPPLIER:'Supplier Master'};
 async function request(path:string,body:unknown,signal:AbortSignal){
  const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
@@ -44,7 +45,7 @@ export function CatalogWorkspace({governed=false}:{governed?:boolean}){
   {label:'Warehouse',value:result.warehouseId},{label:'Company',value:result.legalEntityId}
  ]}/>}
  <div className={styles.notice} role="status" aria-live="polite">{status} {!access&&<a href="/employee/account">Open employee account</a>}</div>
- {governed&&<div className={styles.notice}><strong>Read-only access</strong><p>Create, edit, approval and activation are not available until the governed write gateway is activated. The lists below use the existing verified canonical reader.</p></div>}
+ {access&&<div className={styles.notice}><strong>Read-only access</strong><p>Use this catalogue for lookup. {access.phase1DirectEnabled&&result&&<Link href={'/masters/direct?directory='+kind+'&scope='+encodeURIComponent(JSON.stringify([result.legalEntityId,result.siteId,result.warehouseId]))}>Manage {kind==='ITEM'?'items':kind==='LOCATION'?'locations':'suppliers'} in Master data</Link>}</p></div>}
  {access&&<section className="panel"><div className={styles.actions}>{(['ITEM','LOCATION','SUPPLIER'] as const).filter(k=>!governed||k!=='LOCATION').map(k=><button key={k} type="button" className={k===kind?styles.primary:styles.secondary} aria-pressed={k===kind} onClick={()=>{if(k!==kind){clearSelection();setKind(k);}}}>{titles[k]}</button>)}</div>
  <h2>{titles[kind]}</h2><p>Read only. {kind==='LOCATION'?'Warehouse-scoped locations; rack grouping does not certify posting destinations.':'Entity-level master records under the selected authorized warehouse scope.'}</p>
  <form className={styles.form+' '+styles.formRow} onSubmit={e=>{e.preventDefault();setResult(null);setAfter('');setRecordId('');setSearch(query.trim());setRefresh(v=>v+1);}}>
