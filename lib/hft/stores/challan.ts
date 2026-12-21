@@ -34,6 +34,7 @@ export function freightPaise(d:DispatchDocument){
  return fixed(d.freight,2);
 }
 export function challanCheck(d:DispatchDocument):string{
+ if(/^HFTD\//i.test(d.documentNumber.trim()))return 'HFTD is reserved for issued delivery challans.';
  if(/^TDC\//i.test(d.documentNumber.trim()))return 'TDC is reserved for generated test challans.';
  if(d.documentType==='ISSUE_CHALLAN')return 'Create a challan from a locked outward invoice.';
  if(d.documentType!=='TAX_INVOICE')return '';
@@ -62,13 +63,14 @@ export function verifiedChallan(record:RecordInfo,code:string,scope:{legalEntity
   record.state!=='DISPATCHED'||!record.stockChanged||!record.releaseId||
   c.releaseId!==record.releaseId||c.code!==code||c.revision!==String(record.revision)||!c.issuer||!c.employer||
   c.entity!==scope.legalEntityId||c.site!==scope.siteId||c.warehouse!==scope.warehouseId||
-  !/^TDC\/\d{4}\/\d{6}$/.test(c.number)||!/^20\d\d-\d\d-\d\d$/.test(c.date)||
+  !/^(?:TDC|HFTD)\/\d{4}\/\d{6}$/.test(c.number)||!/^20\d\d-\d\d-\d\d$/.test(c.date)||
   !p?.length||!matchesShipment(d.lines,p)||challanCheck(d))return null;
  const date=new Date(c.date+'T00:00:00Z');
  if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==c.date)return null;
  const fy=date.getUTCFullYear()-(date.getUTCMonth()<3?1:0);
- if(!c.number.startsWith('TDC/'+String(fy).slice(-2)+String(fy+1).slice(-2)+'/')||c.number.endsWith('/000000'))return null;
+ if(!c.number.slice(c.number.indexOf('/')+1).startsWith(String(fy).slice(-2)+String(fy+1).slice(-2)+'/')||c.number.endsWith('/000000'))return null;
  if(!p[0].challan||Object.keys(c).some(k=>p[0].challan?.[k as keyof IssuedChallan]!==c[k as keyof IssuedChallan])||
    p.some(l=>l.reference!==c.number||l.revision!==c.revision||l.groupRequestId!==c.releaseId))return null;
  return c;
 }
+
