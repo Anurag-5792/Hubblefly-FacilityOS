@@ -87,7 +87,7 @@ export default function WayPanel({row,scope,busy,canPost,close,save,reload}:Prop
   }catch(e){setError((e as Error).message);}
  }
  return <dialog className={css.panel} ref={dlg} aria-label="E-way bill" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
-  <header><div><small>DISPATCH · SINGAPORE TEST</small><h2>E-way bill</h2></div>
+  <header><div><small>DISPATCH · EXTERNAL BILL / TEST JSON</small><h2>E-way bill</h2></div>
    <button type="button" onClick={close} disabled={busy}>Close</button></header>
   <section className={css.meta}><b>{d.documentNumber} · {d.documentDate}</b>
    {r.trialOwner&&d.documentNumber.startsWith('TEST-')&&<small>Test invoice lock · {r.invoice?.lockId}</small>}
@@ -200,3 +200,4 @@ function WayHistory({current:x,row,save,busy,canPost}:Pick<Props,'row'|'save'|'b
   </>}
  </div>;
 }
+
