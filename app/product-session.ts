@@ -1,9 +1,11 @@
 /** Presentation context only. All protected operations recheck server authority. */
 export type SharedOperationalScope={legalEntityId:string;siteId:string;warehouseId:string;role:string;roles?:string[]};
 export type ProductContext={employeeId:string;fullName?:string;email?:string;legalEntityId:string;siteId:string;expiresAt:number;registrationWarehouses:string[];scopes:{warehouseId:string;permissions:string[]}[];masterReadEnabled?:boolean;employeeMasterEnabled?:boolean;governedMastersEnabled?:boolean;qrMediaEnabled?:boolean;grnWorkflowAvailable?:boolean;stockReadEnabled?:boolean;employeeCountEnabled?:boolean;manufacturingVersionsEnabled?:boolean;phase1DirectEnabled?:boolean;phase1InventoryEnabled?:boolean;planningReadEnabled?:boolean;sharedScopes?:SharedOperationalScope[];sharedScopeState?:'VERIFIED'|'UNAVAILABLE'|'NOT_ENABLED';state?:string};
+export class WorkspaceDenied extends Error {constructor(){super('Access denied. Check your warehouse assignment with the administrator.');}}
 async function fetchProductContext():Promise<ProductContext|null>{
  const r=await fetch('/api/hft/employee-account',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CONTEXT'})});
- if(r.status===401||r.status===403)return null;
+ if(r.status===401)return null;
+ if(r.status===403)throw new WorkspaceDenied();
  if(!r.ok)throw Error('Workspace unavailable');
  const a=await r.json() as ProductContext;
  if(!a||typeof a.employeeId!=='string'||typeof a.legalEntityId!=='string'||typeof a.siteId!=='string'||!Number.isFinite(a.expiresAt)||a.expiresAt<=Date.now()/1000||!Array.isArray(a.registrationWarehouses)||!Array.isArray(a.scopes)||a.scopes.some(s=>typeof s.warehouseId!=='string'||!Array.isArray(s.permissions)))throw Error('Workspace unavailable');
@@ -20,10 +22,10 @@ async function fetchProductContext():Promise<ProductContext|null>{
  return a;
 }
 let contextFlight:Promise<ProductContext|null>|undefined;
-export async function loadProductContext(signal?:AbortSignal):Promise<ProductContext|null>{
+export async function loadProductContext(signal?:AbortSignal,distinguishDenied=false):Promise<ProductContext|null>{
  if(signal?.aborted)throw new DOMException('Aborted','AbortError');
  if(!contextFlight){const p=fetchProductContext();contextFlight=p;void p.finally(()=>{if(contextFlight===p)contextFlight=undefined;}).catch(()=>{});}
- const result=await contextFlight;if(signal?.aborted)throw new DOMException('Aborted','AbortError');return result;
+ const result=await contextFlight.catch(e=>{if(!distinguishDenied&&e instanceof WorkspaceDenied)return null;throw e;});if(signal?.aborted)throw new DOMException('Aborted','AbortError');return result;
 }
 export const permits=(a:ProductContext,p:string)=>a.scopes.some(s=>s.permissions.includes(p));
 export function canOpenModule(a:ProductContext,path:string){
@@ -55,3 +57,4 @@ export function inventoryActionScope(a:ProductContext,action:'inward'|'outward'|
  const scopes=[...a.registrationWarehouses.map(own),...a.scopes.filter(s=>action==='inward'?s.permissions.some(p=>['stores.receive','procurement.manage'].includes(p)):action==='outward'?s.permissions.includes('stores.issue'):s.permissions.some(p=>['planning.read','stores.transfer'].includes(p))).map(s=>own(s.warehouseId)),...(a.sharedScopes??[]).filter(s=>(s.roles??[s.role]).some(r=>(action==='inward'?['STORES_IN_CHARGE','STORES_OPERATOR','PROCUREMENT']:action==='outward'?['STORES_IN_CHARGE','STORES_OPERATOR']:['STORES_IN_CHARGE','PLANNING_VIEWER']).includes(r))).map(s=>({legalEntityId:s.legalEntityId,siteId:s.siteId,warehouseId:s.warehouseId}))];
  return (preferred?scopes.find(s=>s.legalEntityId===preferred.legalEntityId&&s.siteId===preferred.siteId&&s.warehouseId===preferred.warehouseId):scopes[0])??null;
 }
+
