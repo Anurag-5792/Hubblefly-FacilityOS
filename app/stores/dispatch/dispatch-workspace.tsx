@@ -1,4 +1,5 @@
 'use client';
+import {ActionDialog} from '../../action-dialog';
 import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards from '../../summary-cards';
 import {challanCheck,type InvoiceLink,type IssuedChallan} from '../../../lib/hft/stores/challan';
@@ -69,8 +70,8 @@ export default function DispatchWorkspace(){
  useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{showReport(false);setWay(null);setReview(null);setCtx(null);setScopes([]);setRows([]);setEditor(null);setCapture(null);setChecked(false);setItems([]);setMessage('Session expired. Sign in again.');});},[ctx]);
  useEffect(()=>{if(!he||!hs||!hw)return;const c=new AbortController();setRows([]);setMore(false);setFocus(false);setWay(null);setMessage('Loading document preparations…');post('/api/hft/phase1-direct',{action:'DISPATCH_DRAFT_LIST',hostEntity:he,hostSite:hs,hostWarehouse:hw,query:filter,offset:String(offset)},c.signal).then(v=>{if(c.signal.aborted)return;if(v.state!=='DISPATCH_DRAFTS_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Document list unavailable.');setCanPost(v.canPost===true);setRows(v.rows.slice(0,100));setMore(v.rows.length>100);setMessage('Only the final stock issue deducts inventory. Search by invoice or challan number.');}).catch(()=>{if(!c.signal.aborted)setMessage('Dispatch documents unavailable or access denied.');});return()=>c.abort();},[he,hs,hw,filter,offset,refresh]);
  useEffect(()=>{if(!he||!hs||!hw)return;const c=new AbortController();setItems([]);post('/api/hft/phase1-inventory',{action:'CATALOG',hostEntity:he,hostSite:hs,hostWarehouse:hw,query:itemSearch},c.signal).then(v=>{if(!c.signal.aborted&&v.state==='CATALOG_VERIFIED'&&Array.isArray(v.items))setItems(v.items.slice(0,100));}).catch(()=>{if(!c.signal.aborted)setMessage('Item lookup unavailable.');});return()=>c.abort();},[he,hs,hw,itemSearch]);
- const formRef=useRef<HTMLElement>(null),editing=!!editor;
- useEffect(()=>{if(editing)formRef.current?.scrollIntoView({block:'start'});},[editing]);
+ const editing=!!editor;
+
  async function lookup(r:Reading){
   if(!params||!ctx||!canPost||lock.current)throw Error('Refresh the dispatch register.');
   const f=r.facts;
@@ -259,7 +260,7 @@ export default function DispatchWorkspace(){
   {review.record.state==='DRAFT'&&<p className={css.note}>Check names, addresses, transport and all invoice lines. Locking freezes this revision for one full dispatch. It does not deduct stock.</p>}
   <div className={s.actions}>{canPost&&review.record.state==='DRAFT'&&<button disabled={disabled} className={s.primary} onClick={()=>advance(review,'LOCK_INVOICE')}>Lock invoice</button>}<button onClick={()=>setReview(null)}>Close</button></div>
  </dialog>}
- {editor&&<section ref={formRef} className={'panel '+s.editPanel}><h2>Outward tax invoice draft</h2>
+ {editor&&<ActionDialog title="Outward tax invoice draft" busy={busy} close={()=>{setEditor(null);setCapture(null);setChecked(false);}}>
  {capture&&<SourceFacts reading={capture.reading}/>}
  <p className={css.note}>Enter invoice and transport details once. The challan will use the locked invoice. Enter GSTIN or UIN for registered parties. Use a zero rate for an applicable zero tax amount.</p><form className={s.form} onSubmit={e=>{e.preventDefault();void save();}}><div className={css.fields}>
  {(Object.keys(documentFields) as DraftField[]).filter(k=>k!=='documentType').map(k=>{
@@ -279,7 +280,7 @@ export default function DispatchWorkspace(){
   <label><input type="checkbox" disabled={disabled} checked={checked} onChange={e=>setChecked(e.target.checked)}/>I checked the parties, items, units and total against the original Accounts invoice.</label>
  </div>}
  <div role="status">{message}</div>
- <div className={s.actions}><button type="button" disabled={disabled||editor.document.lines.length>=12} onClick={()=>setEditor(e=>e?{...e,document:{...e.document,lines:[...e.document.lines,{...emptyDispatchLine(),taxDetails:'IGST::0'}]}}:null)}>Add document line</button><button className={s.primary} disabled={disabled||!!capture&&(!checked||!!sourceCheck(capture.file,editor.document))}>Save invoice draft</button><button type="button" disabled={busy} onClick={()=>{setEditor(null);setCapture(null);setChecked(false);}}>Cancel</button></div></form></section>}
+ <div className={s.actions}><button type="button" disabled={disabled||editor.document.lines.length>=12} onClick={()=>setEditor(e=>e?{...e,document:{...e.document,lines:[...e.document.lines,{...emptyDispatchLine(),taxDetails:'IGST::0'}]}}:null)}>Add document line</button><button className={s.primary} disabled={disabled||!!capture&&(!checked||!!sourceCheck(capture.file,editor.document))}>Save invoice draft</button><button type="button" disabled={busy} onClick={()=>{setEditor(null);setCapture(null);setChecked(false);}}>Cancel</button></div></form></ActionDialog>}
  <section className="panel"><h2>Stock and handover</h2><p>One locked invoice covers one full dispatch. At issue, scan or type each serial and choose the actual batch and bin for other tracked items. Print from the posted row.</p><Link href="/stores/issue">Internal material issue</Link> · <Link href="/stores/direct">Inventory & Stores</Link></section></>}
  </div></WorkspaceShell>;
 }
