@@ -46,6 +46,7 @@ export function middleware(request:NextRequest){
   const directView=directStoresAlias(path);
   if(directView&&['GET','HEAD'].includes(request.method)&&phase1InventoryProfileAdmitted(process.env)){
    const target=new URL('/stores/direct',request.url);target.searchParams.set('view',directView);
+   if(path==='/stores/grn')target.searchParams.set('queue','qc');
    const redirect=NextResponse.redirect(target,307);redirect.headers.set('Cache-Control','no-store');return redirect;
   }
   if(employeeLoginPathAdmitted(path,request.method,process.env))return NextResponse.next();
