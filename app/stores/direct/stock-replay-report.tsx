@@ -30,7 +30,7 @@ function ReplayDialog({scope,read,close}:Omit<Props,'disabled'>&{close:()=>void}
  const download=()=>{if(!data)return;try{downloadBookBytes('HFT-Stock-replay-'+hostWarehouse+'-'+data.at.slice(0,10),replayWorkbook(data.audit,rows,scope,data.at,filter,all.length));}
   catch{setError('No replay evidence matched this selection.');}};
  return <dialog className={css.panel} ref={dialog} aria-labelledby="replay-title" onCancel={close} style={{overflowWrap:'anywhere'}}>
-  <header><div><small>STORES · SINGAPORE TEST</small><h2 id="replay-title">Stock replay integrity</h2><p>{hostEntity} / {hostSite} / {hostWarehouse}{data&&' · '+data.at.replace('T',' ')+' IST'}</p></div>
+  <header><div><small>STORES · WAREHOUSE REPORT</small><h2 id="replay-title">Stock replay integrity</h2><p>{hostEntity} / {hostSite} / {hostWarehouse}{data&&' · '+data.at.replace('T',' ')+' IST'}</p></div>
    <button type="button" onClick={()=>reload(x=>x+1)}>Refresh</button><button type="button" onClick={close}>Close audit</button></header>
   {!data&&!error&&<p role="status">Reading all posted balances and movement history twice…</p>}{error&&<p role="alert">{error}</p>}
   {audit&&<>
