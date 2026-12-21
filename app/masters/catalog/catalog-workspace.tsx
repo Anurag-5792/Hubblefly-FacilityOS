@@ -36,6 +36,9 @@ export function CatalogWorkspace({governed=false}:{governed?:boolean}){
  },[access,warehouse,kind,search,after,recordId,refresh]);
  function clearSelection(){setQuery('');setSearch('');setAfter('');setRecordId('');setResult(null);}
  return <WorkspaceShell session={access} title={governed?"Governed masters":"Master data"} section="Masters / Canonical records" description="Read and search actual admitted master records. No inventory balance or posting authority is inferred." active={governed?"/masters/governed":"/masters/catalog"} links={accountNavigation(!!access,true,!!access,!!access)}>
+ {access&&!result&&<SummaryCards label="Catalogue scope" cards={[
+  {label:'Directory',value:titles[kind]},{label:'Warehouse',value:warehouse||'—'},{label:'Authorized warehouses',value:access.registrationWarehouses.length}
+ ]}/>}
  {access&&result&&<SummaryCards label="Verified catalogue page summary" cards={[
   {label:'Current records',value:result.rows.length,note:result.nextAfter?'More matching records available':'Current filtered page'},
   {label:'Warehouse',value:result.warehouseId},{label:'Company',value:result.legalEntityId}
