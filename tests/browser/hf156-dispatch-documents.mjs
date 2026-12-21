@@ -78,6 +78,7 @@ const mock='('+(()=>{
   return Response.json({state:p.action==='REPRINT'?'LABEL_REPRINTED':'LABEL_RESOLVED',kind:'SERIAL',code,legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.warehouseId,fields:{itemCode:'ITEM-A',productVersion:'STOCK',uom:'Nos',controlType:'BATCH_SERIAL',batchNo:'QR-LOT',serialNo:'QR-SERIAL'},stockChanged:false,qrDataUrl:window.__fixtureQR[code.slice(-1)]});
  }
  if(path.endsWith('/qr-media')&&p.action==='ISSUE_LABEL'){return Response.json({state:'LABEL_ISSUED',kind:'ITEM',code:'HFTQ2-12345678-1234-4234-8234-123456789abc',legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.warehouseId,fields:{itemCode:p.identity.itemCode,productVersion:p.identity.productVersion,uom:'Nos',controlType:'BATCH_SERIAL'},stockChanged:false,qrDataUrl:'data:image/png;base64,iVBORw0KGgo='});}
+ if(location.search==='?auth200'&&path.endsWith('employee-account')&&!window.__restored)return Response.json({state:'UNAVAILABLE'},{status:window.__forbid?403:401});
  if(window.__deny)return Response.json({state:'UNAVAILABLE',code:'HF101_SESSION_REQUIRED'},{status:401});
  if(path.endsWith('/settings/roles')&&p.action==='BOOTSTRAP')return Response.json({state:'CONNECTED',actorEmployeeId:'OWNER-A',scopes:[{legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1'}]});
  if(location.search.includes('qa189')&&path.endsWith('/phase1-direct')){
@@ -251,7 +252,19 @@ try{
  const legacy=await fetch(base+'/login?auth=unavailable',{redirect:'manual'});
  assert.equal(legacy.status,307);assert.equal(new URL(legacy.headers.get('location'),base).pathname,'/');
  assert.equal(new URL(legacy.headers.get('location'),base).searchParams.get('auth'),'unavailable');
- const mockScript=await send('Page.addScriptToEvaluateOnNewDocument',{source:mock});await send('Page.reload');
+ const mockScript=await send('Page.addScriptToEvaluateOnNewDocument',{source:mock});
+ for(const path of ['/stores/direct','/stores/dispatch']){
+  await send('Page.navigate',{url:base+path+'?auth200'});
+  await wait(()=>has('Your session is missing or expired.'),'HF200_EXPIRED');
+  const retry200="Array.from(document.querySelectorAll('button')).find(x=>x.innerText==='Retry access check').click()";
+  await run("window.__forbid=true;"+retry200);
+  await wait(()=>has('Access denied. Check your warehouse assignment'),'HF200_DENIED');
+  assert.equal(await run("window.__calls.some(c=>c.action!=='CONTEXT')"),false);
+  await run("window.__restored=true;"+retry200);
+  await wait(()=>has('Synthetic Owner'),'HF200_RESTORED');
+ }
+ console.log('HF200 expired, denied and restored sessions PASS');
+ await send('Page.navigate',{url:base+'/'});
 
  await wait(()=>has('Welcome, Synthetic Owner'),'DASHBOARD');assert.equal(await has('Applications'),true);
  assert.equal(await has('HFT-OS'),true);assert.equal(await has('FacilityOS'),false);
@@ -1054,5 +1067,6 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  console.log('HF143_HEADER_SIGNIN=PASS; signed-out dashboard header, direct Google entry, legacy login redirect, signed-in dashboard, sidebar persistence, mobile width and inherited signed-out API denial');
 }catch(e){console.error('HF143_HEADER_SIGNIN=FAIL',e);if(ws)try{console.error('SYNTHETIC_UI_STATE',await run('document.body.innerText.slice(0,1800)'));}catch{}process.exitCode=1;}
 finally{if(ws)ws.close();for(const c of [browser,server])if(c?.pid)try{process.kill(-c.pid,'SIGTERM');}catch{}await sleep(350);if(tmp)await rm(tmp,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+
 
 
