@@ -34,7 +34,7 @@ export default function DispatchReport({scope,read,openInvoice,close}:Props){
   catch(e){setError((e as Error).message.includes('LIMIT')||(e as Error).message.includes('TOO_MANY')?'Narrow the dates to export fewer rows. No partial workbook was created.':'Check the source values. No partial workbook was created.');}
  }
  return <dialog className={css.panel} ref={dialog} aria-label="Dispatch reconciliation" onCancel={close}>
-  <header><div><small>ACCOUNTS · SINGAPORE TEST</small><h2>Dispatch reconciliation</h2>
+  <header><div><small>ACCOUNTS · DISPATCH</small><h2>Dispatch reconciliation</h2>
    <p>{hostEntity} / {hostSite} / {hostWarehouse}{data&&' · '+data.now.replace('T',' ')+' IST'}</p></div>
    <button type="button" onClick={close}>Close</button></header>
   {data&&<>
@@ -92,3 +92,4 @@ export default function DispatchReport({scope,read,openInvoice,close}:Props){
   </footer>
  </dialog>;
 }
+
