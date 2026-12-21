@@ -58,6 +58,8 @@ export default function DispatchWorkspace(){
  const [way,setWay]=useState<Saved|null>(null),[focus,setFocus]=useState(false),[now,setNow]=useState(()=>istNow());
  useEffect(()=>{const t=setInterval(()=>setNow(istNow()),30000);return()=>clearInterval(t);},[]);
  const [review,setReview]=useState<Saved|null>(null);
+ const [listState,setListState]=useState<'loading'|'ready'|'failed'>('loading');
+ const [lookupState,setLookupState]=useState(''),[itemRetry,retryItems]=useState(0);
  const [canPost,setCanPost]=useState(false);
  const [ctx,setCtx]=useState<ProductContext|null>(null),[scopes,setScopes]=useState<Scope[]>([]),[selected,setSelected]=useState(''),[rows,setRows]=useState<Saved[]>([]),[items,setItems]=useState<Item[]>([]),[query,setQuery]=useState(''),[filter,setFilter]=useState(''),[offset,setOffset]=useState(0),[more,setMore]=useState(false),[refresh,setRefresh]=useState(0),[itemQuery,setItemQuery]=useState(''),[itemSearch,setItemSearch]=useState(''),[editor,setEditor]=useState<{code:string;revision:number;document:DispatchDocument}|null>(null),[pending,setPending]=useState<Pending|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('Checking dispatch preparation access…');
  const lock=useRef(false),mounted=useRef(true);const scope=scopes.find(x=>key(x)===selected),he=scope?.legalEntityId,hs=scope?.siteId,hw=scope?.warehouseId;
@@ -68,9 +70,21 @@ export default function DispatchWorkspace(){
    if(!list.length)throw Error('No authorized dispatch scope.');if(!c.signal.aborted){setCtx(a);setScopes(list);setSelected(key(list[0]));}
   }).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{mounted.current=false;c.abort();};},[]);
  useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{showReport(false);setWay(null);setReview(null);setCtx(null);setScopes([]);setRows([]);setEditor(null);setCapture(null);setChecked(false);setItems([]);setMessage('Session expired. Sign in again.');});},[ctx]);
- useEffect(()=>{if(!he||!hs||!hw)return;const c=new AbortController();setRows([]);setMore(false);setFocus(false);setWay(null);setMessage('Loading document preparations…');post('/api/hft/phase1-direct',{action:'DISPATCH_DRAFT_LIST',hostEntity:he,hostSite:hs,hostWarehouse:hw,query:filter,offset:String(offset)},c.signal).then(v=>{if(c.signal.aborted)return;if(v.state!=='DISPATCH_DRAFTS_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Document list unavailable.');setCanPost(v.canPost===true);setRows(v.rows.slice(0,100));setMore(v.rows.length>100);setMessage('Only the final stock issue deducts inventory. Search by invoice or challan number.');}).catch(()=>{if(!c.signal.aborted)setMessage('Dispatch documents unavailable or access denied.');});return()=>c.abort();},[he,hs,hw,filter,offset,refresh]);
- useEffect(()=>{if(!he||!hs||!hw)return;const c=new AbortController();setItems([]);post('/api/hft/phase1-inventory',{action:'CATALOG',hostEntity:he,hostSite:hs,hostWarehouse:hw,query:itemSearch},c.signal).then(v=>{if(!c.signal.aborted&&v.state==='CATALOG_VERIFIED'&&Array.isArray(v.items))setItems(v.items.slice(0,100));}).catch(()=>{if(!c.signal.aborted)setMessage('Item lookup unavailable.');});return()=>c.abort();},[he,hs,hw,itemSearch]);
+ useEffect(()=>{if(!he||!hs||!hw)return;const c=new AbortController();setRows([]);setCanPost(false);setListState('loading');setMore(false);setFocus(false);setWay(null);setMessage('Loading document preparations…');post('/api/hft/phase1-direct',{action:'DISPATCH_DRAFT_LIST',hostEntity:he,hostSite:hs,hostWarehouse:hw,query:filter,offset:String(offset)},c.signal).then(v=>{if(c.signal.aborted)return;if(v.state!=='DISPATCH_DRAFTS_VERIFIED'||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Document list unavailable.');setListState('ready');setCanPost(v.canPost===true);setRows(v.rows.slice(0,100));setMore(v.rows.length>100);setMessage('Only the final stock issue deducts inventory. Search by invoice or challan number.');}).catch(()=>{if(!c.signal.aborted){setListState('failed');setMessage('Dispatch documents unavailable or access denied.');}});return()=>c.abort();},[he,hs,hw,filter,offset,refresh]);
  const editing=!!editor;
+ useEffect(()=>{
+  if(!he||!hs||!hw||!editing)return;
+  const c=new AbortController();setItems([]);setLookupState('Finding items…');
+  post('/api/hft/phase1-inventory',{action:'CATALOG',hostEntity:he,hostSite:hs,hostWarehouse:hw,query:itemSearch},c.signal).then(v=>{
+   if(c.signal.aborted)return;
+   if(v.state!=='CATALOG_VERIFIED'||!Array.isArray(v.items))throw Error('Lookup failed');
+   setItems(v.items.slice(0,100));
+   setLookupState(v.items.length>100?'First 100 matches. Refine your search.':v.items.length?v.items.length+' matching identities':'No matching items. Try a different code or name.');
+  }).catch(()=>{if(!c.signal.aborted)setLookupState('Item lookup unavailable. Select Find item to retry.');});
+  return()=>c.abort();
+ },[he,hs,hw,itemSearch,itemRetry,editing]);
+ function findItem(){setItemSearch(itemQuery.trim());retryItems(v=>v+1);}
+
 
  async function lookup(r:Reading){
   if(!params||!ctx||!canPost||lock.current)throw Error('Refresh the dispatch register.');
@@ -93,7 +107,7 @@ export default function DispatchWorkspace(){
  }
  async function readInvoice(reading:Reading,file?:Original){
   if(!file||!ctx||ctx.expiresAt*1000<=Date.now()||!canPost||lock.current||pending||editing)return;
-  setCapture({reading,file});setChecked(false);
+  setCapture({reading,file});setChecked(false);setItemQuery('');setItemSearch('');
   setMessage('Check the original and select the actual item for each line. Saving the draft attaches the original without issuing stock.');
   setEditor({code:'INV-'+crypto.randomUUID().slice(0,12).toUpperCase(),revision:0,document:reading.doc});
  }
@@ -134,13 +148,13 @@ export default function DispatchWorkspace(){
   }finally{lock.current=false;if(mounted.current)setBusy(false);}
  }
  function beginInvoice(){
-  setCapture(null);setChecked(false);
+  setCapture(null);setChecked(false);setItemQuery('');setItemSearch('');
   setMessage('Enter the outward invoice once. Select the actual batches and serials at dispatch.');
   setEditor({code:'INV-'+crypto.randomUUID().slice(0,12).toUpperCase(),revision:0,document:{...emptyDispatchDocument(),documentType:'TAX_INVOICE',movementReason:'Supply against invoice',lines:[{...emptyDispatchLine(),taxDetails:'IGST::0'}]}});
  }
  function field(k:DraftField,v:string){setChecked(false);setEditor(e=>e?{...e,document:{...e.document,[k]:v}}:null);}
  function line(i:number,p:Partial<DispatchLine>){setChecked(false);setEditor(e=>e?{...e,document:{...e.document,lines:e.document.lines.map((l,j)=>j===i?{...l,...p}:l)}}:null);}
- function edit(x:Saved){setCapture(null);setChecked(false);const {lines,...rest}=x.record.document;setEditor({code:x.code,revision:x.record.revision,document:{...rest,lines:lines.map(l=>Object.fromEntries(Object.keys(lineFields).map(k=>[k,l[k as LineField]])) as DispatchLine)}});}
+ function edit(x:Saved){setItemQuery('');setItemSearch('');setCapture(null);setChecked(false);const {lines,...rest}=x.record.document;setEditor({code:x.code,revision:x.record.revision,document:{...rest,lines:lines.map(l=>Object.fromEntries(Object.keys(lineFields).map(k=>[k,l[k as LineField]])) as DispatchLine)}});}
  async function save(){
   if(!editor||!params||pending||lock.current||!ctx||ctx.expiresAt<=Date.now()/1000)return;
   if(capture&&!checked){setMessage('Confirm the invoice against Accounts.');return;}
@@ -152,6 +166,7 @@ export default function DispatchWorkspace(){
  }
  function advance(x:Saved,transition:Change){
   if(!canPost||editing)return;
+  if(transition==='CREATE_CHALLAN'&&/^TEST-/i.test(x.record.document.documentNumber.trim())){setMessage('Test invoices cannot issue stock. Use a real invoice.');return;}
   setReview(null);void submitDocument(x.code,x.record.revision,JSON.stringify({transition}));
  }
  async function submitDocument(code:string,revision:number,payload:string){
@@ -204,11 +219,11 @@ export default function DispatchWorkspace(){
  function exportDraft(x:Saved){const d=x.record.document,keys=Object.keys(documentFields) as DraftField[];downloadWorkbook('HFT-OS-Dispatch-DRAFT-'+x.code,['Status','Reference','Revision',...keys.map(k=>titles[k]),'Separate freight (invoice)','Item name','Item code','Version','UOM','Tracking','Quantity','HSN','Taxable value','Tax details','Planned batch','Planned serial'],d.lines.map(l=>['DRAFT - NOT FOR TRANSPORT',x.code,String(x.record.revision),...keys.map(k=>d[k]),d.freight??'',l.itemName,l.itemCode,l.productVersion,l.uom,l.tracking,l.quantity,l.hsn,l.taxableValue,l.taxDetails,l.batch,l.serial]));}
  const disabled=busy||!!pending;
  return <WorkspaceShell session={ctx} title="Dispatch documents" section="Operations / Dispatch documents" description="Outward tax invoices and linked delivery challans" active="/stores/dispatch" links={accountNavigation(!!ctx?.registrationWarehouses.length)}>
- {ctx&&scope&&!rows.length&&!message.startsWith('Only the final stock issue')&&<SummaryCards label="Dispatch preparation" cards={[
+ {ctx&&scope&&listState!=='ready'&&<SummaryCards label="Dispatch preparation" cards={[
   {label:'Warehouse',value:hw,note:hs},{label:'Document',value:editor?'Editing':review?'Review':'Register'},
   {label:'Pending confirmation',value:pending?'Check status':'None',critical:!!pending}
  ]}/>}
- {ctx&&scope&&(rows.length>0||message.startsWith('Only the final stock issue'))&&<SummaryCards label="Dispatch register page summary" cards={[
+ {ctx&&scope&&listState==='ready'&&<SummaryCards label="Dispatch register page summary" cards={[
   {label:'Documents on page',value:rows.length,note:more?'More matching records available':'Current filtered page'},
   {label:'Drafts on page',value:rows.filter(r=>r.record.state==='DRAFT').length},
   {label:'Locked / challan ready on page',value:rows.filter(r=>r.record.state==='LOCKED'||r.record.state==='CHALLAN_READY').length},
@@ -228,8 +243,9 @@ export default function DispatchWorkspace(){
  <button type="button" disabled={disabled||editing} onClick={()=>showReport(true)}>Find serial / Accounts report</button>
  {canPost&&!editing&&<button type="button" disabled={disabled} onClick={beginInvoice}>Enter from paper</button>}</div>
  <div className={s.tableWrap}><table><thead><tr><th>Invoice / date</th><th>Consignee</th><th>Challan</th><th>Stage</th><th>Actions</th></tr></thead><tbody>
- {!rows.length&&<tr><td colSpan={5}>No saved invoices or dispatches in this view.</td></tr>}
- {focus&&!rows.some(x=>due(x.record,now))&&<tr><td colSpan={5}>No recorded expiries in this view.</td></tr>}
+ {listState!=='ready'&&<tr><td colSpan={5}>{listState==='loading'?'Loading invoices…':'Register unavailable. Use Search / refresh to retry.'}</td></tr>}
+ {listState==='ready'&&!rows.length&&<tr><td colSpan={5}>No saved invoices or dispatches in this view.</td></tr>}
+ {listState==='ready'&&focus&&!rows.some(x=>due(x.record,now))&&<tr><td colSpan={5}>No recorded expiries in this view.</td></tr>}
  {rows.filter(x=>!focus||due(x.record,now)).map(x=>{
   const r=x.record,d=r.document,invoice=d.documentType==='TAX_INVOICE',m=disabled||editing;
   return <tr key={x.code}><td><strong>{d.documentNumber||x.code}</strong><br/>{d.documentDate}<br/><small>{x.code} · r{r.revision}</small></td>
@@ -249,7 +265,7 @@ export default function DispatchWorkspace(){
      </>:r.state==='LOCKED'&&canPost?<button type="button" className={s.primary} disabled={m} onClick={()=>advance(x,'CREATE_CHALLAN')}>Create delivery challan</button>:
       r.state==='CHALLAN_READY'&&r.invoice&&r.challanId&&canPost&&<StockCompletion key={selected+x.code+r.revision} mode="SHIP" challan={d} invoice={r.invoice} challanId={r.challanId} scope={scope} actor={ctx.legalEntityId+'/'+ctx.employeeId} code={x.code} revision={String(r.revision)} disabled={m} onPosted={()=>{setRows([]);setRefresh(n=>n+1);}}/>}
    </div></td></tr>;
- })}</tbody></table></div>{more&&<button onClick={()=>setOffset(x=>x+100)}>Next page</button>}{offset>0&&<button onClick={()=>setOffset(0)}>First page</button>}</section>
+ })}</tbody></table></div>{more&&<button onClick={()=>setOffset(x=>x+100)}>Next page</button>}{offset>0&&<button type="button" disabled={busy} onClick={()=>setOffset(x=>Math.max(0,x-100))}>Previous page</button>}{offset>=200&&<button type="button" disabled={busy} onClick={()=>setOffset(0)}>First page</button>}</section>
  {review&&<dialog className={css.invoiceDialog} aria-label="Outward invoice" ref={el=>{if(el&&!el.open)el.showModal();}} onCancel={()=>setReview(null)}>
   <h2>Outward tax invoice · {review.record.document.documentNumber}</h2>
   <p>{review.record.invoice?'Locked revision '+review.record.invoice.revision+' · '+review.record.invoice.lockedBy+' · '+review.record.invoice.lockedAt:'Draft · r'+review.record.revision}</p>
@@ -260,7 +276,7 @@ export default function DispatchWorkspace(){
   {review.record.state==='DRAFT'&&<p className={css.note}>Check names, addresses, transport and all invoice lines. Locking freezes this revision for one full dispatch. It does not deduct stock.</p>}
   <div className={s.actions}>{canPost&&review.record.state==='DRAFT'&&<button disabled={disabled} className={s.primary} onClick={()=>advance(review,'LOCK_INVOICE')}>Lock invoice</button>}<button onClick={()=>setReview(null)}>Close</button></div>
  </dialog>}
- {editor&&<ActionDialog title="Outward tax invoice draft" busy={busy} close={()=>{setEditor(null);setCapture(null);setChecked(false);}}>
+ {editor&&<ActionDialog title="Outward tax invoice draft" busy={busy} message={message} close={()=>{setEditor(null);setCapture(null);setChecked(false);}}>
  {capture&&<SourceFacts reading={capture.reading}/>}
  <p className={css.note}>Enter invoice and transport details once. The challan will use the locked invoice. Enter GSTIN or UIN for registered parties. Use a zero rate for an applicable zero tax amount.</p><form className={s.form} onSubmit={e=>{e.preventDefault();void save();}}><div className={css.fields}>
  {(Object.keys(documentFields) as DraftField[]).filter(k=>k!=='documentType').map(k=>{
@@ -271,17 +287,18 @@ export default function DispatchWorkspace(){
      <input disabled={disabled} required={required} type={dates.includes(k)?'date':'text'} maxLength={k==='ewayBillNo'?undefined:k==='documentNumber'?16:documentFields[k]} value={editor.document[k]} onChange={e=>field(k,k.endsWith('Gstin')?e.target.value.toUpperCase():e.target.value)}/>}
     </label>;
  })}</div>
- <div className={s.commandBar}><label>Find active item or SFG<input value={itemQuery} maxLength={80} onChange={e=>setItemQuery(e.target.value)}/></label><button type="button" disabled={disabled} onClick={()=>setItemSearch(itemQuery.trim())}>Find item</button></div>
+ <div className={s.commandBar}><label>Find active item or SFG<input value={itemQuery} maxLength={80} onChange={e=>setItemQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();if(!disabled)findItem();}}}/></label><button type="button" disabled={disabled} onClick={findItem}>Find item</button><span role="status">{lookupState}</span></div>
  <label>Separate freight as printed (INR)<input inputMode="decimal" disabled={disabled} maxLength={15} value={editor.document.freight??''} onChange={e=>{const freight=e.target.value;setChecked(false);setEditor(v=>v?{...v,document:{...v.document,freight:freight||undefined}}:null);}}/></label>
- <h3>Invoice lines</h3>{editor.document.lines.map((l,i)=><div key={i} className={s.workbookPanel+' '+css.line}>{capture?.reading.lines[i]&&<p className={intake.summary}><b>Accounts · {capture.reading.lines[i].name}</b><br/>{capture.reading.lines[i].qty} {capture.reading.lines[i].unit}</p>}<label>Item name / identity<select required disabled={disabled} value={l.itemCode?JSON.stringify([l.itemCode,l.productVersion]):''} onChange={e=>{const x=items.find(x=>itemKey(x)===e.target.value);if(x)line(i,{itemCode:x.code,productVersion:x.productVersion,uom:x.uom,batch:'',serial:''});}}><option value="">Select actual active item identity</option>{l.itemCode&&!items.some(x=>itemKey(x)===JSON.stringify([l.itemCode,l.productVersion]))&&<option value={JSON.stringify([l.itemCode,l.productVersion])}>{l.itemCode} / {l.productVersion}</option>}{items.map(x=><option key={itemKey(x)} value={itemKey(x)}>{x.description} — {x.code} / {x.productVersion}</option>)}</select></label><p>UOM: {l.uom||'Select item'}</p>{(Object.keys(lineTitles) as (keyof typeof lineTitles)[]).filter(k=>!['batch','serial','taxDetails'].includes(k)).map(k=><label key={k}>{k==='taxableValue'?'Taxable line value (INR)':lineTitles[k]}{' *'}<input disabled={disabled} required value={l[k]} maxLength={lineFields[k]} onChange={e=>line(i,{[k]:e.target.value})}/></label>)}{<TaxInputs disabled={disabled} line={l} change={taxDetails=>line(i,{taxDetails})}/>}<button type="button" disabled={disabled||editor.document.lines.length===1} onClick={()=>setEditor(e=>e?{...e,document:{...e.document,lines:e.document.lines.filter((_,j)=>i!==j)}}:null)}>Remove line</button></div>)}
+ <h3>Invoice lines</h3>{editor.document.lines.map((l,i)=><div key={i} className={s.workbookPanel+' '+css.line}>{capture?.reading.lines[i]&&<p className={intake.summary}><b>Accounts · {capture.reading.lines[i].name}</b><br/>{capture.reading.lines[i].qty} {capture.reading.lines[i].unit}</p>}<label>Item name / identity<select required disabled={disabled} value={l.itemCode?JSON.stringify([l.itemCode,l.productVersion]):''} onChange={e=>{const x=items.find(x=>itemKey(x)===e.target.value);if(!e.target.value)line(i,{itemCode:'',productVersion:'',uom:'',batch:'',serial:''});else if(x)line(i,{itemCode:x.code,productVersion:x.productVersion,uom:x.uom,batch:'',serial:''});}}><option value="">Select actual active item identity</option>{l.itemCode&&!items.some(x=>itemKey(x)===JSON.stringify([l.itemCode,l.productVersion]))&&<option value={JSON.stringify([l.itemCode,l.productVersion])}>{l.itemCode} / {l.productVersion}</option>}{items.map(x=><option key={itemKey(x)} value={itemKey(x)}>{x.description} — {x.code} / {x.productVersion}</option>)}</select></label><p>UOM: {l.uom||'Select item'}</p>{(Object.keys(lineTitles) as (keyof typeof lineTitles)[]).filter(k=>!['batch','serial','taxDetails'].includes(k)).map(k=><label key={k}>{k==='taxableValue'?'Taxable line value (INR)':lineTitles[k]}{' *'}<input disabled={disabled} required value={l[k]} maxLength={lineFields[k]} onChange={e=>line(i,{[k]:e.target.value})}/></label>)}{<TaxInputs disabled={disabled} line={l} change={taxDetails=>line(i,{taxDetails})}/>}<button type="button" disabled={disabled||editor.document.lines.length===1} onClick={()=>setEditor(e=>e?{...e,document:{...e.document,lines:e.document.lines.filter((_,j)=>i!==j)}}:null)}>Remove line</button></div>)}
  {<DraftTotals doc={editor.document}/>}
  {capture&&<div className={intake.summary}>
   {sourceCheck(capture.file,editor.document)&&<p className={intake.alert}>{sourceCheck(capture.file,editor.document)}</p>}
   <label><input type="checkbox" disabled={disabled} checked={checked} onChange={e=>setChecked(e.target.checked)}/>I checked the parties, items, units and total against the original Accounts invoice.</label>
  </div>}
- <div role="status">{message}</div>
+
  <div className={s.actions}><button type="button" disabled={disabled||editor.document.lines.length>=12} onClick={()=>setEditor(e=>e?{...e,document:{...e.document,lines:[...e.document.lines,{...emptyDispatchLine(),taxDetails:'IGST::0'}]}}:null)}>Add document line</button><button className={s.primary} disabled={disabled||!!capture&&(!checked||!!sourceCheck(capture.file,editor.document))}>Save invoice draft</button><button type="button" disabled={busy} onClick={()=>{setEditor(null);setCapture(null);setChecked(false);}}>Cancel</button></div></form></ActionDialog>}
  <section className="panel"><h2>Stock and handover</h2><p>One locked invoice covers one full dispatch. At issue, scan or type each serial and choose the actual batch and bin for other tracked items. Print from the posted row.</p><Link href="/stores/issue">Internal material issue</Link> · <Link href="/stores/direct">Inventory & Stores</Link></section></>}
  </div></WorkspaceShell>;
 }
+
 
