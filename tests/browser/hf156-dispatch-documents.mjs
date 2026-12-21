@@ -113,7 +113,7 @@ const mock='('+(()=>{
  if(path.endsWith('/phase1-direct')&&p.action==='SHARE_ROLE'){sharedRoleList=JSON.parse(p.ordinaryRoles);sharedRevision++;return Response.json({state:'COMMITTED',durable:true,requestId:p.requestId,kind:'EMPLOYEE',action:p.action,code:p.code,after:{employee_id:p.code,home_entity:p.homeEntity,host_entity:p.hostEntity,host_site:p.hostSite,host_warehouse:p.hostWarehouse,active:true,ordinary_roles:sharedRoleList,revision:sharedRevision}});}
  if(path.endsWith('employee-account')&&p.action==='CONTEXT'&&sessionStorage.getItem('fixture.shared')==='1')return Response.json({state:'PENDING_ROLE',employeeId:'SHARED-A',fullName:'Synthetic Shared',email:'shared@example.invalid',legalEntityId:'FIX-HOME',siteId:'HOME',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:[],scopes:[],phase1DirectEnabled:true,phase1InventoryEnabled:true,qrMediaEnabled:true});
  if(path.endsWith('employee-account')&&p.action==='CONTEXT')return Response.json({state:'ROLE_ASSIGNED',employeeId:'OWNER-A',fullName:'Synthetic Owner',email:'owner@example.invalid',legalEntityId:'FIX111',siteId:'SITE1',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:['WH1'],scopes:[{warehouseId:'WH1',permissions:['roles.read','stock.read']}],governedMastersEnabled:false,employeeMasterEnabled:false,masterReadEnabled:true,grnWorkflowAvailable:false,stockReadEnabled:false,employeeCountEnabled:false,phase1DirectEnabled:true,phase1InventoryEnabled:true,qrMediaEnabled:false});
- if(path.endsWith('employee-account')&&p.action==='DIRECTORY'){const rows=[{employeeId:'EMP-A',fullName:'Synthetic Colleague',department:'QA',designation:'Operator',active:true,email:null,registrationStatus:'UNREGISTERED'}];return Response.json({state:'DIRECTORY_VERIFIED',employees:rows.filter(x=>x.employeeId.toLowerCase().includes(p.query.toLowerCase())||x.fullName.toLowerCase().includes(p.query.toLowerCase())),limit:30});}
+ if(path.endsWith('employee-account')&&p.action==='DIRECTORY'){const rows=[{employeeId:'CUST-00000000000000000000000000000001',fullName:'Fixture Recipient',department:'Stores custody',designation:'Recipient only',active:true,email:null,registrationStatus:'BINDING_REQUIRED'},{employeeId:'EMP-A',fullName:'Synthetic Colleague',department:'QA',designation:'Operator',active:true,email:null,registrationStatus:'UNREGISTERED'}];return Response.json({state:'DIRECTORY_VERIFIED',employees:rows.filter(x=>x.employeeId.toLowerCase().includes(p.query.toLowerCase())||x.fullName.toLowerCase().includes(p.query.toLowerCase())),limit:30});}
  if(path.endsWith('/phase1-direct')&&p.kind==='SUPPLIER'&&['CREATE','EDIT'].includes(p.action)){const rows=JSON.parse(sessionStorage.getItem('hf162.fixture.suppliers')??'[]'),previous=rows.find(x=>x.code===p.code),contact=p.supplierContact?JSON.parse(p.supplierContact):previous?.contact??{contactPerson:'',mobile:'',email:'',address:'',gstNumber:''},version=String(Number(previous?.version??0)+1);const row={code:p.code,legalName:p.legalName,active:true,version,contact};sessionStorage.setItem('hf162.fixture.suppliers',JSON.stringify([...rows.filter(x=>x.code!==p.code),row]));return Response.json({state:'COMMITTED',requestId:p.requestId,kind:p.kind,code:p.code,action:p.action,durable:true,after:{legal_entity_id:p.hostEntity,supplier_id:p.code,legal_name:p.legalName,active:true,version:Number(version),contact}});}
  if(path.endsWith('/phase1-direct')&&p.action==='OPERATIONAL_MIS')return Response.json({state:'OPERATIONAL_MIS_VERIFIED',asOf:new Date().toISOString(),scope:{legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.hostWarehouse},metrics:{activeItems:180,activeIdentities:179,suppliers:1,employees:2,availableItems:1,positiveAccounts:1,serials:0,movements:3,recentMovements:3,models:1,bomRevisions:0,bomActivations:0},stockByUom:[{uom:'Meter',availableMicro:'2000000',custodyMicro:'0',exceptionMicro:'0'},{uom:'Nos',availableMicro:'1000000',custodyMicro:'0',exceptionMicro:'0'}],movementCounts:[{kind:'OPENING',total:1,recent:1},{kind:'ISSUE',total:1,recent:1},{kind:'RETURN',total:1,recent:1}],sourceRevision:'2026-12-14T15:34:09.610Z',sourceBaselineVerified:true,sourceCounts:{Opening:777,IN:1,Out:164,'Current Stock':616,HFT:139,SERIAL_REFERENCE:9537,BATCH_REFERENCE:462,LEGACY_STICKER:9997},unresolvedCandidates:541});
  if(location.search==='?qa168'){
@@ -200,6 +200,10 @@ const mock='('+(()=>{
   return Response.json({state:'RECEIPTS_VERIFIED',rows:[{operatorId:'QA166',recordedAt:'2026-10-24',batch:'LOT-176',serial:'',locationId:'BIN1',requestId:'RECEIPT-A',result:{
    action:'RECEIVE',state:'COMMITTED',requestId:'RECEIPT-A',stockChanged:false,invoiceLineId:'12345678-1234-4234-8234-123456789abc',code:'ITEM-A',productVersion:'STOCK',uom:'Nos',
    quantityMicro:'0',deliveredMicro:'1000000',rejectedMicro:'1000000',receiptId:null,grnId:'QA-GRN-176',physicalReceiptId:'DEL-176',qcNote:'Damaged packaging'}}]});
+ if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES'&&location.search.includes('qa197')){
+  const rows=Array.from({length:103},(_,i)=>({invoiceLineId:String(i+1).padStart(4,'0'),invoiceId:'QA197',supplierId:'VENDOR',supplierName:'Test supplier',invoiceNumber:'QA197-'+(i+1),invoiceDate:'2026-12-01',status:i===101?'DRAFT':'VERIFIED',lineNumber:i+1,code:'ITEM-A',productVersion:'STOCK',uom:'Nos',tracking:'BATCH',orderedMicro:'2000000',receivedMicro:i<100?'2000000':'1000000',remainingMicro:i<100?'0':'1000000'}));
+  return Response.json({state:'INVOICES_VERIFIED',rows:rows.filter(x=>x.invoiceLineId>p.after).slice(0,101)});
+ }
  if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES'&&location.search.includes('qa177'))return Response.json({state:'INVOICES_VERIFIED',rows:[{invoiceLineId:'12345678-1234-4234-8234-123456789abc',invoiceId:'QA177',supplierId:'HF147-SUP',supplierName:'Synthetic origin',invoiceNumber:'INV/168/001',invoiceDate:'2026-12-14',status:'VERIFIED',lineNumber:1,code:'ITEM-A',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL',orderedMicro:'1000000',receivedMicro:'0',remainingMicro:'1000000'}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES'&&location.search.includes('qa166'))return Response.json({state:'INVOICES_VERIFIED',rows:[{invoiceLineId:'12345678-1234-4234-8234-123456789abc',invoiceId:'QA166',supplierId:'HF147-SUP',supplierName:'Test Supplier',invoiceNumber:'IN-166',invoiceDate:'2026-10-23',status:'VERIFIED',lineNumber:1,code:'ITEM-A',productVersion:'STOCK',uom:'Nos',tracking:'BATCH',orderedMicro:'7000000',receivedMicro:'0',remainingMicro:'7000000'}]});
  if(path.endsWith('/phase1-inventory')&&p.action==='INVOICES')return Response.json({state:'INVOICES_VERIFIED',rows:[]});
@@ -220,7 +224,7 @@ try{
  await wait(async()=>(await fetch(base+'/masters/governed')).status===200,'NEXT_START',75000);
  for(const path of ['/masters/employees','/masters/governed'])assert.equal((await fetch(base+path)).status,200,path);
  for(const [path,view] of [['/stores','balances'],['/stores/inventory','history'],['/stores/receiving','invoices'],['/stores/grn','invoices'],['/stores/count','count']]){
-  const r=await fetch(base+path,{redirect:'manual'});assert.equal(r.status,307,path);const url=new URL(r.headers.get('location'),base);assert.equal(url.pathname,'/stores/direct');assert.equal(url.searchParams.get('view'),view);
+  const r=await fetch(base+path,{redirect:'manual'});assert.equal(r.status,307,path);const url=new URL(r.headers.get('location'),base);assert.equal(url.pathname,'/stores/direct');assert.equal(url.searchParams.get('view'),view);assert.equal(url.searchParams.get('queue'),path==='/stores/grn'?'qc':null);
  }
  for(const path of ['/stores','/stores/inventory','/stores/receiving','/stores/grn','/stores/count'])assert.equal((await fetch(base+path,{method:'POST',redirect:'manual',body:'{}'})).status,503,path);
  for(const path of ['/api/hft/employee-master','/api/hft/governed-masters','/api/hft/stores/receive'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503,path);
@@ -502,6 +506,24 @@ try{
  await send('Page.navigate',{url:base+'/stores/receiving'});
  await wait(()=>has('Register invoice line'),'LEGACY_PROCUREMENT_REDIRECT');
  assert.equal(await run("document.querySelector('[data-nav-path=\"/stores/receiving\"]').tagName==='A'"),true);
+ await send('Page.navigate',{url:base+'/stores/grn'});
+ await wait(()=>has('No matching lines awaiting receipt or QC.'),'GRN_QUEUE');
+ await send('Page.navigate',{url:base+'/stores/direct?view=invoices&queue=qc&qa197=1'});
+ await wait(()=>has('QA197-103'),'GRN_PAST_FIRST_100');
+ assert.equal(await has('QA197-102'),false);
+ assert.equal(await has('QA197-99'),false);
+ assert.equal(await run("Array.from(document.querySelectorAll('button')).filter(b=>b.innerText==='Record GRN / QC').length"),2);
+ await run(byCaption('All invoice lines')+'.click()');
+ await wait(()=>has('QA197-99'),'GRN_ALL_LINES');
+ assert.equal(await run("window.__calls.some(c=>c.action==='RECEIVE'||c.action==='INVOICE_LINE')"),false);
+ console.log('HF197_GRN_QUEUE=PASS; verified, pending only, across pages and full register');
+ await send('Page.navigate',{url:base+'/masters/employees'});
+ await wait(()=>has('Custody only · No login required'),'RECIPIENT_LOOKUP');
+ assert.equal(await has('BINDING REQUIRED'),false);
+ assert.equal(await run("!!document.querySelector('a[href*=EMPLOYEE]')"),true);
+ await send('Page.navigate',{url:base+'/masters/direct?directory=LOCATION'});
+ await wait(()=>run(byCaption('Locations')+"?.getAttribute('aria-pressed')==='true'"),'LOCATION_SHORTCUT');
+ console.log('HF197_DIRECTORY=PASS; recipient distinction and directory links');
  await send('Page.navigate',{url:base+'/stores/count'});
  await wait(()=>has('Physical count: select an existing balance'),'LEGACY_COUNT_REDIRECT');
  await wait(()=>run("Array.from(document.querySelectorAll('button')).some(b=>b.innerText==='Inventory register'&&!b.disabled)"),'REGISTER_BUTTON_READY');
