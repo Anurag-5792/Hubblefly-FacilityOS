@@ -96,6 +96,12 @@ export function parseInventoryCommand(raw:unknown):InventoryCommand{
  }
  const pos={...q,sourceAccountId:id(p.sourceAccountId),expectedVersion:version(p.expectedVersion)};
  if(action==='ISSUE'){
+  if(Object.hasOwn(p,'recipientName')){
+   exactKeys(p,[...keys,'quantity','uom','sourceAccountId','expectedVersion','recipientName','purpose','workOrderId']);
+   const recipientName=text(p.recipientName,100).trim().replace(/\s+/gu,' ');
+   if(recipientName.length<2||!/[\p{L}]/u.test(recipientName))throw Error('HF135_ISSUE_INPUT_DENIED');
+   return {...pos,employeeId:'CUST-'+b.requestId.replaceAll('-','').toUpperCase(),recipientName,purpose:text(p.purpose,240).trim(),workOrderId:text(p.workOrderId,128,true).trim()};
+  }
   exactKeys(p,[...keys,'quantity','uom','sourceAccountId','expectedVersion','employeeId','purpose','workOrderId',...('recipientHomeEntity' in p?['recipientHomeEntity']:[])]);
   return {...pos,employeeId:identifier(p.employeeId),...('recipientHomeEntity' in p?{recipientHomeEntity:identifier(p.recipientHomeEntity)}:{}),purpose:text(p.purpose,240).trim(),workOrderId:text(p.workOrderId,128,true).trim()};
  }

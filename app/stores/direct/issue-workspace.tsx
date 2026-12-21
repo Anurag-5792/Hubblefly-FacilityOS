@@ -17,6 +17,10 @@ const eligible=(a:Balance,i:Item,w:string)=>a.code===i.code&&a.productVersion===
 export default function IssueWorkspace({finder,scope,items,recipients,refresh,disabled,onSearchItems,write,initialItem='',initialQr=''}:{finder:boolean;scope:Scope;items:Item[];recipients:Recipient[];refresh:number;disabled:boolean;onSearchItems:(query:string)=>void;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;initialItem?:string;initialQr?:string}){
  const [query,setQuery]=useState(initialItem.slice(0,80)),[selection,setSelection]=useState(''),[accounts,setAccounts]=useState<Balance[]>([]),[cursor,setCursor]=useState(''),[next,setNext]=useState(''),[loadedKey,setLoadedKey]=useState(''),[status,setStatus]=useState('Select an admitted item or SFG.'),[state,setState]=useState<'idle'|'loading'|'ready'|'error'>('idle'),[accountId,setAccountId]=useState(''),[employee,setEmployee]=useState(''),[purpose,setPurpose]=useState(''),[workOrder,setWorkOrder]=useState(''),[quantity,setQuantity]=useState(''),[sending,setSending]=useState(false);
  const [evidence,setEvidence]=useState(()=>newMovementDetails(initialQr)),[photoBusy,setPhotoBusy]=useState(false);
+ const [byName,setByName]=useState(false),[typedName,setTypedName]=useState('');
+ const recipientName=typedName.trim().replace(/\s+/gu,' ');
+ const matches=recipients.filter(r=>r.name.trim().replace(/\s+/gu,' ').toLowerCase()===recipientName.toLowerCase());
+ const nameReady=recipientName.length>=2&&/[\p{L}]/u.test(recipientName)&&matches.length===0;
  const lock=useRef(false),mounted=useRef(true),initialApplied=useRef(false);
  const item=items.find(x=>itemKey(x)===selection),recipient=recipients.find(x=>employeeKey(x)===employee);
  const {legalEntityId:hostEntity,siteId:hostSite,warehouseId:hostWarehouse}=scope;
@@ -40,14 +44,17 @@ export default function IssueWorkspace({finder,scope,items,recipients,refresh,di
   }).catch(e=>{if(!c.signal.aborted){setState('error');setStatus(e instanceof Error?e.message:'Stock source unavailable.');}});return()=>c.abort();
  },[hostEntity,hostSite,hostWarehouse,code,version,uom,tracking,cursor,refresh,key]);
  let qty=0n;try{qty=parseQuantity(quantity);}catch{/* incomplete input */}
- const valid=!photoBusy&&!!evidence.date&&!!item&&!!recipient&&!!source&&qty>0n&&qty<=available(source)&&(!source.serial||qty===1000000n)&&purpose.trim().length>0&&purpose.length<=240&&workOrder.length<=128;
- function search(q:string){setQuery(q);setSelection('');setCursor('');setAccountId('');setQuantity('');clearEvidence();onSearchItems(q.trim().slice(0,80));}
+ const valid=!photoBusy&&!!evidence.date&&!!item&&(byName?nameReady:!!recipient)&&!!source&&qty>0n&&qty<=available(source)&&(!source.serial||qty===1000000n)&&purpose.trim().length>0&&purpose.length<=240&&workOrder.length<=128;
+ function search(q:string){setByName(false);setTypedName('');setQuery(q);setSelection('');setCursor('');setAccountId('');setQuantity('');clearEvidence();onSearchItems(q.trim().slice(0,80));}
  async function submit(){
-  if(blocked||lock.current||!valid||!source||!recipient||!item)return;
+  if(blocked||lock.current||!valid||!source||(!byName&&!recipient)||!item)return;
   lock.current=true;setSending(true);
   try{
-   const ok=await write('ISSUE',item.code,{sourceAccountId:source.accountId,expectedVersion:source.accountVersion,uom:source.uom,quantity,employeeId:recipient.code,recipientHomeEntity:recipient.homeEntity,purpose:purpose.trim(),workOrderId:workOrder.trim(),movementDetails:JSON.stringify({...evidence,reference:evidence.reference||workOrder.trim()})});
-   if(ok&&mounted.current){setQuantity('');setAccountId('');setPurpose('');setWorkOrder('');setEmployee('');setEvidence(newMovementDetails());}
+   const destination:Record<string,string>={};
+   if(byName)destination.recipientName=recipientName;
+   else if(recipient){destination.employeeId=recipient.code;destination.recipientHomeEntity=recipient.homeEntity;}
+   const ok=await write('ISSUE',item.code,{sourceAccountId:source.accountId,expectedVersion:source.accountVersion,uom:source.uom,quantity,...destination,purpose:purpose.trim(),workOrderId:workOrder.trim(),movementDetails:JSON.stringify({...evidence,reference:evidence.reference||workOrder.trim()})});
+   if(ok&&mounted.current){setByName(false);setTypedName('');setQuantity('');setAccountId('');setPurpose('');setWorkOrder('');setEmployee('');setEvidence(newMovementDetails());}
   }finally{lock.current=false;if(mounted.current)setSending(false);}
  }
  return <section className="panel">
@@ -57,25 +64,35 @@ export default function IssueWorkspace({finder,scope,items,recipients,refresh,di
   {label:'Serial identities on page',value:new Set(accounts.filter(a=>a.serial).map(a=>a.serial)).size}
  ]}/>}
  <h2>Issue Material / SFG</h2>
- <p>Item Assignment: issue actual available material to an authorized employee. SFGs use their own admitted item/version, batch and serial identity. An issue transfers stock to employee custody; it is not a production-consumption or external-dispatch posting.</p>
+ <p>Posting deducts available stock immediately and records who received it.</p>
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();search(query);}}><label>Find item or SFG<input maxLength={80} value={query} disabled={blocked} onChange={e=>setQuery(e.target.value)} placeholder="Item code or description"/></label><button type="submit" disabled={blocked}>Find item / SFG</button><button type="button" disabled={blocked} onClick={()=>search('SFG-')}>Show SFGs</button></form>
  {finder&&<ItemFinder scope={scope} initial={query} disabled={blocked||photoBusy} choose={i=>{
   initialApplied.current=true;search(i.code);setEmployee('');setPurpose('');setWorkOrder('');setSelection(itemKey(i));
  }}/>}
  <form className={s.form} onSubmit={e=>{e.preventDefault();void submit();}}>
- <label>Item / active version<select required disabled={blocked} value={selection} onChange={e=>{const next=items.find(i=>itemKey(i)===e.target.value);clearEvidence(!!next&&next.code===item?.code);setSelection(e.target.value);setCursor('');setAccountId('');setQuantity('');setEmployee('');}}><option value="">Select item or SFG</option>{items.map(i=><option key={itemKey(i)} value={itemKey(i)}>{i.description||'Name not recorded'} — {i.code} / {i.productVersion}</option>)}</select></label>
+ <label>Item / active version<select required disabled={blocked} value={selection} onChange={e=>{const next=items.find(i=>itemKey(i)===e.target.value);clearEvidence(!!next&&next.code===item?.code);setByName(false);setTypedName('');setSelection(e.target.value);setCursor('');setAccountId('');setQuantity('');setEmployee('');}}><option value="">Select item or SFG</option>{items.map(i=><option key={itemKey(i)} value={itemKey(i)}>{i.description||'Name not recorded'} — {i.code} / {i.productVersion}</option>)}</select></label>
  {item&&<p className={s.itemName}>Selected item: {item.description||'Name not recorded'} · {item.code} / {item.productVersion} · {item.uom}</p>}
  <div role="status" className={s.notice} aria-busy={state==='loading'}>{status}</div>
  <label>Available stock source<select required disabled={blocked||!current||!accounts.length} value={accountId} onChange={e=>{const a=accounts.find(x=>x.accountId===e.target.value);clearEvidence(true);setAccountId(e.target.value);setQuantity(a?.serial?'1':'');}}><option value="">Select storage position / batch / serial</option>{(current?accounts:[]).map(a=><option key={a.accountId} value={a.accountId}>{a.locationId} · {a.batch||'No batch'} · {a.serial||'No serial'} · Available {formatQuantity(available(a))} {a.uom}</option>)}</select></label>
  {next&&current&&<button type="button" disabled={blocked} onClick={()=>{setCursor(next);setAccountId('');}}>Next stock source page</button>}{cursor&&<button type="button" disabled={blocked} onClick={()=>{setCursor('');setAccountId('');}}>First stock source page</button>}
  {source&&<p>Selected source: {source.locationId} · {source.batch||'No batch'} · {source.serial||'No serial'} · Available {formatQuantity(available(source))} {source.uom}</p>}
- <EmployeeRecipientPicker scope={scope} recipients={recipients} value={employee} onChange={v=>{if(v!==employee)clearEvidence(true);setEmployee(v);}} disabled={blocked}/>
+ <div className={s.actions}>
+  <button type="button" aria-pressed={!byName} disabled={blocked||photoBusy} onClick={()=>{setByName(false);setTypedName('');}}>Existing recipient</button>
+  <button type="button" aria-pressed={byName} disabled={blocked||photoBusy} onClick={()=>{setByName(true);setEmployee('');setEvidence(old=>({...old,photoBase64:''}));}}>Issue by name</button>
+ </div>
+ {byName?<fieldset>
+  <legend>New recipient</legend>
+  <label>Full name<input required autoComplete="off" maxLength={100} value={typedName} disabled={blocked} onChange={e=>setTypedName(e.target.value)}/></label>
+  {matches.length>0?<div role="status">Already listed. Choose the correct recipient.
+   {matches.map(r=><button key={employeeKey(r)} type="button" disabled={blocked||photoBusy} onClick={()=>{setEmployee(employeeKey(r));setTypedName('');setByName(false);}}>{r.name} · {r.homeEntity} · {r.code}</button>)}
+  </div>:<p>Employee code optional. A new name creates a custody record without login access.</p>}
+ </fieldset>:<EmployeeRecipientPicker scope={scope} recipients={recipients} value={employee} onChange={v=>{if(v!==employee)setEvidence(old=>({...old,photoBase64:''}));setEmployee(v);}} disabled={blocked}/>}
  <label>Quantity {item?'('+item.uom+')':''}<input required inputMode="decimal" value={quantity} readOnly={!!source?.serial} disabled={blocked||!source} onChange={e=>setQuantity(e.target.value)}/></label>
  {source?.serial&&<p>Serialized issue: one registered unit. The existing batch association is retained.</p>}
  <label>Purpose<input required maxLength={240} disabled={blocked} value={purpose} onChange={e=>setPurpose(e.target.value)}/></label>
  <label>Work order (optional)<input maxLength={128} disabled={blocked} value={workOrder} onChange={e=>setWorkOrder(e.target.value)}/></label>
  <MovementEvidenceFields key={selection+':'+accountId+':'+employee} value={evidence} onChange={setEvidence} disabled={blocked} onBusy={setPhotoBusy}/>
- {!recipients.length&&<p>No authorized recipients loaded. Complete employee master and access setup.</p>}
+ {!byName&&!recipients.length&&<p>Choose Issue by name to enter a recipient.</p>}
  <div className={s.actions}><button className={s.primary} type="submit" disabled={blocked||!valid}>{sending?'Saving issue…':'Post material issue'}</button></div>
  </form></section>;
 }
