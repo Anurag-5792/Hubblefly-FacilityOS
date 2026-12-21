@@ -36,7 +36,7 @@ function AgingDialog({scope,read,close}:Omit<Props,'disabled'>&{close:()=>void})
   catch(e){setError((e as Error).message.includes('No matching')?'No matching accounts to export.':'No file created. Narrow the selection and retry.');}
  };
  return <dialog className={css.panel} ref={dialog} aria-labelledby="aging-title" onCancel={close} style={{overflowWrap:'anywhere'}}>
-  <header><div><small>STORES · SINGAPORE TEST</small><h2 id="aging-title">Stock age &amp; inactivity</h2>
+  <header><div><small>STORES · WAREHOUSE REPORT</small><h2 id="aging-title">Stock age &amp; inactivity</h2>
    <p>{hostEntity} / {hostSite} / {hostWarehouse}{data&&' · '+data.at.replace('T',' ')+' IST'}</p></div>
    <button type="button" onClick={()=>reload(x=>x+1)}>Refresh</button><button type="button" onClick={close}>Close report</button></header>
   {!data&&!error&&<p role="status">Reading all posted balances and movement history twice…</p>}
