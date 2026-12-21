@@ -189,6 +189,8 @@ try{
  await assert.rejects(()=>call(owner,{...ship,picks:JSON.stringify([picks(serial),picks({...batch,version:'88'},'0.25','2')])}),/HF165_STALE/);
  assert.equal((await call(owner,review)).lines[0].options[0].freeMicro,'1000000');
  const done=await call(owner,ship);assert.equal(done.durable,true);
+ assert.match(done.reference,/^HFTD\/\d{4}\/000001$/);
+ assert.equal(done.challan.number,done.reference);
  assert.equal(done.lines.length,2);
  assert.equal(done.challan.invoiceLockId,sourceInvoice.lockId);
  assert.equal(done.challan.invoiceNumber,order.documentNumber);
@@ -260,7 +262,7 @@ try{
   await prepare(payload,code);
   const planRequest={...review,code};
   const plan=await call(owner,planRequest);
-  assert.equal(plan.reference,'Number on posting');
+  assert.equal(plan.reference,'HFTD number on posting');
   const pick=plan.lines[0].options.find(o=>o.batch==='LOT-138');
   const posting={...ship,code,requestId:randomUUID(),picks:JSON.stringify([picks(pick,'0.1')])};
   await assert.rejects(()=>call(owner,{...posting,picks:JSON.stringify([picks({...pick,version:'7777'},'0.1')])}),/HF165_STALE/);
@@ -323,6 +325,8 @@ try{
   console.log('HF176_HISTORY=PASS correction, extension, cancellation, replay, duplicate and stale rejection, retained stock');
   assert.equal(verifiedChallan({...receipt,invoice:{...receipt.invoice,lockId:'other'}},code,nativeScope),null);
   assert.deepEqual(verifiedChallan(receipt,code,nativeScope),posted.challan);
+  const legacy=JSON.parse(JSON.stringify(receipt).replaceAll(posted.reference,posted.reference.replace('HFTD/','TDC/')));
+  assert.ok(verifiedChallan(legacy,code,nativeScope)?.number.startsWith('TDC/'));
   assert.equal(verifiedChallan(receipt,code,{...nativeScope,warehouseId:'OTHER'}),null);
   assert.equal(verifiedChallan({...receipt,revision:2},code,nativeScope),null);
   assert.equal(verifiedChallan({...receipt,picks:receipt.picks.map(x=>({...x,quantityMicro:'1'}))},code,nativeScope),null);
@@ -380,3 +384,4 @@ try{
  assert.deepEqual(await balances(owner),start);
  console.log('HF187_JOURNAL=PASS scoped owner, exclusive intent, replay, closed cancellation, independent readback, unchanged balances');
 }finally{await pool.end();await adminPool.end();await identity.end();}
+
