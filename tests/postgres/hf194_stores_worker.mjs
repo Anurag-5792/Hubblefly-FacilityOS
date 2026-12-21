@@ -83,4 +83,33 @@ try{
  assert.equal(ui.find(a=>a.locationId==='BIN1'&&a.bucket==='AVAILABLE').quantityMicro,'1000000');
  assert.equal(ui.find(a=>a.locationId==='BIN2'&&a.bucket==='AVAILABLE').quantityMicro,'2000000');
  console.log('HF194 UI readback PASS: 1 custody and 1 + 2 free');
+ const hf156Doc={"documentType":"DELIVERY_CHALLAN","documentNumber":"","documentDate":"","consignorName":"Fixture consignor","consignorAddress":"Fixture origin","consignorGstin":"","consigneeName":"Fixture consignee","consigneeAddress":"Fixture destination","consigneeGstin":"","placeOfSupply":"","movementReason":"Fixture job work","transportMode":"ROAD","transporterName":"","transporterId":"","vehicleNo":"","transportDocumentNo":"","transportDocumentDate":"","ewayBillNo":"","ewayBillDate":"","ewayBillValidUntil":"","movementReference":"","remarks":"","lines":[{"itemCode":"HF147-ITEM","productVersion":"STOCK","uom":"Nos","quantity":"1","hsn":"","taxableValue":"","taxDetails":"","batch":"","serial":""}]};
+ const prepareDispatch=async(code,number)=>{
+  const doc={...hf156Doc,documentType:'TAX_INVOICE',documentNumber:number,documentDate:'2026-12-01',placeOfSupply:'Fixture site',
+   lines:[{...hf156Doc.lines[0],itemCode:'HF133-BATCH',productVersion:'V1',hsn:'8534',taxableValue:'100',taxDetails:'IGST:18:0'}]};
+  const save=(payload,expectedVersion)=>admin(manager,{kind:'DISPATCH_DOCUMENT',action:'DISPATCH_DRAFT_SAVE',code,expectedVersion,...scope,requestId:randomUUID(),payload:JSON.stringify(payload)});
+  await save(doc,'0');
+  await save({transition:'LOCK_INVOICE'},'1');
+  await save({transition:'CREATE_CHALLAN'},'2');
+  return {...scope,action:'SHIP_PLAN',code,revision:'3'};
+ };
+ const reserved=await prepareDispatch('TRIAL-198','TEST-198');
+ await assert.rejects(()=>call(manager,reserved),/HF198_RESERVED/);
+ const shipReq=await prepareDispatch('SHIP-198','INV-198');
+ const plan=await call(manager,shipReq);
+ const pick=plan.lines[0].options.find(x=>x.batch==='UILOT'&&x.locationId==='BIN2');
+ assert.ok(pick);
+ const dispatch=op('SHIP',shipReq.code,{revision:'3',picks:JSON.stringify([{accountId:pick.accountId,version:pick.version,line:'1',quantity:'1'}])});
+ const shipment=await call(manager,dispatch);
+ assert.equal(shipment.challan.issuer,manager.employeeId);
+ assert.equal(shipment.challan.employer,manager.legalEntityId);
+ assert.deepEqual(await call(manager,dispatch),shipment);
+ const list=await admin(manager,{...scope,action:'DISPATCH_DRAFT_LIST',query:shipment.reference,offset:'0'});
+ assert.equal(list.canPost,true);
+ assert.equal(list.rows.length,1);
+ const {verifiedChallan}=await import('../../lib/hft/stores/challan.ts');
+ assert.deepEqual(verifiedChallan(list.rows[0].record,shipReq.code,{legalEntityId:scope.hostEntity,siteId:scope.hostSite,warehouseId:scope.hostWarehouse}),shipment.challan);
+ assert.equal((await balances(manager)).find(a=>a.batch==='UILOT'&&a.locationId==='BIN2'&&a.bucket==='AVAILABLE').quantityMicro,'1000000');
+ console.log('HF198 PASS shared Stores manager dispatch, test refusal, retry, proof and balance 2 to 1');
 }finally{await pool.end();await adminPool.end();await identity.end();}
+
