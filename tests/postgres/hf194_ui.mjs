@@ -30,7 +30,7 @@ try{
  const tab=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page');assert.ok(tab);
  ws=new WebSocket(tab.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
  ws.addEventListener('message',event=>{const m=JSON.parse(String(event.data)),p=pending.get(m.id);if(p){pending.delete(m.id);if(m.error)p.reject(Error(JSON.stringify(m.error)));else p.resolve(m.result);}});
- const responses=[],errors=[];
+ const responses=[],errors=[],readbacks=[];
  const account={state:'PENDING_ROLE',employeeId:'HF133-MANAGER',fullName:'Synthetic Manager',email:'hf133-manager@example.invalid',legalEntityId:'HF133-DD',siteId:'EMPLOYMENT-ADMIN',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:[],scopes:[],phase1DirectEnabled:true,phase1InventoryEnabled:true,qrMediaEnabled:false};
  // Only the synthetic browser account bootstrap is stubbed. All Stores reads and writes
  // run through the real command parsers and scoped PG workers on the fixture socket.
@@ -45,6 +45,7 @@ try{
    else if(request.url.endsWith('/phase1-inventory'))result=await call(manager,p);
    else if(request.url.endsWith('/phase1-direct'))result=await admin(manager,p);
    else throw Error('Unexpected request');
+   readbacks.push(p.action);
    if(result.state==='COMMITTED'){responses.push(p.action);console.log('Manager UI committed',p.action);}
   }catch(e){errors.push(String(e));console.error(String(e));status=422;result={code:'FIXTURE_ERROR'};}
   await send('Fetch.fulfillRequest',{requestId,responseCode:status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(JSON.stringify(result)).toString('base64')}).catch(()=>{});
@@ -68,6 +69,23 @@ try{
  await input('Quantity','2');await click('Post transfer');await saved('TRANSFER');
  assert.deepEqual(errors,[]);assert.deepEqual(responses,['CREATE','INVOICE_LINE','RECEIVE','ISSUE','RETURN','TRANSFER']);
  console.log('HF194 mounted manager flow PASS');
+ const links=await run("Array.from(document.querySelectorAll('a[data-nav-path]'),a=>a.getAttribute('data-nav-path'))");
+ const targets={'/stores/dispatch':'DISPATCH_DRAFT_LIST','/stores/inventory':'HISTORY','/stores/count':'BALANCES','/stores/grn':'INVOICES','/stores/receiving':'INVOICES','/stores/issue':'CATALOG','/sfg':'SFG_DIRECTORY','/mis':'OPERATIONAL_MIS','/masters/direct':'LIST','/employee/account':'CONTEXT'};
+ for(const [path,action] of Object.entries(targets)){
+  assert.ok(links.includes(path),path+' missing in '+JSON.stringify(links));
+  readbacks.length=0;
+  await send('Page.navigate',{url:base+path});
+  await wait(()=>readbacks.includes(action)&&run("document.querySelector('main')!==null && document.body.innerText.includes('Synthetic Manager')"),path+' '+action,9000);
+  if(path==='/stores/dispatch'){
+   await click('Enter from paper');
+   await wait(()=>run("document.querySelector('dialog[open]')?.innerText.includes('Outward tax invoice draft')"),'Manager invoice dialog');
+   await click('Cancel');
+  }
+  assert.deepEqual(errors,[],path+' '+errors.join(' '));
+  console.log('HF199 manager route',path,action);
+ }
+ assert.deepEqual(responses,['CREATE','INVOICE_LINE','RECEIVE','ISSUE','RETURN','TRANSFER']);
 }catch(e){if(ws)console.error((await run('document.body.innerText')).slice(-1300));throw e;}
 finally{if(ws)ws.close();for(const c of [browser,server])if(c?.pid)try{process.kill(-c.pid,'SIGTERM');}catch{}await sleep(350);if(tmp)await rm(tmp,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 }
+
