@@ -15,7 +15,9 @@ type Result={state:string;requestId:string;reference:string;code:string;durable?
 const messages:Record<string,string>={
  HF168_LOCK_REQUIRED:'Open the linked challan from a locked invoice.',
  HF168_INVOICE_ITEM:'The item tracking method changed. Review the invoice and stock before dispatch.',
- HF167_SERIES_FULL:'The test challan series is full. Contact the administrator.',
+ HF198_RESERVED:'Use a real invoice. Test numbers and challan series cannot be dispatched.',
+ HF198_NOT_READY:'Operational dispatch is unavailable. Stock was not posted.',
+ HF167_SERIES_FULL:'The delivery challan series is full. Contact the administrator.',
  HF165_BOM:'Select the latest released bill of materials.',
  HF165_ALREADY_POSTED:'This completion reference or dispatch has already been posted. Check movement history.',
  HF165_STALE:'The selected stock changed. Refresh and check the available lots.',
@@ -83,6 +85,7 @@ function Panel({scope,challan,invoice,challanId,actor,mode,revision,code,dismiss
    if(v.state!=='PLAN_VERIFIED'||v.code!==code||v.revision!==revision||JSON.stringify(v.scope)!==JSON.stringify([hostEntity,hostSite,hostWarehouse])||!v.lines?.length||building!==!!v.output)throw Error('Unexpected warehouse response.');
    if(!building&&(!invoice||!challanId||v.challanId!==challanId||v.invoice?.lockId!==invoice.lockId||
     v.invoice?.number!==invoice.number||v.invoice?.revision!==invoice.revision))throw Error('This invoice link changed. Refresh the register.');
+   if(!building&&v.reference!=='HFTD number on posting')throw Error('Operational dispatch is unavailable. Refresh before issuing stock.');
    setInputs(building?suggestedPicks(v.lines):dispatchInputs(v.lines));setScans({});setScanErrors({});setPlan(v);setMessage('');
   }).catch(e=>{if(!c.signal.aborted)setMessage(e.message);}),200);
   return()=>{clearTimeout(t);c.abort();};
@@ -177,8 +180,9 @@ function Panel({scope,challan,invoice,challanId,actor,mode,revision,code,dismiss
    </div>
    {unfinishedScan&&<p className={styles.warn}>Add or clear the serial before confirming.</p>}
    {plan&&<footer><label className={styles.confirm}><input type="checkbox" disabled={unfinishedScan||!review.ready||controlsLocked} checked={confirmed} onChange={e=>{e.stopPropagation();setConfirmed(e.target.checked);}}/>
-    {building?'I checked the parts used and the completed output.':challan?'I checked the parties, values and goods. Issue this test challan and deduct the selected stock.':'I checked these goods and the handover document.'}</label>
+    {building?'I checked the parts used and the completed output.':challan?'I checked the parties, values and goods. Issue this delivery challan and deduct the selected stock.':'I checked these goods and the handover document.'}</label>
     <button className={styles.primary} type="submit" disabled={unfinishedScan||!confirmed||!review.ready||controlsLocked}>{busy?'Confirming…':building?'Consume parts and add output':challan?'Issue challan and post dispatch':'Post dispatch'}</button></footer>}
    </form>}
  </dialog>;
 }
+
