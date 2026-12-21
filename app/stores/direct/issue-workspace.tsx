@@ -58,8 +58,16 @@ export default function IssueWorkspace({finder,scope,items,recipients,refresh,di
   }finally{lock.current=false;if(mounted.current)setSending(false);}
  }
  return <section className="panel">
- {state==='ready'&&<SummaryCards label="Selected item stock page" cards={[
-  {label:'Stock accounts on page',value:accounts.length,note:next?'More matching accounts available':'Current selected identity'},
+ {!current&&<SummaryCards label="Outward preparation" cards={[
+  {label:'Warehouse',value:scope.warehouseId,note:scope.siteId},
+  {label:'Items in selection',value:items.length,note:'Current options only'},
+  {label:'Listed recipients',value:recipients.length,note:'New recipients can be entered by name'},
+  {label:'Stock check',value:state==='error'?'Unavailable':state==='loading'?'Checking…':'Select item',critical:state==='error'}
+ ]}/>}
+ {current&&<SummaryCards label="Selected item stock page" cards={[
+  {label:'Issueable on page',value:formatQuantity(accounts.reduce((total,a)=>total+available(a),0n))+' '+(item?.uom??''),note:item?.code},
+  {label:'Selected source',value:source?formatQuantity(available(source))+' '+source.uom:'—',note:source?.locationId??'Choose an available position'},
+  {label:'Stock accounts on page' ,value:accounts.length,note:next?'More matching accounts available':'Current selected identity'},
   {label:'Locations on page',value:new Set(accounts.map(a=>a.locationId)).size},
   {label:'Serial identities on page',value:new Set(accounts.filter(a=>a.serial).map(a=>a.serial)).size}
  ]}/>}
