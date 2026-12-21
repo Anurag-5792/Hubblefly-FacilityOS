@@ -884,16 +884,16 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
   if(view==='issue'){
    await activate('Compare');await wait(()=>has('Compare selected codes'),'HF181_COMPARE');
    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(180);
-   assert.equal(await run("(()=>{const d=document.querySelector('dialog[open]');return d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth})()"),true);
+   assert.equal(await run("(()=>{const ds=[...document.querySelectorAll('dialog:modal')];return ds.length===2&&ds.every(d=>d.scrollWidth<=d.clientWidth+1&&d.clientWidth<=innerWidth)})()"),true);
    await send('Emulation.clearDeviceMetricsOverride');
    await run("window.__stale181=true");await activate(choice);
    await wait(()=>has('The item or version changed'),'HF181_STALE');
    await run("window.__stale181=false");
   }
   await activate(choice);
-  await wait(()=>run("!document.querySelector('dialog[open]')&&window.__calls.some(x=>x.action==='CATALOG'&&x.query==='ITEM-A')"),'HF181_PICK_'+view);
+  await wait(()=>run("!document.querySelector('dialog[open][aria-labelledby=variant-title]')&&document.querySelectorAll('dialog:modal').length==="+(view==='balances'?0:1)+"&&window.__calls.some(x=>x.action==='CATALOG'&&x.query==='ITEM-A')"),'HF181_PICK_'+view);
   if(view==='balances')await wait(()=>run("window.__calls.some(x=>x.action==='BALANCES'&&x.query==='ITEM-A')"),'HF181_FILTER');
-  else await wait(()=>run("Array.from(document.querySelectorAll('select')).some(x=>x.value===JSON.stringify(['ITEM-A','STOCK']))"),'HF181_SELECTED_'+view);
+  else await wait(()=>run("Array.from(document.querySelectorAll('dialog:modal select')).some(x=>x.value===JSON.stringify(['ITEM-A','STOCK']))"),'HF181_SELECTED_'+view);
   assert.equal(await run("window.__calls.some(x=>['ISSUE','RECEIVE','INVOICE_LINE','OPENING'].includes(x.action))"),false);
  }
  console.log('HF181_FINDER_UI=PASS compare, exact version, inactive and stale refusal, mobile, inward, outward, balances and no posts');
