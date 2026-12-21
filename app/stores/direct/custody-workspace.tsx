@@ -25,7 +25,12 @@ export default function CustodyWorkspace({scope,refresh,disabled,write}:Props){
  const valid=!!line&&qty>0n&&qty<=BigInt(line.outstandingMicro)&&(!line.serial||qty===1000000n);
  async function save(){if(!valid||!details.inspectionNote.trim()||!line||disabled||!canReturn)return;if(await write('RETURN',line.code,{...details,uom:line.uom,issueCommandId:line.issueCommandId,expectedVersion:line.accountVersion,expectedCustodyVersion:line.custodyVersion})){setLine(null);setDetails(blank);setAfter('');}}
  return <div className={s.stack}>
- {listState==='ready'&&<SummaryCards label="Custody page summary" cards={[
+ {listState==='ready'&&<SummaryCards label="Custody page summary" cards={line?[
+  {label:'Custodian',value:line.employeeName,note:line.code},
+  {label:'Issued',value:amount(line.issuedMicro)+' '+line.uom,note:line.locationId},
+  {label:'Outstanding',value:amount(line.outstandingMicro)+' '+line.uom},
+  {label:'After return',value:valid?formatQuantity(BigInt(line.outstandingMicro)-qty)+' '+line.uom:'—',note:'Preview before posting'}
+ ]:[
   {label:'Custody records on page',value:rows.length,note:more?'More matching records available':'Current filtered page'},
   {label:'Employees on page',value:new Set(rows.map(r=>r.employeeHomeEntity+':'+r.employeeId)).size},
   {label:'Outstanding records on page',value:rows.filter(r=>BigInt(r.outstandingMicro)>0n).length}
@@ -43,4 +48,3 @@ export default function CustodyWorkspace({scope,refresh,disabled,write}:Props){
  <div className={s.actions}><button type="submit" className={s.primary} disabled={disabled||!valid||!details.inspectionNote.trim()}>Post return</button><button type="button" onClick={()=>setLine(null)} disabled={disabled}>Cancel</button></div></form></>}
  </div>;
 }
-
