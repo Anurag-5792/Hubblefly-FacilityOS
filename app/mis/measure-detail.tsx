@@ -64,7 +64,15 @@ export default function MeasureDetail({pick,d,routine,close}:{pick:Selection;d:S
      const row=stock?stockLine(x,pick.group===accountLabels[0]):auditLine(x,d,pick);
      if(row&&(!pick.serialOnly||row.serial))out.push(row);
     }
-    if(rows.length<101)return out;
+    if(rows.length<101){
+     if(!stock){
+      const metric=d.movementCounts.find(x=>moveLabel(x.kind)===pick.group);
+      const count=pick.group?(metric?.total??0):d.metrics.movements,last=pick.group?(metric?.recent??0):d.metrics.recentMovements;
+      const expectedCount=pick.period==='recent'?last:pick.period==='earlier'?count-last:count;
+      if(out.filter(r=>!pick.group||r.group===pick.group).length!==expectedCount)throw Error();
+     }
+     return out;
+    }
     expected=JSON.stringify(rows[100]);
     if(!c.signal.aborted)setStatus('Reading warehouse records · '+seen.size+' checked…');
    }
@@ -84,7 +92,7 @@ export default function MeasureDetail({pick,d,routine,close}:{pick:Selection;d:S
  function reset(){setQuery('');setUnit('');setLocation('');setStart('');setEnd('');setPage(0);setSort(dated?'Latest':'Item');}
  function save(){const offset=Math.floor(index*10/500)*500;downloadWorkbook('HFT-'+pick.source+'-'+(offset/500+1),['Warehouse','Measure selected',...headers],rows.slice(offset,offset+500).map(x=>[d.scope.warehouseId,pick.title,...cells(x)]));}
  return <dialog ref={ref} className={s.detail} aria-label="Measure detail" onCancel={e=>{e.preventDefault();close();}}>
- <header><div><h2>{pick.title}</h2><small>{d.scope.warehouseId} · {stock?'Current balances read on demand. Changes during the read may affect figures.':figures?'Summary figures · '+timeLabel(d.asOf):'Through '+timeLabel(d.asOf)}</small></div><button type="button" onClick={close}>Close</button></header>
+ <header><div><h2>{pick.title}</h2><small>{d.scope.warehouseId} · {stock?(pick.group==='Available'?'Good stock less reservations':'Gross quantities')+' · Current read may differ from the snapshot.':figures?'Summary figures · '+timeLabel(d.asOf):'Through '+timeLabel(d.asOf)}</small></div><button type="button" onClick={close}>Close</button></header>
  <div className={s.filters} onChange={()=>setPage(0)}>
  <input type="search" aria-label="Search detail" placeholder={figures?'Find a measure':'Item, serial, person or ID'} value={query} onChange={e=>setQuery(e.target.value)}/>
  <select aria-label="Filter unit" value={unit} onChange={e=>setUnit(e.target.value)}><option value="">All units</option>{opts([...data.map(x=>x.unit),unit])}</select>
@@ -92,7 +100,7 @@ export default function MeasureDetail({pick,d,routine,close}:{pick:Selection;d:S
  {dated&&<><label>From <input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>To <input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label></>}
  {!figures&&<select aria-label="Sort detail" value={sort} onChange={e=>setSort(e.target.value)}>{dated&&<option>Latest</option>}<option>Item</option><option value="Quantity">Highest per unit</option></select>}
  <button type="button" onClick={reset}>Reset filters</button></div>
- <div role="status">{status||[rows.length+' matches',...Array.from(totals,([u,q])=>quantity(String(q))+' '+u)].join(' · ')} {status.startsWith('Incomplete')&&<button type="button" onClick={()=>setRetry(retry+1)}>Retry</button>}</div>
+ <div role="status">{status||[rows.length+(rows.length===1?' match':' matches'),...Array.from(totals,([u,q])=>quantity(String(q))+' '+u)].join(' · ')} {status.startsWith('Incomplete')&&<button type="button" onClick={()=>setRetry(retry+1)}>Retry</button>}</div>
  <div className={s.scroll}><table><thead><tr>{headers.map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{rows.slice(index*10,index*10+10).map(x=><tr key={x.id}>{cells(x).map((v,i)=><td key={i}>{v||'—'}</td>)}</tr>)}</tbody></table></div>
  <footer>{pick.link&&<a href={pick.link}>Open full report ↗</a>}<button type="button" disabled={!rows.length} onClick={save}>Excel {rows.length>500?'· block '+(Math.floor(index*10/500)+1)+' of '+Math.ceil(rows.length/500):''}</button>
  <button type="button" disabled={!index} onClick={()=>setPage(index-1)}>Back</button>{index+1} / {Math.max(1,Math.ceil(rows.length/10))}<button type="button" disabled={(index+1)*10>=rows.length} onClick={()=>setPage(index+1)}>Next</button></footer>
