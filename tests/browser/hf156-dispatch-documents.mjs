@@ -125,6 +125,7 @@ const mock='('+(()=>{
  if(path.endsWith('employee-account')&&p.action==='CONTEXT')return Response.json({state:'ROLE_ASSIGNED',employeeId:'OWNER-A',fullName:'Synthetic Owner',email:'owner@example.invalid',legalEntityId:'FIX111',siteId:'SITE1',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:['WH1'],scopes:[{warehouseId:'WH1',permissions:['roles.read','stock.read']}],governedMastersEnabled:false,employeeMasterEnabled:false,masterReadEnabled:true,grnWorkflowAvailable:false,stockReadEnabled:false,employeeCountEnabled:false,phase1DirectEnabled:true,phase1InventoryEnabled:true,qrMediaEnabled:false});
  if(path.endsWith('employee-account')&&p.action==='DIRECTORY'){const rows=[{employeeId:'CUST-00000000000000000000000000000001',fullName:'Fixture Recipient',department:'Stores custody',designation:'Recipient only',active:true,email:null,registrationStatus:'BINDING_REQUIRED'},{employeeId:'EMP-A',fullName:'Synthetic Colleague',department:'QA',designation:'Operator',active:true,email:null,registrationStatus:'UNREGISTERED'}];return Response.json({state:'DIRECTORY_VERIFIED',employees:rows.filter(x=>x.employeeId.toLowerCase().includes(p.query.toLowerCase())||x.fullName.toLowerCase().includes(p.query.toLowerCase())),limit:30});}
  if(path.endsWith('/phase1-direct')&&p.kind==='SUPPLIER'&&['CREATE','EDIT'].includes(p.action)){const rows=JSON.parse(sessionStorage.getItem('hf162.fixture.suppliers')??'[]'),previous=rows.find(x=>x.code===p.code),contact=p.supplierContact?JSON.parse(p.supplierContact):previous?.contact??{contactPerson:'',mobile:'',email:'',address:'',gstNumber:''},version=String(Number(previous?.version??0)+1);const row={code:p.code,legalName:p.legalName,active:true,version,contact};sessionStorage.setItem('hf162.fixture.suppliers',JSON.stringify([...rows.filter(x=>x.code!==p.code),row]));return Response.json({state:'COMMITTED',requestId:p.requestId,kind:p.kind,code:p.code,action:p.action,durable:true,after:{legal_entity_id:p.hostEntity,supplier_id:p.code,legal_name:p.legalName,active:true,version:Number(version),contact}});}
+ if(p.action==='OPERATIONAL_MIS'&&window.__denyMis204)return new Response(null,{status:403});
  if(path.endsWith('/phase1-direct')&&p.action==='OPERATIONAL_MIS')return Response.json({state:'OPERATIONAL_MIS_VERIFIED',asOf:new Date().toISOString(),scope:{legalEntityId:p.hostEntity,siteId:p.hostSite,warehouseId:p.hostWarehouse},metrics:{activeItems:180,activeIdentities:179,suppliers:1,employees:2,availableItems:1,positiveAccounts:1,serials:0,movements:3,recentMovements:3,models:1,bomRevisions:0,bomActivations:0},stockByUom:[{uom:'Meter',availableMicro:'2000000',custodyMicro:'0',exceptionMicro:'0'},{uom:'Nos',availableMicro:'1000000',custodyMicro:'0',exceptionMicro:'0'}],movementCounts:[{kind:'OPENING',total:1,recent:1},{kind:'ISSUE',total:1,recent:1},{kind:'RETURN',total:1,recent:1}],sourceRevision:'2026-12-14T15:34:09.610Z',sourceBaselineVerified:true,sourceCounts:{Opening:777,IN:1,Out:164,'Current Stock':616,HFT:139,SERIAL_REFERENCE:9537,BATCH_REFERENCE:462,LEGACY_STICKER:9997},unresolvedCandidates:541});
  if(location.search==='?qa168'){
   const number='HFTD/2627/000001',releaseId='release-167';
@@ -390,6 +391,13 @@ try{
  assert.equal(await has('no BOM revisions are recorded'),true);
  assert.equal(await run("window.__calls.some(c=>c.action==='OPERATIONAL_MIS')"),true);
  assert.equal(await run("window.__calls.some(c=>c.action==='PLAN_SOURCE'||c.action==='PLAN_DIRECTORY')"),false);
+ const dismiss204='document.querySelector(\'[aria-label="Dismiss confirmation"]\')';
+ const confirm204=async(message,detail=false)=>{
+  await wait(()=>run("Array.from(document.querySelectorAll('"+(detail?'dialog ':'')+"[role=status]')).some(n=>n.innerText.includes("+JSON.stringify(message)+")&&n.getBoundingClientRect().height>0)"),'HF204_'+message);
+  await run(dismiss204+'.click()');
+  await wait(()=>run('!'+dismiss204),'HF204_DISMISSED');
+ };
+ assert.equal(await run('!!'+dismiss204),false);
  const dashboardFits="Array.from(document.querySelectorAll('#workspace-main,[data-mis-board],[data-mis-board] article')).every(x=>x.scrollHeight<=x.clientHeight+2&&x.scrollWidth<=x.clientWidth+2)";
  assert.equal(await run(dashboardFits),true);
  assert.equal(await run("document.querySelector('[aria-label=\"Stock unit\"]').value"),'Nos');
@@ -403,6 +411,7 @@ try{
   await verifyExport("Array.from(document.querySelectorAll('dialog footer button')).find(b=>b.textContent.startsWith('Excel'))");
   const n=await run("(async()=>{const xml=await window.__testBook.text();return [xml.split('<row ').length-1,xml.includes('FIXTURE-532')]})()");
   assert.deepEqual(n,[expected+1,true]);
+  await confirm204('Detail Excel export prepared.',true);
  };
  await exportDetail199(536);
  await run("(()=>{const input=document.querySelector('dialog input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'FIXTURE-532');input.dispatchEvent(new Event('input',{bubbles:true}))})()");
@@ -426,6 +435,14 @@ try{
  }
  await misTab('Overview');
  await verifyExport('document.querySelector(\'[aria-label="Export MIS to Excel"]\')');
+ await confirm204('MIS Excel export prepared.');
+ await run("window.__denyMis204=true;document.querySelector('[aria-label=\"Refresh MIS\"]').click()");
+ await wait(()=>has('Your current assignment does not include this management report.'),'HF204_DENIED');
+ assert.equal(await run('!!'+dismiss204),false);
+ await run("window.__denyMis204=false;Array.from(document.querySelectorAll('button')).find(b=>b.innerText==='Refresh MIS').click()");
+ await confirm204('MIS snapshot refreshed.');
+ await wait(()=>has('Posted stock'),'HF204_RELOADED');
+ console.log('HF204 MIS confirmations PASS: no initial or denied toast, verified retry, dashboard and repeated detail Excel, dismissal');
  console.log('HF166_MIS_EXCEL_AND_LAYOUT=PASS');
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await wait(()=>run("!!document.querySelector('[aria-label=\"Next charts\"]')"),'MIS_PHONE_PAGER');

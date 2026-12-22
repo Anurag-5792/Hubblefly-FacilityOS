@@ -1,4 +1,5 @@
 'use client';
+import {Confirmation} from '../action-dialog';
 import MeasureDetail,{type Selection} from "./measure-detail";
 import {createContext,useContext,useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {accountLabels,amounts,arcs,facts,fmt,grid,moveLabel,panels,quantity,sections,sources,spreadsheet,timeLabel,type Section,type Panel,type Summary} from '../../lib/hft/planning/operations-dashboard';
@@ -85,8 +86,9 @@ function Plan({data:{metrics:m},open}:{data:Summary;open?:()=>void}){
   <div className={s.steps}>{steps.map(([icon,n,label])=><div key={label} data-ready={n>0}><Hit area="Planning" label={label}/><span><Icon name={icon}/></span><strong>{fmt(n)}</strong><small>{label}</small></div>)}</div>
  </PanelFrame>;
 }
-type Props={data:Summary;offline?:boolean;warehouse?:ReactNode;refresh?:()=>void;planner?:()=>void;materialDemand?:()=>void;inventory?:string;history?:string;routine?:RoutineActivity|null;routineError?:string};
-export default function OperationsDashboard({data:d,offline=false,warehouse,refresh,planner,materialDemand,inventory,history,routine,routineError}:Props){
+type Props={data:Summary;refreshed?:boolean;offline?:boolean;warehouse?:ReactNode;refresh?:()=>void;planner?:()=>void;materialDemand?:()=>void;inventory?:string;history?:string;routine?:RoutineActivity|null;routineError?:string};
+export default function OperationsDashboard({data:d,refreshed=false,offline=false,warehouse,refresh,planner,materialDemand,inventory,history,routine,routineError}:Props){
+ const [exportCount,setExportCount]=useState(0);
  const [pick,setPick]=useState<Selection|null>(null);
  const supportsRoutine=!offline&&routine!==undefined;
  const [section,setSection]=useState<Section>('Overview'),[numbers,setNumbers]=useState(false),[recent,setRecent]=useState(false),[activityPeriod,setActivityPeriod]=useState<'routine'|'all'|'recent'>(supportsRoutine?'routine':'all');
@@ -106,6 +108,7 @@ export default function OperationsDashboard({data:d,offline=false,warehouse,refr
   if(routine)for(const [label,count] of [['Routine inward',routine.inward],['Routine outward',routine.outward]] as const)
    rows.push([d.scope.legalEntityId,d.scope.siteId,d.scope.warehouseId,routine.asOf,'Activity',label,String(count),'Commands',routine.window+' · '+timeLabel(routine.since),'','']);
   for(let i=0;i<rows.length;i+=500)downloadWorkbook('HFT-MIS-'+d.scope.warehouseId+'-'+d.asOf.slice(0,10)+'-'+(i/500+1),headers,rows.slice(i,i+500));
+  if(rows.length)setExportCount(n=>n+1);
  }
  const {metrics:m}=d,panes=panels[section],g=grid(size.w,size.h,panes.length);
  const movement=(kind:string)=>d.movementCounts.find(x=>x.kind===kind)?.total??0;
@@ -210,5 +213,7 @@ else setPick({title:label,source:'figures',group:area});
     {offline&&<span className={s.readonly}>Read only</span>}
    </div>
   </footer>
- </section>{pick&&!offline&&<MeasureDetail d={d} pick={pick} routine={routine} close={()=>setPick(null)}/>}</InspectContext.Provider>;
+ </section>
+ {(exportCount>0||refreshed)&&<Confirmation key={exportCount}>{exportCount?'MIS Excel export prepared.':'MIS snapshot refreshed.'}</Confirmation>}
+ {pick&&!offline&&<MeasureDetail d={d} pick={pick} routine={routine} close={()=>setPick(null)}/>}</InspectContext.Provider>;
 }

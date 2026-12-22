@@ -1,4 +1,5 @@
 'use client';
+import {Confirmation} from '../action-dialog';
 import {useEffect,useRef,useState} from 'react';
 import {facts,accountLabels,moveLabel,quantity,timeLabel,type Summary} from '../../lib/hft/planning/operations-dashboard';
 import type {RoutineActivity} from '../../lib/hft/planning/routine-activity';
@@ -32,6 +33,7 @@ function auditLine(x:Record<string,unknown>,d:Summary,pick:Selection){
  return {...empty,id:str(x.requestId),date,code:str(r.code),name:[x.action,r.productVersion,r.reference].filter(Boolean).join(' · '),group:moveLabel(kind),unit:str(r.uom),micro:/^-?\d+$/.test(micro)?micro:'',location:str(r.locationId),serial:str(r.serial),batch:str(r.batch),operator:str(x.operatorId)};
 }
 export default function MeasureDetail({pick,d,routine,close}:{pick:Selection;d:Summary;routine?:RoutineActivity|null;close:()=>void}){
+ const [exportCount,setExportCount]=useState(0);
  const [exportError,setExportError]=useState('');
  const ref=useRef<HTMLDialogElement>(null);
  const [data,setData]=useState<Line[]>([]),[status,setStatus]=useState('Loading…'),[retry,setRetry]=useState(0);
@@ -96,8 +98,8 @@ export default function MeasureDetail({pick,d,routine,close}:{pick:Selection;d:S
   try{
    const records=rows.map(x=>[d.scope.warehouseId,pick.title,...cells(x)]);
    downloadBookBytes('HFT-'+pick.source+'-'+d.scope.warehouseId,reportWorkbook([{name:'Detail',rows:[['Warehouse','Measure selected',...headers],...records]}]));
-   setExportError('');
-  }catch{setExportError('Excel export failed. Narrow the filters and retry.');}
+   setExportError('');setExportCount(n=>n+1);
+  }catch{setExportCount(0);setExportError('Excel export failed. Narrow the filters and retry.');}
  }
  return <dialog ref={ref} className={s.detail} aria-label="Measure detail" onCancel={e=>{e.preventDefault();close();}}>
  <header><div><h2>{pick.title}</h2><small>{d.scope.warehouseId} · {stock?(pick.group==='Available'?'Good stock less reservations':'Gross quantities')+' · Current read may differ from the snapshot.':figures?'Summary figures · '+timeLabel(d.asOf):'Through '+timeLabel(d.asOf)}</small></div><button type="button" onClick={close}>Close</button></header>
@@ -112,6 +114,7 @@ export default function MeasureDetail({pick,d,routine,close}:{pick:Selection;d:S
  <div className={s.scroll}><table><thead><tr>{headers.map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{rows.slice(index*10,index*10+10).map(x=><tr key={x.id}>{cells(x).map((v,i)=><td key={i}>{v||'—'}</td>)}</tr>)}</tbody></table></div>
  <footer>{pick.link&&<a href={pick.link}>Open full report ↗</a>}<button type="button" disabled={!rows.length} onClick={save}>Excel · {rows.length} {rows.length===1?'row':'rows'}</button>
  <button type="button" disabled={!index} onClick={()=>setPage(index-1)}>Back</button>{index+1} / {Math.max(1,Math.ceil(rows.length/10))}<button type="button" disabled={(index+1)*10>=rows.length} onClick={()=>setPage(index+1)}>Next</button></footer>
+ {exportCount>0&&<Confirmation key={exportCount}>Detail Excel export prepared.</Confirmation>}
  </dialog>;
 }
 
