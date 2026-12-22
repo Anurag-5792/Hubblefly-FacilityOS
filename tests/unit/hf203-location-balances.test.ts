@@ -25,3 +25,9 @@ test('UAT-034 receipt uses confirmed quantities for the correct location, indepe
   assert.equal(transferSnapshot(entries,'a','BIN2'),null);
  }
 });
+
+test('UAT-031 finds sheet number and compact component, size and shelf references without joining separate fields',()=>{
+ const r={row:812,no:'REF-507',code:'M-001',name:'Fixture Motor',size:'14 mm',catalogueName:'Propulsion',label:'Sticker-61',location:'R01-L1',batch:'LOT07'};
+ for(const q of ['REF-507','M001 14mm','R01L1 Sticker61','Fixture Motor 14mm'])assert.ok(countMatches(r,q),q);
+ for(const q of ['REF-508','M0014','L1LOT07','15mm'])assert.equal(countMatches(r,q),false,q);
+});

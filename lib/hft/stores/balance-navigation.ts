@@ -6,9 +6,14 @@ export function transferDestinations(scopes:Scope[],source:Scope|undefined){
  return scopes.filter(x=>x.legalEntityId===source.legalEntityId&&x.warehouseId!==source.warehouseId&&manages(x));
 }
 
-export function countMatches(row:{row:number;code:string;name:string;size:string;catalogueName:string;label:string;location:string;batch:string},query:string){
- const fields=[row.row,row.code,row.name,row.size,row.catalogueName,row.label,row.location,row.batch].join(' ').toLowerCase();
- return query.toLowerCase().trim().split(/\s+/).every(part=>fields.includes(part));
+export function countMatches(row:{row:number;no?:string;code:string;name:string;size:string;catalogueName:string;label:string;location:string;batch:string},query:string){
+ const fields=[String(row.row),row.no??'',row.code,row.name,row.size,row.catalogueName,row.label,row.location,row.batch].map(v=>v.toLowerCase());
+ // Only normalize references for discovery. Always use the original item code for stock reads.
+ const compact=(v:string)=>v.replace(/[\s_‐‑–-]+/gu,'');
+ return query.toLowerCase().trim().split(/\s+/).every(part=>{
+  const key=compact(part);
+  return fields.some(field=>field.includes(part)||(key.length>0&&compact(field).includes(key)));
+ });
 }
 
 // Use the committed entries only. Never calculate an apparent balance from the requested quantity.

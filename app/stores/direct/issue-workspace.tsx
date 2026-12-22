@@ -1,7 +1,7 @@
 'use client';
 import SummaryCards from '../../summary-cards';
 import ItemFinder,{read} from './item-finder';
-import {outwardExtras,checkSelection} from '../../../lib/hft/stores/item-finder';
+import {outwardExtras,checkSelection,needsOutwardDirectory} from '../../../lib/hft/stores/item-finder';
 import {useEffect,useRef,useState} from 'react';
 import {formatQuantity,parseQuantity} from '../../../lib/hft/domain/quantity';
 import s from '../../administration.module.css';
@@ -26,7 +26,7 @@ export default function IssueWorkspace({catalogSearch,finder,scope,items,recipie
  type Extras=Awaited<ReturnType<typeof outwardExtras>>;
  const [directory,setDirectory]=useState<{base:Item[];query:string;options:Extras;failed:boolean}|null>(null);
  const [verified,setVerified]=useState<{option:Extras[number];item:Item|null}|null>(null);
- const extend=finder&&items.length===100;
+ const extend=needsOutwardDirectory(finder,items.length,catalogSearch);
  const loaded=extend&&directory?.base===items&&directory.query===catalogSearch?directory:null;
  const options=loaded?[...items,...loaded.options]:items;
  const extra=loaded?.options.find(x=>itemKey(x)===selection);
@@ -98,9 +98,10 @@ export default function IssueWorkspace({catalogSearch,finder,scope,items,recipie
  ]}/>}
  <h2>Issue Material / SFG</h2>
  <p>Posting deducts available stock immediately and records who received it.</p>
- <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();search(query);}}><label>Find item or SFG<input maxLength={80} value={query} disabled={blocked} onChange={e=>setQuery(e.target.value)} placeholder="Item code or description"/></label><button type="submit" disabled={blocked}>Find item / SFG</button><button type="button" disabled={blocked} onClick={()=>search('SFG-')}>Show SFGs</button></form>
+ <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();search(query);}}><label>Find item or SFG<input maxLength={80} value={query} disabled={blocked} onChange={e=>setQuery(e.target.value)} placeholder={finder?'Code, description, make or rating':'Item code or description'}/></label><button type="submit" disabled={blocked}>Find item / SFG</button><button type="button" disabled={blocked} onClick={()=>search('SFG-')}>Show SFGs</button>{catalogSearch&&<button type="button" disabled={blocked} onClick={()=>search('')}>Clear item filter</button>}</form>
  {extend&&!loaded&&<p role="status">Loading more item versions…</p>}
  {items.length===100&&(!finder||loaded?.failed)&&<p role="alert">Only the first 100 matches could be loaded. Search by code or description.</p>}
+ {items.length<100&&loaded?.failed&&<p role="alert">Additional catalogue matches unavailable. Search by exact code or retry.</p>}
  {loaded&&!loaded.failed&&<p role="status">{options.length} active item versions loaded.</p>}
  {extra&&verified?.option!==extra&&<p role="status">Checking selected version…</p>}
  {extra&&verified?.option===extra&&!verified.item&&<p role="alert">Could not verify this version. Search again by exact code.</p>}

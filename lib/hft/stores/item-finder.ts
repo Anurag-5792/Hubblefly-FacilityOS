@@ -30,6 +30,10 @@ export async function findItems(read:ReadItems,scope:ItemScope,query:string,afte
  });
  return {items:rows.slice(0,100),next:rows.length>100?rows[99].code:'',lookahead:rows[100]?.code};
 }
+// Stock search can return fewer than 100 entries even when the directory matches a make or rating.
+export function needsOutwardDirectory(finder:boolean,count:number,query:string){
+ return finder&&(count===100||query.trim().length>0);
+}
 // The stock catalogue has no cursor. Extend the dropdown only from the scoped
 // directory. A directory option must still pass checkSelection before use.
 export async function outwardExtras(read:ReadItems,scope:ItemScope,query:string,initial:StockItem[],signal:AbortSignal){

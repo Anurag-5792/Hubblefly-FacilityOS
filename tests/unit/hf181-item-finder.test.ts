@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {checkSelection,findItems,outwardExtras,specifications,type ReadItems} from '../../lib/hft/stores/item-finder.ts';
+import {needsOutwardDirectory,checkSelection,findItems,outwardExtras,specifications,type ReadItems} from '../../lib/hft/stores/item-finder.ts';
 const scope={legalEntityId:'H',siteId:'S',warehouseId:'W'};
 const signal=new AbortController().signal;
 const esc={code:'PART-01',active:true,uom:'Each',version:'3',description:'ESC',tracking:'BATCH_SERIAL',itemGroups:['Electrical'],
@@ -103,4 +103,17 @@ test('UAT-020 retest: abort, denial or missing page boundary cannot publish a pa
  }
  const c=new AbortController();
  await assert.rejects(outwardExtras(async()=>{c.abort();return directory(rows.slice(0,101));},scope,'',first,c.signal));
+});
+
+test('UAT-020 filtered outward search includes directory-only matches and still verifies the stock version',async()=>{
+ for(const n of [0,1,99,100])assert.ok(needsOutwardDirectory(true,n,'T-Motor'));
+ assert.equal(needsOutwardDirectory(false,100,'T-Motor'),false);
+ assert.equal(needsOutwardDirectory(true,3,' '),false);
+ const extra=await outwardExtras(async(_,body)=>{
+  assert.equal((body as {query:string}).query,'T-Motor');
+  return directory([esc]);
+ },scope,'T-Motor',[],signal);
+ assert.deepEqual(extra.map(x=>x.productVersion),['V1','V2']);
+ assert.deepEqual(await checkSelection(read,scope,extra[1].match,'V2',signal),stock);
+ await assert.rejects(checkSelection(async api=>api==='phase1-direct'?directory([esc]):catalogue([]),scope,extra[1].match,'V2',signal));
 });

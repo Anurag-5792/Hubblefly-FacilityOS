@@ -72,6 +72,7 @@ try{
  await click('Location balances');
  await input('Location','BIN1');
  await wait(()=>run("Array.from(document.querySelectorAll('label')).some(l=>l.textContent.trim().startsWith('Location')&&l.querySelector('select')?.value==='BIN1')"),'Source filter',9000);
+ await wait(()=>run("document.querySelector('[aria-label=\"Transfer access\"]')?.innerText.includes('From HF101-WH')&&!document.querySelector('dialog[open]')"),'Transfer access before opening a form',9000);
  await wait(()=>run("(()=>{const b=[...document.querySelectorAll('tr')].find(r=>r.innerText.includes('UILOT')&&r.innerText.includes('AVAILABLE'))?.querySelector('button');if(b?.innerText!=='Transfer'||b.disabled)return false;b.click();return true})()"),'Transfer row',9000);
  await input('Destination','BIN2');await input('Quantity','4');assert.equal(await run("[...document.querySelectorAll('button')].find(b=>b.innerText==='Post transfer').disabled"),true);
  await input('Quantity','2');await click('Post transfer');await saved('TRANSFER');
