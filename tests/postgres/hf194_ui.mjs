@@ -77,6 +77,11 @@ try{
  await click('View item across all positions');
  await wait(()=>run("['BIN1','BIN2'].every(bin=>Array.from(document.querySelectorAll('tr')).some(r=>r.innerText.includes('UILOT')&&r.innerText.includes(bin)&&r.innerText.includes('AVAILABLE')))"),'Both shelves',9000);
  console.log('HF203 destination balance and both shelf readback PASS');
+ await send('Page.navigate',{url:base+'/stores/direct'});
+ await click('Operation history');
+ await click('Check destination stock');
+ await wait(()=>run("Array.from(document.querySelectorAll('tr')).some(r=>r.innerText.includes('BIN1 → BIN2')&&r.innerText.includes('Current stock at BIN2:')&&r.innerText.includes('UILOT'))"),'Historical transfer destination',9000);
+ console.log('HF205 historical destination readback PASS');
  assert.deepEqual(errors,[]);assert.deepEqual(responses,['CREATE','INVOICE_LINE','RECEIVE','ISSUE','RETURN','TRANSFER']);
  console.log('HF194 mounted manager flow PASS');
  const links=await run("Array.from(document.querySelectorAll('a[data-nav-path]'),a=>a.getAttribute('data-nav-path'))");
@@ -113,5 +118,3 @@ try{
 }catch(e){if(ws)console.error((await run('document.body.innerText')).slice(-1300));throw e;}
 finally{if(ws)ws.close();for(const c of [browser,server])if(c?.pid)try{process.kill(-c.pid,'SIGTERM');}catch{}await sleep(350);if(tmp)await rm(tmp,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 }
-
-
