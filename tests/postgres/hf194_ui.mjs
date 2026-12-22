@@ -31,6 +31,7 @@ try{
  ws=new WebSocket(tab.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
  ws.addEventListener('message',event=>{const m=JSON.parse(String(event.data)),p=pending.get(m.id);if(p){pending.delete(m.id);if(m.error)p.reject(Error(JSON.stringify(m.error)));else p.resolve(m.result);}});
  const responses=[],errors=[],readbacks=[];
+ let transferRequest='';
  const account={state:'PENDING_ROLE',employeeId:'HF133-MANAGER',fullName:'Synthetic Manager',email:'hf133-manager@example.invalid',legalEntityId:'HF133-DD',siteId:'EMPLOYMENT-ADMIN',expiresAt:Math.floor(Date.now()/1000)+600,registrationWarehouses:[],scopes:[],phase1DirectEnabled:true,phase1InventoryEnabled:true,qrMediaEnabled:false};
  // Only the synthetic browser account bootstrap is stubbed. All Stores reads and writes
  // run through the real command parsers and scoped PG workers on the fixture socket.
@@ -46,6 +47,7 @@ try{
    else if(request.url.endsWith('/phase1-direct'))result=await admin(manager,p);
    else throw Error('Unexpected request');
    readbacks.push(p.action);
+   if(result.state==='COMMITTED'&&p.action==='TRANSFER')transferRequest=p.requestId;
    if(result.state==='COMMITTED'){responses.push(p.action);console.log('Manager UI committed',p.action);}
   }catch(e){errors.push(String(e));console.error(String(e));status=422;result={code:'FIXTURE_ERROR'};}
   await send('Fetch.fulfillRequest',{requestId,responseCode:status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(JSON.stringify(result)).toString('base64')}).catch(()=>{});
@@ -79,8 +81,12 @@ try{
  console.log('HF203 destination balance and both shelf readback PASS');
  await send('Page.navigate',{url:base+'/stores/direct'});
  await click('Operation history');
- await click('Check destination stock');
- await wait(()=>run("Array.from(document.querySelectorAll('tr')).some(r=>r.innerText.includes('BIN1 → BIN2')&&r.innerText.includes('Current stock at BIN2:')&&r.innerText.includes('UILOT'))"),'Historical transfer destination',9000);
+ assert.ok(transferRequest);
+ const transferRow=`Array.from(document.querySelectorAll('tr')).find(r=>r.innerText.includes(${JSON.stringify(transferRequest)}))`;
+ await wait(()=>run(`(()=>{const b=(${transferRow})?.querySelector('button');if(b?.innerText!=='Check destination stock'||b.disabled)return false;b.click();return true})()`),'Select exact transfer',9000);
+ await wait(()=>run(`(${transferRow})?.innerText.includes('Current stock at BIN2:')`),'Historical transfer destination',9000).catch(async e=>{console.error(await run(`(${transferRow})?.innerText`));throw e;});
+ const detail=await run(`(${transferRow}).innerText`);
+ assert.ok(detail.includes('BIN1 → BIN2')&&detail.includes('UILOT'),detail);
  console.log('HF205 historical destination readback PASS');
  assert.deepEqual(errors,[]);assert.deepEqual(responses,['CREATE','INVOICE_LINE','RECEIVE','ISSUE','RETURN','TRANSFER']);
  console.log('HF194 mounted manager flow PASS');
