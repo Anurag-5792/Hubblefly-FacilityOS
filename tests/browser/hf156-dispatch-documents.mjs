@@ -52,6 +52,10 @@ const mock='('+(()=>{
   });
   return Response.json({state:'LIST_VERIFIED',kind:'ITEM',rows:rows.filter(x=>x.code>p.after).slice(0,101),groupOptions:['Power']});
  }
+ if(location.search.includes('qa203')&&path.endsWith('/phase1-inventory')&&p.action==='CONTEXT'){
+  const scope={legalEntityId:'FIX111',siteId:'SITE1',warehouseId:'WH1',roles:['STORES_IN_CHARGE']};
+  return Response.json({state:'CONTEXT_VERIFIED',scopes:[scope,{...scope,warehouseId:'WH2'},{...scope,warehouseId:'WH3',roles:['STORES_OPERATOR']},{...scope,legalEntityId:'OTHER',warehouseId:'WH4'}]});
+ }
  if(location.search.includes('qa202')){
   const stock=Array.from({length:205},(_,i)=>({code:i===204?'SFG-FIXTURE':'MAT-'+(1000+i),description:'Fixture item',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'})).filter(x=>!p.query||x.code.includes(p.query));
   if(path.endsWith('/phase1-inventory')&&p.action==='CATALOG')return Response.json({state:'CATALOG_VERIFIED',items:stock.slice(0,101),locations:[],suppliers:[],recipients:[]});
@@ -931,6 +935,22 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  await send('Emulation.clearDeviceMetricsOverride');await activate('Close audit');await wait(()=>run("!document.querySelector('dialog[open]')"),'HF186_CLOSE');
  assert.equal(await run("window.__calls.some(x=>['ISSUE','RECEIVE','OPENING','RETURN','COUNT','TRANSFER','RECONCILE_COUNT'].includes(x.action))"),false);
  console.log('HF186_REPLAY_UI=PASS 105 accounts, two-page double read, matched/unknown/check, exact serial, Excel, mobile and no writes');
+ await send('Page.navigate',{url:base+'/stores/direct?view=balances&qa203=1'});
+ await wait(()=>dispatchButton('Search saved count'),'HF203_COUNT_SEARCH');
+ await setField('Item search','Sample rating 40');
+ await activate('Search saved count');
+ await wait(async()=>await has('1 matching count row')&&await dispatchButton('Check all positions'),'HF203_COUNT_MATCH');
+ assert.equal(await has('Store / Box / 22'),true);
+ await activate('Check all positions');
+ await wait(()=>run("window.__calls.some(x=>x.action==='BALANCES'&&x.query==='CHECK-A'&&x.locationId===''&&x.after==='')"),'HF203_BALANCE_LOOKUP');
+ await wait(()=>dispatchButton('Transfer'),'HF203_TRANSFER');
+ await activate('Transfer');
+ await wait(()=>has('Transfer type'),'HF203_MODE');
+ await run("(()=>{const a=document.querySelector('dialog[open] select');a.value='WAREHOUSE_TRANSFER';a.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await wait(()=>has('Destination warehouse'),'HF203_TARGETS');
+ assert.deepEqual(await run("Array.from(document.querySelectorAll('dialog[open] select')[1].options).slice(1).map(o=>o.textContent)"),['SITE1 / WH2']);
+ assert.equal(await run("window.__calls.some(c=>['TRANSFER','COUNT','RECONCILE_COUNT','WAREHOUSE_TRANSFER','OPENING'].includes(c.action))"),false);
+ console.log('HF203 saved count lookup and permitted destinations PASS');
  await send('Page.navigate',{url:base+'/stores/direct?view=issue&qa202=1'});
  const outwardSelector="Array.from(document.querySelectorAll('label')).find(l=>l.textContent.startsWith('Item / active version'))?.querySelector('select')";
  await wait(()=>run(outwardSelector+"?.options.length===206"),'HF202_ALL_205');
