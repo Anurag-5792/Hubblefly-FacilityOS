@@ -40,6 +40,7 @@ type Receipt=NonNullable<ReturnType<typeof shelfReceipt>>;
 type Warehouse={hostEntity:string;hostSite:string;hostWarehouse:string};
 export async function readDestination(receipt:Receipt,scope:Warehouse,read:(body:unknown,signal:AbortSignal)=>Promise<unknown>,signal:AbortSignal){
  let after='';
+ const cursors:string[]=[];
  const unavailable='Destination stock could not be verified. Check Location balances before taking any action.';
  for(let page=0;page<30;page++){
   signal.throwIfAborted();
@@ -53,9 +54,10 @@ export async function readDestination(receipt:Receipt,scope:Warehouse,read:(body
    if(row.code!==receipt.code||row.productVersion!==receipt.productVersion||row.locationId!==receipt.to||
       row.uom!==receipt.uom||row.bucket!=='AVAILABLE'||typeof row.quantityMicro!=='string'||!/^\d{1,19}$/.test(row.quantityMicro)||
       typeof row.batch!=='string'||typeof row.serial!=='string')throw Error(unavailable);
-   return {quantity:row.quantityMicro,batch:row.batch,serial:row.serial};
+   return {quantity:row.quantityMicro,batch:row.batch,serial:row.serial,cursors};
   }
   if(response.rows.length<=100)break;
+  cursors.push(after);
  }
  throw Error(unavailable);
 }

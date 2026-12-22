@@ -23,7 +23,7 @@ test('UAT-034 finds the exact historical destination beyond 100 matches and dist
   assert.deepEqual(body,{...scope,action:'BALANCES',query:'TEST',locationId:'BIN2',after:calls?'100':''});
   return {state:'BALANCES_VERIFIED',rows:calls++?rows.slice(100):rows};
  },signal);
- assert.equal(calls,2);assert.deepEqual(current,{quantity:'0',batch:'LOT',serial:''});
+ assert.equal(calls,2);assert.deepEqual(current,{quantity:'0',batch:'LOT',serial:'',cursors:['100']});
 });
 test('UAT-034 never infers stock on missing, denied, mismatched, malformed or cancelled readback',async()=>{
  for(const rows of [[],[{...stock,locationId:'BIN1'}],[{...stock,accountId:'100'}],[{...stock,code:'TEST2'}],[{...stock,productVersion:'R2'}],[{...stock,quantityMicro:null}]]){

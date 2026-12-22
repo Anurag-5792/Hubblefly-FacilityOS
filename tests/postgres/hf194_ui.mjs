@@ -80,6 +80,8 @@ try{
  await wait(()=>run("['BIN1','BIN2'].every(bin=>Array.from(document.querySelectorAll('tr')).some(r=>r.innerText.includes('UILOT')&&r.innerText.includes(bin)&&r.innerText.includes('AVAILABLE')))"),'Both shelves',9000);
  console.log('HF203 destination balance and both shelf readback PASS');
  await send('Page.navigate',{url:base+'/stores/direct'});
+ await input('Location','BIN1');
+ await wait(()=>run("Array.from(document.querySelectorAll('tr')).some(r=>r.innerText.includes('UILOT')&&r.innerText.includes('BIN1'))&&!Array.from(document.querySelectorAll('tr')).some(r=>r.innerText.includes('UILOT')&&r.innerText.includes('BIN2'))"),'Source only',9000);
  await click('Operation history');
  assert.ok(transferRequest);
  const transferRow=`Array.from(document.querySelectorAll('tr')).find(r=>r.innerText.includes(${JSON.stringify(transferRequest)}))`;
@@ -88,6 +90,16 @@ try{
  const detail=await run(`(${transferRow}).innerText`);
  assert.ok(detail.includes('BIN1 → BIN2')&&detail.includes('UILOT'),detail);
  console.log('HF205 historical destination readback PASS');
+ await click('Open destination balance');
+ const destinationRow="Array.from(document.querySelectorAll('tr')).find(r=>r.querySelector('mark')?.textContent==='Transfer destination')";
+ await wait(()=>run(`(${destinationRow})?.innerText.includes('UILOT')&&(${destinationRow})?.innerText.includes('BIN2')`),'Exact transfer account',9000);
+ await run(`Array.from((${destinationRow}).querySelectorAll('button')).find(b=>b.innerText==='Count').click()`);
+ await wait(()=>run("Array.from(document.querySelectorAll('dialog,[role=dialog]')).some(d=>d.innerText.includes('BIN2')&&d.innerText.includes('Batch UILOT')&&d.innerText.includes('Saving a count'))"),'Destination count identity',9000);
+ await click('Cancel');
+ await click('Operation history');
+ await click('Location balances');
+ await wait(()=>run("['BIN1','BIN2'].every(bin=>Array.from(document.querySelectorAll('tr')).some(r=>r.innerText.includes('UILOT')&&r.innerText.includes(bin)))"),'History clears stale shelf',9000);
+ console.log('HF206 exact destination, count identity and shelf filter reset PASS');
  assert.deepEqual(errors,[]);assert.deepEqual(responses,['CREATE','INVOICE_LINE','RECEIVE','ISSUE','RETURN','TRANSFER']);
  console.log('HF194 mounted manager flow PASS');
  const links=await run("Array.from(document.querySelectorAll('a[data-nav-path]'),a=>a.getAttribute('data-nav-path'))");
