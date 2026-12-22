@@ -1,6 +1,7 @@
 'use client';
 import SummaryCards from '../../summary-cards';
-import ItemFinder from './item-finder';
+import ItemFinder,{read} from './item-finder';
+import {outwardExtras,checkSelection} from '../../../lib/hft/stores/item-finder';
 import {useEffect,useRef,useState} from 'react';
 import {formatQuantity,parseQuantity} from '../../../lib/hft/domain/quantity';
 import s from '../../administration.module.css';
@@ -14,7 +15,7 @@ const itemKey=(x:Item)=>JSON.stringify([x.code,x.productVersion]);
 const employeeKey=(x:Recipient)=>JSON.stringify([x.homeEntity,x.code]);
 const available=(a:Balance)=>{try{const n=BigInt(a.quantityMicro)-BigInt(a.reservedMicro);return n>0n?n:0n;}catch{return 0n;}};
 const eligible=(a:Balance,i:Item,w:string)=>a.code===i.code&&a.productVersion===i.productVersion&&a.uom===i.uom&&a.bucket==='AVAILABLE'&&a.condition==='GOOD'&&a.custodianEmployeeId===''&&available(a)>0n&&(!a.serial||a.serialState==='AVAILABLE'&&a.serialWarehouseId===w&&(i.tracking!=='BATCH_SERIAL'||a.serialBatchNo===a.batch));
-export default function IssueWorkspace({finder,scope,items,recipients,refresh,disabled,onSearchItems,write,initialItem='',initialQr=''}:{finder:boolean;scope:Scope;items:Item[];recipients:Recipient[];refresh:number;disabled:boolean;onSearchItems:(query:string)=>void;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;initialItem?:string;initialQr?:string}){
+export default function IssueWorkspace({catalogSearch,finder,scope,items,recipients,refresh,disabled,onSearchItems,write,initialItem='',initialQr=''}:{catalogSearch:string;finder:boolean;scope:Scope;items:Item[];recipients:Recipient[];refresh:number;disabled:boolean;onSearchItems:(query:string)=>void;write:(action:string,code:string,fields:Record<string,string>)=>Promise<boolean>;initialItem?:string;initialQr?:string}){
  const [query,setQuery]=useState(initialItem.slice(0,80)),[selection,setSelection]=useState(''),[accounts,setAccounts]=useState<Balance[]>([]),[cursor,setCursor]=useState(''),[next,setNext]=useState(''),[loadedKey,setLoadedKey]=useState(''),[status,setStatus]=useState('Select an admitted item or SFG.'),[state,setState]=useState<'idle'|'loading'|'ready'|'error'>('idle'),[accountId,setAccountId]=useState(''),[employee,setEmployee]=useState(''),[purpose,setPurpose]=useState(''),[workOrder,setWorkOrder]=useState(''),[quantity,setQuantity]=useState(''),[sending,setSending]=useState(false);
  const [evidence,setEvidence]=useState(()=>newMovementDetails(initialQr)),[photoBusy,setPhotoBusy]=useState(false);
  const [byName,setByName]=useState(false),[typedName,setTypedName]=useState('');
@@ -22,7 +23,31 @@ export default function IssueWorkspace({finder,scope,items,recipients,refresh,di
  const matches=recipients.filter(r=>r.name.trim().replace(/\s+/gu,' ').toLowerCase()===recipientName.toLowerCase());
  const nameReady=recipientName.length>=2&&/[\p{L}]/u.test(recipientName)&&matches.length===0;
  const lock=useRef(false),mounted=useRef(true),initialApplied=useRef(false);
- const item=items.find(x=>itemKey(x)===selection),recipient=recipients.find(x=>employeeKey(x)===employee);
+ type Extras=Awaited<ReturnType<typeof outwardExtras>>;
+ const [directory,setDirectory]=useState<{base:Item[];query:string;options:Extras;failed:boolean}|null>(null);
+ const [verified,setVerified]=useState<{option:Extras[number];item:Item|null}|null>(null);
+ const extend=finder&&items.length===100;
+ const loaded=extend&&directory?.base===items&&directory.query===catalogSearch?directory:null;
+ const options=loaded?[...items,...loaded.options]:items;
+ const extra=loaded?.options.find(x=>itemKey(x)===selection);
+ useEffect(()=>{
+  if(!extend)return;
+  const c=new AbortController();
+  outwardExtras(read,scope,catalogSearch,items,c.signal).then(options=>{
+   if(!c.signal.aborted)setDirectory({base:items,query:catalogSearch,options,failed:false});
+  }).catch(()=>{if(!c.signal.aborted)setDirectory({base:items,query:catalogSearch,options:[],failed:true});});
+  return()=>c.abort();
+ },[extend,scope,catalogSearch,items]);
+ useEffect(()=>{
+  setVerified(null);
+  if(!extra)return;
+  const c=new AbortController();
+  checkSelection(read,scope,extra.match,extra.productVersion,c.signal).then(item=>{
+   if(!c.signal.aborted)setVerified({option:extra,item});
+  }).catch(()=>{if(!c.signal.aborted)setVerified({option:extra,item:null});});
+  return()=>c.abort();
+ },[extra,scope]);
+ const item=extra?(verified?.option===extra?verified.item:null):items.find(x=>itemKey(x)===selection),recipient=recipients.find(x=>employeeKey(x)===employee);
  const {legalEntityId:hostEntity,siteId:hostSite,warehouseId:hostWarehouse}=scope;
  const code=item?.code??'',version=item?.productVersion??'',uom=item?.uom??'',tracking=item?.tracking??'';
  const key=JSON.stringify([hostEntity,hostSite,hostWarehouse,code,version,uom,tracking,cursor,refresh]);
@@ -60,7 +85,7 @@ export default function IssueWorkspace({finder,scope,items,recipients,refresh,di
  return <section className="panel">
  {!current&&<SummaryCards label="Outward preparation" cards={[
   {label:'Warehouse',value:scope.warehouseId,note:scope.siteId},
-  {label:'Items in selection',value:items.length,note:'Current options only'},
+  {label:'Items in selection',value:options.length,note:'Active versions'},
   {label:'Listed recipients',value:recipients.length,note:'New recipients can be entered by name'},
   {label:'Stock check',value:state==='error'?'Unavailable':state==='loading'?'Checking…':'Select item',critical:state==='error'}
  ]}/>}
@@ -74,12 +99,16 @@ export default function IssueWorkspace({finder,scope,items,recipients,refresh,di
  <h2>Issue Material / SFG</h2>
  <p>Posting deducts available stock immediately and records who received it.</p>
  <form className={s.form+' '+s.searchRow} onSubmit={e=>{e.preventDefault();search(query);}}><label>Find item or SFG<input maxLength={80} value={query} disabled={blocked} onChange={e=>setQuery(e.target.value)} placeholder="Item code or description"/></label><button type="submit" disabled={blocked}>Find item / SFG</button><button type="button" disabled={blocked} onClick={()=>search('SFG-')}>Show SFGs</button></form>
- {items.length===100&&<p role="status">Quick selection shows the first 100 matches. {finder?'Browse the catalogue for more items or narrow your search.':'Narrow your search by item code or description.'}</p>}
+ {extend&&!loaded&&<p role="status">Loading more item versions…</p>}
+ {items.length===100&&(!finder||loaded?.failed)&&<p role="alert">Only the first 100 matches could be loaded. Search by code or description.</p>}
+ {loaded&&!loaded.failed&&<p role="status">{options.length} active item versions loaded.</p>}
+ {extra&&verified?.option!==extra&&<p role="status">Checking selected version…</p>}
+ {extra&&verified?.option===extra&&!verified.item&&<p role="alert">Could not verify this version. Search again by exact code.</p>}
  {finder&&<ItemFinder allowBrowse scope={scope} initial={query} disabled={blocked||photoBusy} choose={i=>{
   initialApplied.current=true;search(i.code);setEmployee('');setPurpose('');setWorkOrder('');setSelection(itemKey(i));
  }}/>}
  <form className={s.form} onSubmit={e=>{e.preventDefault();void submit();}}>
- <label>Item / active version<select required disabled={blocked} value={selection} onChange={e=>{const next=items.find(i=>itemKey(i)===e.target.value);clearEvidence(!!next&&next.code===item?.code);setByName(false);setTypedName('');setSelection(e.target.value);setCursor('');setAccountId('');setQuantity('');setEmployee('');}}><option value="">Select item or SFG</option>{items.map(i=><option key={itemKey(i)} value={itemKey(i)}>{i.description||'Name not recorded'} — {i.code} / {i.productVersion}</option>)}</select></label>
+ <label>Item / active version<select required disabled={blocked} value={selection} onChange={e=>{const next=options.find(i=>itemKey(i)===e.target.value);clearEvidence(!!next&&next.code===item?.code);setByName(false);setTypedName('');setSelection(e.target.value);setCursor('');setAccountId('');setQuantity('');setEmployee('');}}><option value="">Select item or SFG</option>{options.map(i=><option key={itemKey(i)} value={itemKey(i)}>{i.description||'Name not recorded'} — {i.code} / {i.productVersion}</option>)}</select></label>
  {item&&<p className={s.itemName}>Selected item: {item.description||'Name not recorded'} · {item.code} / {item.productVersion} · {item.uom}</p>}
  <div role="status" className={s.notice} aria-busy={state==='loading'}>{status}</div>
  <label>Available stock source<select required disabled={blocked||!current||!accounts.length} value={accountId} onChange={e=>{const a=accounts.find(x=>x.accountId===e.target.value);clearEvidence(true);setAccountId(e.target.value);setQuantity(a?.serial?'1':'');}}><option value="">Select storage position / batch / serial</option>{(current?accounts:[]).map(a=><option key={a.accountId} value={a.accountId}>{a.locationId} · {a.batch||'No batch'} · {a.serial||'No serial'} · Available {formatQuantity(available(a))} {a.uom}</option>)}</select></label>

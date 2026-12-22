@@ -28,7 +28,31 @@ export async function findItems(read:ReadItems,scope:ItemScope,query:string,afte
   return {code:r.code,description:r.description,active:r.active,tracking:r.tracking,uom:r.uom,version:r.version,versions,
    itemGroups:r.itemGroups,availableMicro:r.availableMicro,specification:r.specification==null?null:parseSpecifications(r.specification)};
  });
- return {items:rows.slice(0,100),next:rows.length>100?rows[99].code:''};
+ return {items:rows.slice(0,100),next:rows.length>100?rows[99].code:'',lookahead:rows[100]?.code};
+}
+// The stock catalogue has no cursor. Extend the dropdown only from the scoped
+// directory. A directory option must still pass checkSelection before use.
+export async function outwardExtras(read:ReadItems,scope:ItemScope,query:string,initial:StockItem[],signal:AbortSignal){
+ const seen=new Set(initial.map(i=>JSON.stringify([i.code,i.productVersion])));
+ const extra:(StockItem&{match:Match})[]=[];
+ let after='',expected:string|undefined;
+ for(let page=0;page<50;page++){
+  const result=await findItems(read,scope,query,after,signal,true);
+  signal.throwIfAborted();
+  if(expected&&result.items[0]?.code!==expected)throw Error(invalid);
+  for(const match of result.items){
+   if(!match.active||match.code.length>80)continue;
+   for(const productVersion of match.versions){
+    if(!seen.has(JSON.stringify([match.code,productVersion]))){
+     const {code,description,uom,tracking}=match;
+     extra.push({code,description,uom,tracking,productVersion,match});
+    }
+   }
+  }
+  if(!result.next)return extra;
+  after=result.next;expected=result.lookahead;
+ }
+ throw Error(invalid);
 }
 // Revalidate both the approved directory revision and the stock catalogue. Never guess a version.
 export async function checkSelection(read:ReadItems,scope:ItemScope,pick:Match,productVersion:string,signal:AbortSignal):Promise<StockItem>{

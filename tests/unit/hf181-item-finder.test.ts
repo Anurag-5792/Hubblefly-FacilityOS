@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {checkSelection,findItems,specifications,type ReadItems} from '../../lib/hft/stores/item-finder.ts';
+import {checkSelection,findItems,outwardExtras,specifications,type ReadItems} from '../../lib/hft/stores/item-finder.ts';
 const scope={legalEntityId:'H',siteId:'S',warehouseId:'W'};
 const signal=new AbortController().signal;
 const esc={code:'PART-01',active:true,uom:'Each',version:'3',description:'ESC',tracking:'BATCH_SERIAL',itemGroups:['Electrical'],
@@ -72,4 +72,35 @@ test('UAT-020 outward browsing reaches every page and rechecks an item beyond th
  assert.deepEqual(await checkSelection(verify,scope,second.items[0],'V2',signal),target);
  await assert.rejects(findItems(browse,scope,'','',signal),/Enter a code/);
  await assert.rejects(findItems(async()=>({state:'DENIED'}),scope,'','',signal,true));
+});
+
+test('UAT-020 retest: main selector adds later materials and SFG versions once, scoped to the submitted filter',async()=>{
+ const rows=Array.from({length:205},(_,i)=>({...esc,code:'SFG-'+(1000+i),active:i!==103}));
+ const first=rows.slice(0,50).flatMap(r=>['V1','V2'].map(productVersion=>({...stock,code:r.code,productVersion})));
+ const calls:string[]=[];
+ const readPage:ReadItems=async(api,body)=>{
+  const {after}=body as {after:string};
+  assert.equal(api,'phase1-direct');
+  assert.deepEqual(body,{action:'LIST',kind:'ITEM',hostEntity:'H',hostSite:'S',hostWarehouse:'W',query:'SFG-',after});
+  calls.push(after);
+  return directory(rows.filter(r=>r.code>after).slice(0,101));
+ };
+ const extra=await outwardExtras(readPage,scope,'SFG-',first,signal);
+ assert.deepEqual(calls,['','SFG-1099','SFG-1199']);
+ const choices=[...first,...extra].map(x=>[x.code,x.productVersion]);
+ assert.deepEqual(choices,rows.filter(r=>r.active).flatMap(r=>['V1','V2'].map(v=>[r.code,v])));
+ const end=extra[extra.length-1];
+ const target={...stock,code:'SFG-1204'};
+ const verify:ReadItems=async api=>api==='phase1-direct'?directory([rows[204]]):catalogue([target]);
+ assert.deepEqual(await checkSelection(verify,scope,end.match,end.productVersion,signal),target);
+ await assert.rejects(checkSelection(async api=>api==='phase1-direct'?directory([rows[204]]):catalogue([]),scope,end.match,'V2',signal),/changed/);
+});
+test('UAT-020 retest: abort, denial or missing page boundary cannot publish a partial list',async()=>{
+ const rows=Array.from({length:105},(_,i)=>({...esc,code:'MAT-'+(1000+i)}));
+ const first=rows.slice(0,100).map(r=>({...stock,code:r.code}));
+ for(const response of [{state:'DENIED'},directory(rows.slice(101)),directory([])]){
+  await assert.rejects(outwardExtras(async(_,body)=>(body as {after:string}).after?response:directory(rows.slice(0,101)),scope,'',first,signal));
+ }
+ const c=new AbortController();
+ await assert.rejects(outwardExtras(async()=>{c.abort();return directory(rows.slice(0,101));},scope,'',first,c.signal));
 });

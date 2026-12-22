@@ -6,7 +6,7 @@ import s from '../../administration.module.css';
 import css from '../dispatch/dispatch-report.module.css';
 import f from './item-finder.module.css';
 
-const read:ReadItems=async(api,body,signal)=>{
+export const read:ReadItems=async(api,body,signal)=>{
  const r=await fetch('/api/hft/'+api,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
  if(!r.ok)throw Error('Item lookup unavailable. Check your session and warehouse access.');
  return r.json();

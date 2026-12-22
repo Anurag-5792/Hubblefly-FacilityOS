@@ -52,6 +52,11 @@ const mock='('+(()=>{
   });
   return Response.json({state:'LIST_VERIFIED',kind:'ITEM',rows:rows.filter(x=>x.code>p.after).slice(0,101),groupOptions:['Power']});
  }
+ if(location.search.includes('qa202')){
+  const stock=Array.from({length:205},(_,i)=>({code:i===204?'SFG-FIXTURE':'MAT-'+(1000+i),description:'Fixture item',productVersion:'STOCK',uom:'Nos',tracking:'BATCH_SERIAL'})).filter(x=>!p.query||x.code.includes(p.query));
+  if(path.endsWith('/phase1-inventory')&&p.action==='CATALOG')return Response.json({state:'CATALOG_VERIFIED',items:stock.slice(0,101),locations:[],suppliers:[],recipients:[]});
+  if(path.endsWith('/phase1-direct')&&p.action==='LIST'&&p.kind==='ITEM')return Response.json({state:'LIST_VERIFIED',kind:'ITEM',rows:stock.filter(x=>x.code>p.after).slice(0,101).map(x=>({...x,active:true,version:'1',versions:[{version_code:'STOCK',state:'ACTIVE'},{version_code:'OLD',state:'RETIRED'}],itemGroups:[],availableMicro:'1000000'}))});
+ }
  if(location.search.includes('qa181')&&path.endsWith('/phase1-direct')&&p.action==='LIST'&&p.kind==='ITEM'){
   const specification={componentType:'ESC',properties:[],make:'T-Motor',model:'Fixture 1',partNumber:'E-40',dimensions:[{parameter:'Length',value:'35',unit:'mm'}],ratings:[{parameter:'Current',value:'40',unit:'A'},{parameter:'Voltage',value:'24',unit:'V'}]};
   const primary={code:'ITEM-A',description:'Synthetic tracked item',specification,active:true,version:'1',versions:[{version_code:'STOCK',state:'ACTIVE'},{version_code:'V0',state:'RETIRED'}],tracking:'BATCH_SERIAL',uom:'Nos',itemGroups:['Power'],availableMicro:'0'};
@@ -926,6 +931,13 @@ sys.stdout.buffer.write(dst.getvalue())`,mode],{input:book179});
  await send('Emulation.clearDeviceMetricsOverride');await activate('Close audit');await wait(()=>run("!document.querySelector('dialog[open]')"),'HF186_CLOSE');
  assert.equal(await run("window.__calls.some(x=>['ISSUE','RECEIVE','OPENING','RETURN','COUNT','TRANSFER','RECONCILE_COUNT'].includes(x.action))"),false);
  console.log('HF186_REPLAY_UI=PASS 105 accounts, two-page double read, matched/unknown/check, exact serial, Excel, mobile and no writes');
+ await send('Page.navigate',{url:base+'/stores/direct?view=issue&qa202=1'});
+ const outwardSelector="Array.from(document.querySelectorAll('label')).find(l=>l.textContent.startsWith('Item / active version'))?.querySelector('select')";
+ await wait(()=>run(outwardSelector+"?.options.length===206"),'HF202_ALL_205');
+ await run("(()=>{const a="+outwardSelector+";a.value=JSON.stringify(['SFG-FIXTURE','STOCK']);a.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await wait(()=>run("Array.from(document.querySelectorAll('option')).some(o=>o.textContent.includes('LOT-SFG')&&o.textContent.includes('SER-SFG')&&o.textContent.includes('Available 1 Nos'))"),'HF202_CHECK_STOCK');
+ assert.equal(await run("window.__calls.some(x=>x.action==='CATALOG'&&x.query==='SFG-FIXTURE')&&!window.__calls.some(x=>x.action==='ISSUE')"),true);
+ console.log('HF202_OUTWARD_UI=PASS 205 selectable versions, last SFG checked against stock and no issue posted');
  for(const view of ['issue','invoices&start=inward','balances']){
   await send('Page.navigate',{url:base+'/stores/direct?view='+view+'&qa181=1'});
   const openFinder=view==='issue'?'Browse catalogue / search by make or rating':'Find by make or rating';
