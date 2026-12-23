@@ -76,7 +76,7 @@ try{
  await wait(()=>run("(()=>{const b=[...document.querySelectorAll('tr')].find(r=>r.innerText.includes('UILOT')&&r.innerText.includes('AVAILABLE'))?.querySelector('button');if(b?.innerText!=='Transfer'||b.disabled)return false;b.click();return true})()"),'Transfer row',9000);
  await input('Destination','BIN2');await input('Quantity','4');assert.equal(await run("[...document.querySelectorAll('button')].find(b=>b.innerText==='Post transfer').disabled"),true);
  await input('Quantity','2');await click('Post transfer');await saved('TRANSFER');
- await wait(()=>run("Array.from(document.querySelectorAll('tr')).some(r=>r.innerText.includes('UILOT')&&r.innerText.includes('BIN2')&&r.innerText.includes('AVAILABLE'))&&Array.from(document.querySelectorAll('label')).some(l=>l.textContent.trim().startsWith('Location')&&l.querySelector('select')?.value==='BIN2')"),'Destination balance after transfer',9000);
+ await wait(()=>run("Array.from(document.querySelectorAll('tr')).some(r=>r.innerText.includes('UILOT')&&r.innerText.includes('BIN2')&&r.innerText.includes('AVAILABLE')&&r.querySelector('mark')?.textContent==='Transfer destination')&&Array.from(document.querySelectorAll('label')).some(l=>l.textContent.trim().startsWith('Location')&&l.querySelector('select')?.value==='BIN2')"),'Destination balance after transfer',9000);
  await click('View item across all positions');
  await wait(()=>run("['BIN1','BIN2'].every(bin=>Array.from(document.querySelectorAll('tr')).some(r=>r.innerText.includes('UILOT')&&r.innerText.includes(bin)&&r.innerText.includes('AVAILABLE')))"),'Both shelves',9000);
  console.log('HF203 destination balance and both shelf readback PASS');

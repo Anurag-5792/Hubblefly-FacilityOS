@@ -4,7 +4,7 @@ import {scheduleSessionExpiry} from '../../session-expiry';
 import SummaryCards,{SummaryHeader} from '../../summary-cards';
 import ItemFinder from './item-finder';
 import SavedCountSearch from './saved-count-search';
-import {transferDestinations,transferSnapshot,shelfReceipt,readDestination} from '../../../lib/hft/stores/balance-navigation';
+import {transferDestinations,transferSnapshot,shelfReceipt,readDestination,nextDestinationCursor} from '../../../lib/hft/stores/balance-navigation';
 import {Suspense,useEffect,useState,useRef} from 'react';
 import {useSearchParams} from 'next/navigation';
 import {normalizeStoresView,storesTab} from '../../../lib/hft/stores/direct-workspace-navigation';
@@ -116,9 +116,17 @@ function DirectInventoryWorkspace(){
  useEffect(()=>{const sc=scopes.find(x=>scopeKey(x)===selected);if(!sc||tab==='INVOICES'||tab==='CUSTODY'||tab==='SOURCE'||tab==='ISSUE')return;const c=new AbortController();setAccounts([]);setHistory([]);setMore(false);setListState('loading');
   post({action:tab,hostEntity:sc.legalEntityId,hostSite:sc.siteId,hostWarehouse:sc.warehouseId,query:search,after,...(tab==='BALANCES'?{locationId:locationFilter}:{})},c.signal).then(v=>{
    if(c.signal.aborted)return;if(v.state!==(tab==='BALANCES'?'BALANCES_VERIFIED':'HISTORY_VERIFIED')||!Array.isArray(v.rows)||v.rows.length>101)throw Error('Inventory readback unavailable.');
-   if(tab==='BALANCES')setAccounts(v.rows.slice(0,100));else setHistory(v.rows.slice(0,100));setMore(v.rows.length>100);setListState('ready');setMessage(v.rows.length?'Records loaded.':'No matching records.');
+   if(tab==='BALANCES'){
+    const next=nextDestinationCursor(v.rows,destinationId,cursors);
+    if(next){setCursors([...cursors,next]);return;}
+    setAccounts(v.rows.slice(0,100));
+   }else setHistory(v.rows.slice(0,100));
+   setMore(v.rows.length>100);setListState('ready');
+   setMessage(tab==='BALANCES'&&destinationId&&!v.rows.slice(0,100).some((a:Account)=>a.accountId===destinationId)
+    ?'Transfer destination not located. Check Operation history before taking any action. Do not repeat the transfer.'
+    :v.rows.length?'Records loaded.':'No matching records.');
   }).catch(e=>{if(!c.signal.aborted){setAccounts([]);setHistory([]);setListState('error');setMessage(e.message);}});return()=>c.abort();
- },[selected,scopes,tab,search,locationFilter,after,refresh]);
+ },[selected,scopes,tab,search,locationFilter,after,refresh,destinationId,cursors]);
  useEffect(()=>{setDestinationLocations([]);if(!destinationScopeKey)return;const target=scopes.find(x=>scopeKey(x)===destinationScopeKey);if(!target)return;const c=new AbortController();
   post({action:'CATALOG',hostEntity:target.legalEntityId,hostSite:target.siteId,hostWarehouse:target.warehouseId,query:''},c.signal).then(v=>{if(c.signal.aborted)return;if(v.state!=='CATALOG_VERIFIED'||!Array.isArray(v.locations))throw Error('Destination storage positions unavailable.');setDestinationLocations(v.locations.slice(0,1000));}).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>c.abort();
  },[destinationScopeKey,scopes,refresh]);
@@ -130,7 +138,7 @@ function DirectInventoryWorkspace(){
   try{const v=await post({...params,kind:'INVENTORY',action,code,requestId,...fields},c.signal);if(c.signal.aborted)return false;
    if(v.state!=='COMMITTED'||v.durable!==true||v.requestId!==requestId)throw Error('The saved result needs confirmation.');
    sessionStorage.removeItem('hf133.pending');setPending(null);if(!deferRefresh){if(action==='TRANSFER'){
-    showBalances(code,fields.destinationLocation);
+    showBalances(code,fields.destinationLocation,[],shelfReceipt(action,v)?.accountId);
    }else if(editor?.account)rememberPosition();else setAfter('');if(action==='ISSUE'&&tab==='ISSUE'){setManualLaunch(null);setTab('BALANCES');}setEditor(null);if(action!=='TRANSFER')setRefresh(x=>x+1);}
    if(!deferRefresh&&['RECEIVE','ISSUE','RETURN','TRANSFER','WAREHOUSE_TRANSFER'].includes(action)){
     const verb=action==='RECEIVE'?(v.stockChanged?'QC accepted':'QC rejected, no stock added'):action==='ISSUE'?'Issued':action==='RETURN'?'Returned · '+fields.condition:'Transferred to '+[fields.destinationWarehouseId,fields.destinationLocation].filter(Boolean).join(' / ');
@@ -223,7 +231,7 @@ function DirectInventoryWorkspace(){
  <div className={s.tableWrap}><table><thead><tr><th>Operation</th><th>Item</th><th>Quantity / variance</th><th>Recorded</th><th>Reference</th><th>Action</th></tr></thead><tbody>{!history.length&&<EmptyRows columns={6} state={listState} title="No recorded operations in this view" description="Completed inventory operations appear here after verified posting."/>}{history.map(h=><tr key={h.requestId}><td>{h.action.replaceAll('_',' ')}{typeof h.result.serialDisposition==='string'&&<><br/><small>{String(h.result.serialNumber??'')} · {h.result.serialDisposition}</small></>}{h.action==='WAREHOUSE_TRANSFER'&&<><br/><small>Destination: {String(h.result.destinationSiteId??'')} / {String(h.result.destinationWarehouseId??'')} / {String(h.result.destinationLocation??'')}</small></>}</td><td>{String(h.result.code??'')} / {String(h.result.productVersion??'')}</td><td>{amount(h.result.varianceMicro??h.result.quantityMicro)} {String(h.result.uom??'')}</td><td>{new Date(h.recordedAt).toLocaleString()}<br/><small>Operator: {h.operatorId??'Not recorded'}</small>{typeof h.result.movementDate==='string'&&<><br/><small>Movement: {h.result.movementDate}</small></>}</td><td><small>{h.requestId}</small>{typeof h.result.entryMethod==='string'&&<><br/>{h.result.entryMethod==='REGISTERED_QR'?'Registered QR':'Manual'}</>}{['ISSUE','RECEIVE'].includes(h.action)&&typeof h.result.entryMethod!=='string'&&<><br/><small>Entry method not recorded</small></>}{typeof h.result.reference==='string'&&h.result.reference&&<><br/>{h.result.reference}</>}{typeof h.result.remarks==='string'&&h.result.remarks&&<><br/><small>{h.result.remarks}</small></>}{typeof h.result.countEvidence==='string'&&<><br/><small>Count evidence: {h.result.countEvidence}</small></>}{typeof h.result.photoSha256==='string'&&<MovementPhoto scope={scope} requestId={h.requestId} digest={h.result.photoSha256}/>}</td><td>{h.action==='TRANSFER'&&<ShelfDestination key={selected+':'+h.requestId} scope={scope} operation={h} disabled={disable} openBalance={showBalances}/>}{canManage&&h.action==='COUNT'&&<button type="button" disabled={!canMutate} onClick={()=>{if(window.confirm('Reconcile this recorded count? Any later stock movement will invalidate the observation.'))void write('RECONCILE_COUNT',String(h.result.code),{countRequestId:h.requestId});}}>Reconcile count</button>}</td></tr>)}</tbody></table></div>}
  <p className={s.pageMeta}>{listState==='ready'?'Page '+(cursors.length+1)+' · Showing '+(tab==='BALANCES'?accounts.length:history.length)+' records on this page.':'Record list not yet verified.'} {more?'Additional matching records available.':''}</p>
  {tab==='BALANCES'&&accounts.length>0&&params&&<button type="button" disabled={disable} onClick={()=>downloadWorkbook('HFT-OS-balances-current-page',['company','site','warehouse','item_code','product_version','uom','location','batch','serial','bucket','condition','quantity','reserved','account_version'],accounts.map(a=>[params.hostEntity,params.hostSite,params.hostWarehouse,a.code,a.productVersion,a.uom,a.locationId,a.batch,a.serial,a.bucket,a.condition,amount(a.quantityMicro),amount(a.reservedMicro),a.accountVersion]))}>Export current balances page</button>}
- {after&&<button type="button" disabled={disable||listState==='loading'} onClick={()=>setCursors(xs=>xs.slice(0,-1))}>Previous page</button>}{more&&<button type="button" disabled={disable||listState!=='ready'} onClick={()=>setAfter(tab==='BALANCES'?accounts[accounts.length-1].accountId:history[history.length-1].requestId)}>Next page</button>}{after&&<button type="button" onClick={()=>setAfter('')}>First page</button>}
+ {after&&<button type="button" disabled={disable||listState==='loading'} onClick={()=>{setDestinationId('');setCursors(xs=>xs.slice(0,-1));}}>Previous page</button>}{more&&<button type="button" disabled={disable||listState!=='ready'} onClick={()=>setAfter(tab==='BALANCES'?accounts[accounts.length-1].accountId:history[history.length-1].requestId)}>Next page</button>}{after&&<button type="button" onClick={()=>setAfter('')}>First page</button>}
  </>}
  </section>
  {editor&&<ActionDialog id="inventory-operation-editor" title={editor.action==='OPENING'?'Opening stock':editor.action==='COUNT'?'Record physical count':editor.action==='ISSUE'?'Issue material':editor.action==='WAREHOUSE_TRANSFER'?'Inter-warehouse transfer':'Transfer stock'} close={()=>setEditor(null)} busy={busy} message={message}>

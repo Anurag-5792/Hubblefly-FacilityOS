@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {shelfReceipt,readDestination} from '../../lib/hft/stores/balance-navigation.ts';
+import {shelfReceipt,readDestination,nextDestinationCursor} from '../../lib/hft/stores/balance-navigation.ts';
 
 const scope={hostEntity:'E',hostSite:'S',hostWarehouse:'W'};
 const source={accountId:'001',deltaMicro:'-2000000',location:'BIN1',afterMicro:'0'};
@@ -32,4 +32,15 @@ test('UAT-034 never infers stock on missing, denied, mismatched, malformed or ca
  await assert.rejects(readDestination(receipt,scope,async()=>({state:'DENIED',rows:[stock]}),signal));
  const c=new AbortController();
  await assert.rejects(readDestination(receipt,scope,async()=>{c.abort();return {state:'BALANCES_VERIFIED',rows:[stock]};},c.signal));
+});
+
+test('UAT-034 follows a confirmed shelf transfer past the 100 rendered accounts only when needed',()=>{
+ const rows=Array.from({length:101},(_,i)=>({accountId:String(i+1).padStart(3,'0')}));
+ assert.equal(nextDestinationCursor(rows,receipt.accountId,[]),'100');
+ assert.equal(nextDestinationCursor(rows,'100',[]),'');
+ assert.equal(nextDestinationCursor(rows,'',[]),'');
+ assert.equal(nextDestinationCursor(rows.slice(0,100),receipt.accountId,[]),'');
+ assert.equal(nextDestinationCursor(rows,receipt.accountId,['100']),'');
+ assert.equal(nextDestinationCursor(rows,receipt.accountId,Array(29).fill('000')),'');
+ assert.equal(nextDestinationCursor([...rows].reverse(),receipt.accountId,[]),'');
 });

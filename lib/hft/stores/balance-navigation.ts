@@ -66,3 +66,14 @@ export async function readDestination(receipt:Receipt,scope:Warehouse,read:(body
  }
  throw Error(unavailable);
 }
+
+// A 101st row signals another page. Only the first 100 rows are rendered.
+export function nextDestinationCursor(rows:{accountId:string}[],target:string,cursors:string[]){
+ if(!target||rows.length!==101||cursors.length>=29)return '';
+ let last=cursors.at(-1)??'';
+ for(const row of rows.slice(0,100)){
+  if(typeof row?.accountId!=='string'||row.accountId<=last||row.accountId===target)return '';
+  last=row.accountId;
+ }
+ return last;
+}
