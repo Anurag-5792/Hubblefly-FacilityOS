@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../session-expiry';
 import Link from 'next/link';
 import {useEffect,useRef,useState} from 'react';
 import {CorporateBrand,Icon} from '../masters/live/workspace-components';
@@ -55,8 +56,8 @@ function RequirementsOverview({planning}:{planning:boolean}){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[]);
  useEffect(()=>{
-  if(!ctx)return;const timer=window.setTimeout(()=>clear('Management session expired. Sign in again.'),Math.max(0,ctx.expiresAt*1000-Date.now()+50));
-  return()=>window.clearTimeout(timer);
+  if(!ctx)return;
+  return scheduleSessionExpiry(ctx.expiresAt,()=>clear('Management session expired. Sign in again.'));
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[ctx]);
  function chooseScope(value:string){
@@ -181,3 +182,4 @@ export default function ManagementWorkspace({requirementsOnly,presentationOnly=f
   </div>
  </div>;
 }
+

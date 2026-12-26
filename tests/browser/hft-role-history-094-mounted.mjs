@@ -83,7 +83,8 @@ async function openEmployee(){
 async function reload(){const old=await run('window.__fixtureLoad');await send('Page.reload');await wait(async()=>{const id=await run('window.__fixtureLoad');return !!id&&id!==old&&await has('Role source connected');},'RELOADED');}
 async function workflow(){
  await send('Page.navigate',{url:URL_ROOT+'/settings/users-roles'});
- await openEmployee();await click('Load older history');await wait(()=>has('Older private fixture event'),'PAGINATION_OK');
+ await openEmployee();assert.ok(await has('View stock records'));assert.equal(await run('Boolean(document.querySelector("a[aria-current=page][href=\\"/settings/users-roles\\"]"))'),true);
+ await click('Load older history');await wait(()=>has('Older private fixture event'),'PAGINATION_OK');
  assert.equal(await run('window.__calls.filter(x=>x.action==="VIEW").every(x=>x.bound==="a".repeat(64))'),true);
  await reload();await openEmployee();
  await click('Assign or change roles');await wait(()=>run('document.querySelector("dialog").open'),'DIALOG');

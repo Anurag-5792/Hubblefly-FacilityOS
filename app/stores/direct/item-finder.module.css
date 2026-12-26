@@ -1,0 +1,14 @@
+.grid{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.card{min-width:0;border:1px solid #cbdde0;border-radius:12px;display:flex;flex-direction:column;gap:8px;padding:14px;background:white;overflow-wrap:anywhere}
+.card .top b{color:#056052;font-size:15px}
+.top{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.card .top button{font-size:12px;padding:5px 9px}
+.card dl{font-size:13px;margin:0}
+.card dl div{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:5px;border-bottom:1px solid #e6edf0}
+.card dl div:nth-child(odd){background:#f3f7f8}
+.card dt{color:#4d6775}
+.card dd{margin:0;font-weight:600}
+.actions{display:grid;gap:6px;margin-top:auto}
+.actions button{min-width:0;white-space:normal}
+@media(max-width:780px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:535px){.grid{grid-template-columns:minmax(0,1fr)}}

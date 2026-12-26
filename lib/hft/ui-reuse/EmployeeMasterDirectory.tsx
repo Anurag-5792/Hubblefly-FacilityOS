@@ -30,7 +30,7 @@ export function EmployeeMasterDirectory(props:Readonly<{
  const visible=filterEmployeeDirectory(validated.rows,{search,department,designation,status});
  return <section className={styles.panel} aria-label="Employee Master directory">
   <div className={styles.header}>
-   <div><p className={styles.eyebrow}>FacilityOS · HFT P3</p>
+   <div><p className={styles.eyebrow}>HFT-OS · HFT P3</p>
     <h2>Employee directory</h2>
     <p>Lists only verified HFT Employee Master fields returned by the existing scoped P3 reader.</p>
    </div><span className={styles.neutralStatus}>

@@ -1,4 +1,5 @@
 'use client';
+import {scheduleSessionExpiry} from '../../session-expiry';
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {parseOperatorContext,operatorPending,operatorOtherPending,writeOperatorPending,clearOperatorPending,type OperatorContext,type PendingOperatorRequest} from '../../../lib/hft/roles/hosted-operator-client.ts';
@@ -93,7 +94,7 @@ export default function StoresOperationsPage(){
    }).catch(()=>{if(!ctl.signal.aborted&&epoch===accessEpoch.current)setFeedback('Sign in with an admitted Stores account. No ledger data loaded.');});
   return()=>{ctl.abort();clearAccess();};
  },[clearAccess]);
- useEffect(()=>{if(!context)return;const timer=setTimeout(()=>{clearAccess();setFeedback('Session expired. Original request evidence retained.');},Math.max(0,context.expiresAt*1000-Date.now()));return()=>clearTimeout(timer);},[context,clearAccess]);
+ useEffect(()=>{if(!context)return;return scheduleSessionExpiry(context.expiresAt,()=>{clearAccess();setFeedback('Session expired. Original request evidence retained.');});},[context,clearAccess]);
  async function signOut(){clearAccess();try{const r=await fetch('/api/hft/live-masters/signout',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!r.ok||(await r.json()).state!=='SIGNED_OUT')throw Error('SIGNOUT_UNCONFIRMED');setFeedback('Signed out. Original request evidence retained.');}catch{setFeedback('Sign-out could not be confirmed. Close this tab or sign in again.');}}
  function update<K extends keyof FormData>(key:K,value:FormData[K]){
   if(busy||readBusy)return;setForm(current=>({...current,[key]:value}));setLast(null);
@@ -184,7 +185,7 @@ export default function StoresOperationsPage(){
  return <main className="masters-shell">
   <header className="masters-head"><div>
    <Link href="/" className="mis-link">Application dashboard</Link>
-   <p className="eyebrow">Hubblefly FacilityOS · Stores control</p>
+   <p className="eyebrow">HFT-OS · Stores control</p>
    <h1>Stores receiving and stock lookup</h1>
    <p>Actual warehouse, rack, level, position, stack slot and bin are verified only by the qualified location registry.</p>
   </div><div><Link className="masters-back" href="/settings/users-roles">Users &amp; Roles</Link>{context?<button type="button" onClick={()=>void signOut()}>Sign out</button>:<a className="primary-button" href="/api/hft/live-masters/auth/start?return=stores">Corporate Google sign-in</a>}</div></header>

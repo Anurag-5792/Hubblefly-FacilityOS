@@ -1,0 +1,8 @@
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:12px 0}.fields label{display:grid;gap:5px}.fields input,.fields select{width:100%;min-height:38px}.fields dd{margin:4px 0;overflow-wrap:anywhere;font-weight:600}.video,.photo{max-width:min(100%,420px);height:auto;display:block;margin:12px 0}
+.printer{margin-top:18px;padding:16px;background:#f3f8fa;border:1px solid #c9dde4;border-radius:12px;overflow-wrap:anywhere}
+.printer>div,.printer>small{display:block;margin:12px 0}
+.printer .fields{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+.printer .fields label,.printer .fields select,.printer .fields input{min-width:0;max-width:100%}
+.proof{display:block;max-width:min(100%,320px);max-height:260px;width:auto;height:auto;object-fit:contain;border:1px dashed #618095;margin-top:14px}
+.output{display:none}
+@media print{.output{display:block!important;visibility:visible!important}.output img{visibility:visible!important}}

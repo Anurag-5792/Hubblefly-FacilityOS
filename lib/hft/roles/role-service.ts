@@ -2,8 +2,8 @@ import {createHash} from 'node:crypto';
 import {ROLE_CATALOG,RoleError,deny,exactKeys,identifier,object,scopeFrom,parseChange,planChange,requirePermission,
  requireScope,sameScope,validateAssignment,assignmentStatus,rolesAt,permissionsAt,type BusinessPermission,type Assignment,type AuditEvent,type Employee,
  type Permission,type Principal,type RoleId,type Scope} from './role-assignment.ts';
-export type SessionIdentity=Readonly<{subject:string;sessionId:string;expiresAt:number;
- canonicalEmployeeId?:string;canonicalPersonId?:string;hostedOperatorContext?:string;hostedStoresEnabled?:boolean;
+export type SessionIdentity=Readonly<{subject:string;sessionId:string;expiresAt:number;presentationExpiresAt?:number;
+ canonicalEmployeeId?:string;canonicalPersonId?:string;employeeLoginVersion?:number;employeeRecordVersion?:number;hostedOperatorContext?:string;hostedStoresEnabled?:boolean;
  scope:Readonly<{legalEntityId:string;siteId:string;warehouseIds:readonly string[]}>}>;
 export interface RoleTransaction {
  principal(session:SessionIdentity):Promise<Principal>;
@@ -95,7 +95,7 @@ export class RoleService {
     }
     if(!capabilities.length)deny('HOSTED_OPERATOR_CONTEXT_DENIED');
     return {state:'OPERATOR_CONTEXT',contextId:this.session.hostedOperatorContext,
-     expiresAt:this.session.expiresAt,capabilities};
+     expiresAt:this.session.presentationExpiresAt??this.session.expiresAt,capabilities};
    });
   }
   if(p.action==='BOOTSTRAP'){
@@ -108,7 +108,7 @@ export class RoleService {
     }
     if(!scopes.length)deny('ROLE_MANAGEMENT_DENIED');
     return {state:'CONNECTED',catalog:ROLE_CATALOG,scopes,actorEmployeeId:actor.employeeId,
-     ...(this.session.hostedOperatorContext?{contextId:this.session.hostedOperatorContext,expiresAt:this.session.expiresAt}:{})};
+     ...(this.session.hostedOperatorContext?{contextId:this.session.hostedOperatorContext,expiresAt:this.session.presentationExpiresAt??this.session.expiresAt}:{})};
    });
   }
   if(p.action==='SEARCH'){

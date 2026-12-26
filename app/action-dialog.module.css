@@ -1,0 +1,21 @@
+.popup{box-sizing:border-box;margin:auto;padding:0;width:min(850px,95vw);max-width:95vw;max-height:92dvh;overflow:hidden;border:1px solid #d2dfec;border-radius:17px;background:white;color:#172e45;box-shadow:0 28px 90px #071c3852}
+.popup[open]{display:flex;flex-direction:column}
+.popup::backdrop{background:#0c203b91;backdrop-filter:blur(2px)}
+:global(body):has(.popup[open]){overflow:hidden}
+:global(#workspace-main):has(.popup[open]){overflow:hidden!important;scrollbar-gutter:stable}
+.top,.toast{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.top{padding:13px 20px;border-bottom:1px solid #dae5ef;background:#f4f8fd}
+.top h2{margin:0;font-size:19px;letter-spacing:-.02em;overflow-wrap:anywhere}
+.top button,.toast button{display:grid;place-items:center;background:transparent;color:inherit;font:24px/1 system-ui;border:1px solid #95afc65e;border-radius:9px;width:36px;height:36px;padding:0;flex:none;cursor:pointer}
+.top button:hover{background:#e0ebf7}
+.body{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px;outline:none;scroll-padding-block:14px}
+.body>*{flex-shrink:0;min-width:0}
+.body form{min-width:0;grid-template-columns:minmax(0,1fr)}
+.body form>*{min-width:0;overflow-wrap:anywhere}
+.body :is(fieldset,button){min-width:0;max-width:100%;overflow-wrap:anywhere}
+.body form>fieldset{grid-column:1/-1}
+.body :is(input,select,textarea){box-sizing:border-box;max-width:100%;min-width:0}
+.body :is(h2,h3,p){margin-block:0}
+.feedback:not(:empty){padding:10px 20px;background:#fff6e5;color:#734315;overflow:auto;max-height:16dvh;font-size:14px;overflow-wrap:anywhere}
+.toast{position:fixed;right:24px;bottom:24px;z-index:1200;max-width:min(470px,85vw);box-sizing:border-box;padding:13px 16px;background:#094d43;color:white;border-radius:12px;box-shadow:0 10px 40px #001a2738;font-size:14px;overflow-wrap:anywhere}
+@media(max-width:620px){.popup{max-height:95dvh}.body{padding:14px}.top{padding:10px 14px}.top h2{font-size:17px}.toast{right:12px;bottom:14px}}

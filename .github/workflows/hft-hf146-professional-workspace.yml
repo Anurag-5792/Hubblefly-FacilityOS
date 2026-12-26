@@ -1,0 +1,24 @@
+name: HF146 professional operational workspace
+on:
+  push:
+    branches:
+      - engineering/hft-r1-hf146-professional-workspace
+permissions:
+  contents: read
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - run: npm run verify:hygiene && npm run lint && npm run typecheck
+      - run: node --experimental-strip-types --test tests/unit/hf138-direct-import.test.ts tests/unit/hf140-workbook.test.ts tests/unit/hf144-performance.test.ts tests/unit/hf145-combined-tracking.test.ts
+      - run: npm run build
+      - run: node tests/browser/hf146-professional-workspace.mjs
+      - run: node tests/browser/hf140-public-pages.mjs
