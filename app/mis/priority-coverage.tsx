@@ -7,7 +7,10 @@ import {downloadWorkbook} from '../masters/direct/workbook-download';
 import s from '../administration.module.css';
 import styles from './priority-coverage.module.css';
 
-export default function PriorityCoverage({portfolio,stock}:{portfolio:PortfolioResult;stock:ShortageRow[]}){
+type Mix=Pick<PortfolioResult,'scope'|'asOf'|'grossLeaf'>&{
+ models:{model:Pick<PortfolioResult['models'][number]['model'],'id'|'name'|'variant'|'revision'>;units:number}[];
+};
+export default function PriorityCoverage({portfolio,stock,example=false}:{portfolio:Mix;stock:ShortageRow[];example?:boolean}){
  const [order,setOrder]=useState(()=>portfolio.models.map(({model})=>model.id));
  const [protect,setProtect]=useState<Record<string,string>>({});
  const [omit,setOmit]=useState(false);
@@ -22,7 +25,7 @@ export default function PriorityCoverage({portfolio,stock}:{portfolio:PortfolioR
  try{if(!invalid)report=materialCoverage(targets,portfolio.grossLeaf,stock,omit,without?consumables:undefined);}
  catch{return <p role="alert">Per-drone component rates could not be verified. Recheck BOM precision before using this estimate.</p>;}
  const move=(i:number,step:number)=>{const a=order.slice();a.splice(i+step,0,...a.splice(i,1));setOrder(a);};
- const scenario=(omit?'Unique parts only':'All component requirements')+(without?' · excluding marked consumables':' · including consumables');
+ const scenario=(example?'SIMULATION · ':'')+(omit?'Unique parts only':'All component requirements')+(without?' · excluding marked consumables':' · including consumables');
  function download(){
   if(!report)return;
   const context=[portfolio.scope.legalEntityId,portfolio.scope.siteId,portfolio.scope.warehouseId,portfolio.asOf,scenario];
@@ -47,7 +50,7 @@ export default function PriorityCoverage({portfolio,stock}:{portfolio:PortfolioR
    lines.map(p=>[portfolio.scope.warehouseId,portfolio.asOf,context,scenario,p.code,p.version,p.uom,p.shared?'Yes':'No',consumables.has(p.key)?'Yes':'No',p.excluded?'No':'Yes',p.required,p.available,p.shortage,p.excluded?'Excluded':p.shortage]));
  }
  return <section className={styles.box} aria-label="Priority and shared parts">
-  <div className={s.actions}><h3>Component coverage by priority</h3><button type="button" disabled={!report} onClick={download}>Export priorities to Excel</button></div>
+  <div className={s.actions}><h3>{example?'Simulation · ':''}Component coverage by priority</h3><button type="button" disabled={!report} onClick={download}>Export priorities to Excel</button></div>
   <div className={styles.metrics} aria-live="polite">
    <div>Max at requested ratio<strong>{mixed?mixed.total.toLocaleString('en-IN'):'—'}</strong>{mixed?order.map((id,i)=>name(id)+' × '+String(mixed.counts[i])).join(' · '):'Requires components for each model'}</div>
    <div>Covered by priority<strong>{total??'—'} / {target}</strong><progress aria-label="Combined plan covered" max={target} value={total??0}/></div>
@@ -55,7 +58,7 @@ export default function PriorityCoverage({portfolio,stock}:{portfolio:PortfolioR
   </div>
   {mixed&&<div className={styles.mix} aria-label="Composition of fixed ratio capacity">{mixed.counts.map((n,i)=><span key={order[i]} style={{flex:mixed.ratio[i]}} title={name(order[i])+' × '+n}>{name(order[i])} × {String(n)}</span>)}</div>}
   <label className={s.check}><input type="checkbox" disabled={!consumables.size} checked={without} onChange={e=>setWithout(e.target.checked)}/>Exclude marked consumables ({consumables.size})</label>
-  {without&&<p role="status">Partial estimate. Check the marked items under Component classification before relying on this scenario.</p>}
+  {without&&<p role="status">Partial estimate. Check the marked items under Mark consumables before relying on this scenario.</p>}
   <label className={s.check}><input type="checkbox" checked={omit} onChange={e=>setOmit(e.target.checked)}/>Exclude parts shared by the selected models {report?'('+report.shared+')':''}</label>
   {omit&&<p role="status"><strong>Partial comparison.</strong> Shared parts are ignored. A model with no unique parts has no estimate.</p>}
   {invalid&&<p role="alert">Protect a whole number between zero and each model’s target.</p>}
@@ -83,7 +86,7 @@ export default function PriorityCoverage({portfolio,stock}:{portfolio:PortfolioR
     <tbody>{(shortOnly?gaps:lines.filter(p=>!p.excluded)).map(p=><tr key={p.key}><td>{p.code} / {p.version}</td><td>{p.uom}</td><td>{p.required}</td><td>{p.available}</td><td><strong>{p.shortage}</strong></td><td>{p.shared?'Common':'Unique'}{consumables.has(p.key)?' · Consumable':''}</td></tr>)}</tbody></table></div>
    {shortOnly&&!gaps.length&&<p>{total===null?'Insufficient included parts for an estimate.':'No shortage among included components.'}</p>}
   </details>}
-  <p>Based on unreserved GOOD stock and component requirements for new builds. Finished assemblies are separate. Stock age and new versus used condition are unavailable in this source.</p>
+  {example?<p>Illustrative quantities only. No connection to warehouse balances.</p>:<p>Based on unreserved GOOD stock and component requirements for new builds. Finished assemblies are separate. Stock age and new versus used condition are unavailable in this source.</p>}
   {report&&<details><summary>Allocation by component</summary>
    <label>Show parts for<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">All selected models</option>{order.map(id=><option key={id} value={id}>{name(id)}</option>)}</select></label>
    <p>Quantities show total use across all selected models.</p>
@@ -92,4 +95,3 @@ export default function PriorityCoverage({portfolio,stock}:{portfolio:PortfolioR
   </details>}
  </section>;
 }
-

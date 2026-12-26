@@ -172,7 +172,7 @@ else setPick({title:label,source:'figures',group:area});
  ]:section==='Register'?sources.slice(0,5).map(([key,label])=>({label:label+' rows',value:d.sourceCounts[key]===undefined?'—':fmt(d.sourceCounts[key]),note:'Historical capture',onClick:()=>inspect(label,'Register')})):section==='Planning'?[
   ...['Drone models','BOM revisions','Activations'].map((label,i)=>({label,value:fmt([m.models,m.bomRevisions,m.bomActivations][i]),note:i===2?'Historical events':'Planning scope',onClick:()=>inspect(label,'Planning')})),
   {label:'Available item codes',value:fmt(m.availableItems),note:'All warehouse units',onClick:()=>inspect('Available items','Stock')},
-  {label:'Buildability',value:m.bomActivations?'Assess':'Not assessed',note:'Material demand',onClick:materialDemand}
+  {label:'Drone capacity',value:m.bomActivations?'Assess':'No active BOM',note:'Material demand',onClick:materialDemand}
  ]:null;
  return <InspectContext.Provider value={offline?null:inspect}><section className={s.board} data-mis-board="" aria-label="Management MIS">
   <header className={s.header}>
@@ -187,7 +187,7 @@ else setPick({title:label,source:'figures',group:area});
    {label:selectedStock?'Available '+selectedStock.uom:'Available stock',value:selectedStock?quantity(selectedStock.availableMicro):'—',note:'Good and unreserved',onClick:()=>inspect('Available','Stock',selectedStock?.uom)},
    {label:!supportsRoutine?'All-time inward / outward':'Operational inward / outward',value:!supportsRoutine?fmt(movement('RECEIVE'))+' / '+fmt(movement('ISSUE')):routine?fmt(routine.inward)+' / '+fmt(routine.outward):routineError?'Unavailable':'Checking…',note:!supportsRoutine?'Historical ledger; may include tests':routine?routine.window+' · Committed receipts / issues':routineError?'Open operation history for detail':'Verifying scoped routine history',onClick:()=>{setActivityPeriod(supportsRoutine?'routine':'all');setRecent(false);choose('Activity');}},
    {label:'Opening postings',value:fmt(movement('OPENING')),note:'All-time ledger commands',onClick:()=>inspect('Opening','Activity',undefined,'All time')},
-   {label:'Buildability',value:m.bomActivations?'Assess':'Not assessed',note:m.bomActivations?'Calculate from effective BOM and stock':'No activated BOM records',onClick:materialDemand??(()=>choose('Planning')),critical:!m.bomActivations}
+   {label:'Drone capacity',value:m.bomActivations?'Assess':'No active BOM',note:m.bomActivations?'Calculate from effective BOM and stock':'No activated BOM records',onClick:materialDemand??(()=>choose('Planning')),critical:!m.bomActivations}
   ]}/></div>
   <div className={s.controls}>
    <nav className={s.tabs} aria-label="MIS sections">{sections.map(tab=><button type="button" className={s.tab} key={tab} aria-pressed={section===tab} onClick={()=>choose(tab)}><Icon name={tab}/>{tab}</button>)}</nav>
@@ -209,7 +209,7 @@ else setPick({title:label,source:'figures',group:area});
    <Pager index={index} count={pages} what={numbers?'rows':'charts'} select={setPage}/>
    <div className={s.links}>
     {inventory&&<a href={inventory} className={s.jump}>Inventory <Icon name="Open"/></a>}
-    {planner&&<button type="button" className={s.jump} onClick={planner}>BOM planning <Icon name="Open"/></button>}{materialDemand&&<button type="button" className={s.jump} onClick={materialDemand}>Material demand <Icon name="Open"/></button>}
+    {planner&&<button type="button" className={s.jump} onClick={planner}>BOM planning <Icon name="Open"/></button>}{materialDemand&&<button type="button" className={s.jump} onClick={materialDemand}>Drone capacity <Icon name="Open"/></button>}
     {offline&&<span className={s.readonly}>Read only</span>}
    </div>
   </footer>

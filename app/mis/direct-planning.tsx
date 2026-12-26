@@ -16,6 +16,7 @@ import type {Scope} from '../../lib/hft/roles/role-assignment';
 import {csvCell} from '../../lib/hft/planning/management-report';
 import s from '../administration.module.css';
 import {EmptyRows,StatePill} from '../operational-ui';
+import MixExample from './mix-example';
 import PriorityCoverage from './priority-coverage';
 import OperationalSummary from './operational-summary';
 import SummaryCards from '../summary-cards';
@@ -43,7 +44,7 @@ class Failure extends Error{constructor(readonly status:number,readonly code:str
 async function post(p:unknown,signal?:AbortSignal){
  const q=p as {action?:string;codes?:string};
  const r=await fetch('/api/hft/phase1-direct',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json',...(largePlanningRequest(q.action,q.codes)?{'x-hft-planning':'bom'}:{})},body:JSON.stringify(p),signal});const v=await r.json();if(!r.ok)throw new Failure(r.status,String(v.code));return v;}
-export default function DirectPlanning({initialArea='MIS',sfgOnly=false,initialReview=false,initialSfgCode='',initialScope=''}:{initialArea?:'MIS'|'Models'|'BOM';sfgOnly?:boolean;initialReview?:boolean;initialSfgCode?:string;initialScope?:string}={}){
+export default function DirectPlanning({initialArea='MIS',sfgOnly=false,initialReview=false,initialSfgCode='',initialScope=''}:{initialArea?:'MIS'|'Models'|'BOM'|'Demand';sfgOnly?:boolean;initialReview?:boolean;initialSfgCode?:string;initialScope?:string}={}){
  const [area,setArea]=useState<'MIS'|'Models'|'BOM'|'Demand'|'Review'>(sfgOnly?'BOM':initialReview?'Review':initialArea);
  const checking=area==='Review',demand=area==='Demand';
  const [linePage,setLinePage]=useState(0);
@@ -65,8 +66,8 @@ export default function DirectPlanning({initialArea='MIS',sfgOnly=false,initialR
    for(const a of direct.sharedScopes){const roles=a.roles??[a.role],existing=scopes.find(s=>scopeKey(s)===scopeKey(a));if(existing){if(roles.includes('PLANNING_VIEWER'))existing.planning=true;}else if(roles.includes('PLANNING_VIEWER')||!sfgOnly&&roles.includes('STORES_IN_CHARGE'))scopes.push({legalEntityId:a.legalEntityId,siteId:a.siteId,warehouseId:a.warehouseId,owner:false,planning:roles.includes('PLANNING_VIEWER')});}
    if(!scopes.length)throw Error('No authorized management workspace. Ask your administrator for scoped management access.');
    if(!c.signal.aborted){setCtx(x);setPlanningScopes(scopes);const chosen=initialScope?scopes.find(s=>scopeKey(s)===initialScope):scopes[0];if(!chosen){setWarehouse('');throw Error('Requested warehouse is not authorized for planning. Return to SFG management.');}setWarehouse(scopeKey(chosen));
-    if(chosen.planning&&!sfgOnly&&!initialReview&&initialArea==='MIS')setArea(current=>current==='MIS'?'Demand':current);}}).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{c.abort();work.current?.abort();};
- },[initialScope,sfgOnly,initialArea,initialReview]);
+    if(!chosen.planning&&initialArea==='Demand')setArea(current=>current==='Demand'?'MIS':current);}}).catch(e=>{if(!c.signal.aborted)setMessage(e.message);});return()=>{c.abort();work.current?.abort();};
+ },[initialScope,sfgOnly,initialArea]);
  useEffect(()=>{if(!ctx)return;return scheduleSessionExpiry(ctx.expiresAt,()=>{work.current?.abort();setCtx(null);setPlanningScopes([]);setDir(null);setCatalog(null);setReport(null);setEditor(null);setMessage('Session expired. Sign in again.');});},[ctx]);
  useEffect(()=>{const selectedScope=planningScopes.find(x=>scopeKey(x)===warehouse);if(!ctx||!selectedScope||onDashboard)return;const c=new AbortController(),p={hostEntity:selectedScope.legalEntityId,hostSite:selectedScope.siteId,hostWarehouse:selectedScope.warehouseId};setDir(null);setCatalog(null);setReport(null);if(!selectedScope.planning){setMessage('Operational MIS access verified. Planning and BOM editing require their assigned roles.');return()=>c.abort();}
   if(checking){setMessage('Review a workbook against the active catalogue. No changes are made until you save a draft.');return()=>c.abort();}
@@ -216,9 +217,9 @@ export default function DirectPlanning({initialArea='MIS',sfgOnly=false,initialR
  </section>}
  {catalog&&!sfgOnly&&area==='Demand'&&<section className="panel"><h2>How many drones can we build?</h2><label>Stock condition<select value={conditionMode} onChange={e=>{setConditionMode(e.target.value as 'SERVICEABLE'|'NEW_ONLY');setReport(null);}}><option value="SERVICEABLE">Serviceable (includes new and used)</option><option value="NEW_ONLY">New only</option></select></label>{conditionMode==='NEW_ONLY'&&<p role="status"><strong>New-only calculation unavailable.</strong> Stock is currently classified as GOOD, not independently tagged new versus used. No estimate will be calculated from uncertain condition.</p>}<p>Enter up to six model quantities. Compare a fixed mix with priority allocation using serviceable stock. Assumes new assembly builds. Open orders and finished assemblies are not deducted from shortages.</p>
  {!catalog.models.length?<p role="status"><strong>Buildability not assessed.</strong> No activated drone BOMs in this workspace. Confirm the component quantities and activate a verified BOM before calculating.</p>:<form className={s.form} onSubmit={e=>{e.preventDefault();if(conditionMode==='SERVICEABLE')void calculate();}}>{catalog.models.map(m=><label key={m.id}>{m.name} / {m.variant} · BOM revision {m.revision}<input type="number" min="1" max="100000" step="1" value={planned[m.id]??''} disabled={disabled} onChange={e=>{setPlanned(x=>({...x,[m.id]:e.target.value}));setReport(null);}}/></label>)}<div className={s.actions}><button className={s.primary} disabled={disabled||conditionMode==='NEW_ONLY'}>Calculate mix</button><button type="button" disabled={disabled||catalog.models.length>PORTFOLIO_LIMIT} onClick={()=>{setReport(null);setPlanned(Object.fromEntries(catalog.models.map(m=>[m.id,'1'])));}}>One of each model</button><button type="button" disabled={disabled||!report} onClick={()=>void calculate(true)}>Refresh and export CSV</button></div></form>}
+ {conditionMode==='SERVICEABLE'&&<MixExample/>}
  {conditionMode==='SERVICEABLE'&&report?.portfolio&&<><PriorityCoverage key={report.catalog.asOf} portfolio={report.portfolio} stock={report.grossLeaf}/><details><summary>Full BOM requirements · all components and assemblies</summary><label><input type="checkbox" checked={shortageOnly} onChange={e=>setShortageOnly(e.target.checked)}/>Show shortages only in material tables</label><p>Verified snapshot: {new Date(report.catalog.asOf).toLocaleString()}</p><h3>Gross leaf components</h3>{reportTable(shortageOnly?report.grossLeaf.filter(r=>Number(r.shortage)>0):report.grossLeaf)}<h3>Assembly demand (separate)</h3>{reportTable(shortageOnly?report.assemblies.filter(r=>Number(r.shortage)>0):report.assemblies)}</details></>}
  </section>}
  </>}
  </div>}</WorkspaceShell>;
 }
-
