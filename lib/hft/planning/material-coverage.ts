@@ -9,7 +9,7 @@ const requireValue=(v:boolean)=>{if(!v)throw Error('Incomplete or inconsistent c
 
 // Estimate complete kits from gross leaf demand. Never add ready assemblies to their own components.
 // No mutation of the warehouse, holds, reservations, incoming supply or the verified source report.
-export function materialCoverage(order:Allocation[],requirements:Requirement[],stock:(Identity&{available:string})[],omitShared=false){
+export function materialCoverage(order:Allocation[],requirements:Requirement[],stock:(Identity&{available:string})[],omitShared=false,excluded:ReadonlySet<string>=new Set()){
  const amounts=new Map<string,bigint>(),targets=new Map<string,number>();
  requireValue(order.length>0&&order.length<=6);
  for(const {modelId,units,protect} of order){
@@ -34,7 +34,20 @@ export function materialCoverage(order:Allocation[],requirements:Requirement[],s
   parts.set(key,{rate,free,shared:rate.size>1,code:r.itemCode,version:r.productVersion,uom:r.uom});
  }
  requireValue(parts.size===amounts.size);
- const included=[...parts.values()].filter(p=>!omitShared||!p.shared);
+ for(const k of excluded)requireValue(parts.has(k));
+ const included=[...parts].filter(([k,p])=>!excluded.has(k)&&(!omitShared||!p.shared)).map(([,p])=>p);
+ // Reduce the requested quantities to their smallest whole-number mix.
+ const gcd=(a:number,b:number):number=>b===0?a:gcd(b,a%b);
+ const divisor=order.map(x=>x.units).reduce(gcd);
+ const ratio=order.map(x=>x.units/divisor);
+ let bundles:bigint|null=null;
+ const limiting:string[]=[];
+ for(const p of included){
+  const perBundle=order.reduce((q,x,i)=>q+BigInt(ratio[i])*(p.rate.get(x.modelId)??0n),0n);
+  const capacity=p.free/perBundle;
+  if(bundles===null||capacity<bundles){bundles=capacity;limiting.length=0;}
+  if(capacity===bundles)limiting.push(p.code+' / '+p.version);
+ }
  const rows=order.map(({modelId,units,protect})=>{
   requireValue([...parts.values()].some(p=>p.rate.has(modelId)));
   return {modelId,units,protect,protectedKits:0,covered:0,assessed:included.some(p=>p.rate.has(modelId)),limiter:''};
@@ -54,6 +67,10 @@ export function materialCoverage(order:Allocation[],requirements:Requirement[],s
    if(pass===0)row.protectedKits=row.covered;
   }
  }
- return {rows,shared:[...parts.values()].filter(p=>p.shared).length,
-  balances:[...parts.entries()].map(([k,p])=>({code:p.code,version:p.version,uom:p.uom,shared:p.shared,excluded:omitShared&&p.shared,initial:formatQuantity(amounts.get(k)!),used:formatQuantity(amounts.get(k)!-p.free),remaining:formatQuantity(p.free)}))};
+ const mixed=rows.every(x=>x.assessed)&&bundles!==null?{
+  ratio,counts:ratio.map(n=>BigInt(n)*bundles!),total:BigInt(ratio.reduce((a,b)=>a+b))*bundles,limiting
+ }:null;
+ return {mixed,rows,shared:[...parts.values()].filter(p=>p.shared).length,
+  balances:[...parts.entries()].map(([k,p])=>({code:p.code,version:p.version,uom:p.uom,shared:p.shared,excluded:excluded.has(k)||(omitShared&&p.shared),initial:formatQuantity(amounts.get(k)!),used:formatQuantity(amounts.get(k)!-p.free),remaining:formatQuantity(p.free)}))};
 }
+

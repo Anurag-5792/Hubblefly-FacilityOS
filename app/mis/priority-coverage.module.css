@@ -1,1 +1,19 @@
 .box{margin:1rem 0;padding:1rem;border:1px solid #d4e1ea;border-radius:14px;background:#f6f9fc;color:#22384a}.box summary{cursor:pointer;font-weight:650}.row{display:grid;grid-template-columns:auto minmax(120px,1fr) 105px minmax(150px,1.4fr);align-items:center;gap:14px;padding:12px 0;border-top:1px solid #d4e1ea}.controls{display:flex;gap:4px}.controls button{font-size:16px;min-width:34px}.row input,.box select{width:100%;min-height:36px;padding:5px;background:white;color:#213c55;border:1px solid #afc4d6;border-radius:6px}.row progress{display:block;width:100%;height:15px;accent-color:#057967}.row small{display:block}.row strong,.row small{overflow-wrap:anywhere}.box select{max-width:23rem;display:block}@media(max-width:720px){.row{grid-template-columns:90px 1fr}}
+
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px;margin:12px 0}
+.metrics>div{padding:16px;background:#102e48;color:white;border-radius:12px;line-height:1.45;font-size:13px}
+.metrics strong{display:block;font-size:30px;letter-spacing:-1px;color:#8ef1d4}
+.metrics progress{width:100%;accent-color:#17b08b}
+.list{max-height:30vh;overflow:auto;margin:8px 0}
+.list label{display:block;padding:6px}
+.list table{width:100%;border-collapse:collapse;font-size:14px;background:white}
+.list :is(td,th){padding:9px;text-align:left;border-bottom:1px solid #dfe7ec;white-space:nowrap}
+.list th{position:sticky;top:0;background:#deebf2}
+.list td strong{color:#953908}
+
+.mix{display:flex;gap:3px;border-radius:8px;overflow:hidden;margin:8px 0}
+.mix span{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-align:center;padding:7px 0;background:#006c63;color:white;font-weight:650}
+.mix span:nth-child(2n){background:#205da0}
+.mix span:nth-child(3n){background:#794293}
+.mix span:nth-child(4n){background:#a14914}
+
