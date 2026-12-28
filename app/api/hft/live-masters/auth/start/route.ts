@@ -1,3 +1,4 @@
+import {verifyPlanningLogin} from '../../../../../../lib/hft/procurement/login.ts';
 import {oidcConfig,startUrl,clearAuthCookies}
  from '../../../../../../lib/hft/live/live-oidc.ts';
 import {employeeLoginAttempt} from '../../../../../../lib/hft/live/employee-login-profile.ts';
@@ -13,6 +14,7 @@ export async function GET(request:Request):Promise<Response>{
   const requested=u.searchParams.get('identity_proof')==='1';
   if(requested!==proofMode)throw Error('LIVE_R1_IDENTITY_FLOW_MODE_MISMATCH');
   const config=oidcConfig(process.env,proofMode);
+  if(process.env.HFT_PROCUREMENT_PROFILE!==undefined)verifyPlanningLogin(process.env,config);
   if(employeeLoginAttempt(process.env))assertEmployeeGatewayProfile(process.env);
   if(proofMode&&u.origin!==config.proofBinding?.origin)throw Error('LIVE_R1_IDENTITY_ORIGIN_DENIED');
   const destination=loginDestination(process.env,u.searchParams.getAll('return'));

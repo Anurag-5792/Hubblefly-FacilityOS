@@ -1,3 +1,4 @@
+import {verifyPlanningLogin} from '../../../../../../lib/hft/procurement/login.ts';
 import {oidcConfig,decodeFlow,cookieValue,completeLogin,completeIdentityProof,
  identityProofCookie,clearIdentityProofCookie,clearAuthCookies}
  from '../../../../../../lib/hft/live/live-oidc.ts';
@@ -19,6 +20,7 @@ export async function GET(request:Request):Promise<Response>{
   'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'});
  try{
   const config=oidcConfig(process.env,proofMode);
+  if(process.env.HFT_PROCUREMENT_PROFILE!==undefined)verifyPlanningLogin(process.env,config);
   if(proofMode&&(url.origin!==config.proofBinding?.origin||
    url.searchParams.getAll('code').length!==1||url.searchParams.getAll('state').length!==1))
    throw Error('LIVE_R1_IDENTITY_CALLBACK_DENIED');
@@ -48,7 +50,7 @@ export async function GET(request:Request):Promise<Response>{
   headers.append('Set-Cookie',clearAuthCookies[1]);
   headers.append('Set-Cookie',cookie);
   headers.append('Set-Cookie',intakeCookie);
-  headers.set('Location',base+loginPath(destination));
+  headers.set('Location',base+(process.env.HFT_PROCUREMENT_PROFILE!==undefined?'/procurement':loginPath(destination)));
   return new Response(null,{status:302,headers});
  }catch{
   for(const cookie of clearAuthCookies)headers.append('Set-Cookie',cookie);
@@ -57,6 +59,9 @@ export async function GET(request:Request):Promise<Response>{
    return Response.json({state:'IDENTITY_NOT_VERIFIED',authorization:'NONE'},{status:403,headers});
   }
   if(employeeLoginAttempt(process.env)){headers.append('Set-Cookie',clearEmployeeCookie);headers.set('Location',base+'/login?auth=unavailable');return new Response(null,{status:302,headers});}
+  if(process.env.HFT_PROCUREMENT_PROFILE!==undefined){
+   headers.set('Location',base+'/?auth=unavailable');return new Response(null,{status:302,headers});
+  }
   headers.set('Location',base+(hostedOperatorAttempt(process.env)?'/settings/users-roles?auth=unavailable':'/masters/live?auth=unavailable'));
   return new Response(null,{status:302,headers});
  }
