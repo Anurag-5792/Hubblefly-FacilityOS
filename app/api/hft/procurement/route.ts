@@ -1,3 +1,4 @@
+import {createHmac} from 'node:crypto';
 import {verifyPlanningLogin} from '../../../../lib/hft/procurement/login.ts';
 import {pilotOnly,planningRelease} from '../../../../lib/hft/procurement/profile.ts';
 import {transact} from '../../../../lib/hft/procurement/store.ts';
@@ -34,6 +35,11 @@ export async function POST(req:Request){
   if(!input||typeof input.action!=='string')throw Error('INPUT');
  }catch{return send(400,'INPUT');}
  if(pilotOnly(e))return input.action==='ACCESS'?send(200,{pilot:true,expiresAt:actor.expiresAt}):send(403,'DENIED');
+ // Reject old tabs after sign-out or an account switch, including between
+ // two managers with the same department assignments.
+ const context=createHmac('sha256',Buffer.from(e.HFT_LIVE_R1_OIDC_STATE_KEY_BASE64!,'base64'))
+  .update(JSON.stringify(['hft.plan.v1',actor.subject,actor.sessionId,e.VERCEL_GIT_COMMIT_SHA])).digest('hex');
+ if(input.action!=='ACCESS'&&input.context!==context)return send(401,'SESSION');
  const pool=openLivePool(e);
  try{
   const db=await pool.connect();
@@ -46,7 +52,7 @@ export async function POST(req:Request){
    const result=await transact(db,{subject:actor.subject,entity:actor.scope.legalEntityId,site:actor.scope.siteId,warehouses:actor.scope.warehouseIds},input);
    if(actor.expiresAt<=Date.now()/1000)throw Error('DENIED');
    await db.query('COMMIT');
-   return send(200,input.action==='ACCESS'?{pilot:false,expiresAt:actor.expiresAt,access:result}:result);
+   return send(200,input.action==='ACCESS'?{pilot:false,context,expiresAt:actor.expiresAt,access:result}:result);
   }catch(err){await db.query('ROLLBACK').catch(()=>undefined);throw err;}
   finally{db.release(true);}
  }catch(err){

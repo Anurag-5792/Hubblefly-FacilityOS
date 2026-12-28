@@ -22,15 +22,16 @@ function message(e:unknown){
  return (e instanceof Error&&notices[e.message])||'Unable to confirm the result. Refresh and check the list before retrying.';
 }
 export function DepartmentDesk(){
+ const [context,bind]=useState('');
  const [pilot,setPilot]=useState(false);
  const [access,setAccess]=useState<Access[]>([]),[active,select]=useState(0),[status,show]=useState('Checking access…');
  useEffect(()=>{
   let current=true;
   let timer:ReturnType<typeof setTimeout>|undefined;
-  post<{pilot:boolean;expiresAt:number;access?:Access[]}>({action:'ACCESS'}).then(list=>{
+  post<{context?:string;pilot:boolean;expiresAt:number;access?:Access[]}>({action:'ACCESS'}).then(list=>{
    if(current){
     setPilot(list.pilot);show('');
-    if(!list.pilot){setAccess(list.access??[]);if(!list.access?.length)show('No department is assigned to this account.');}
+    if(!list.pilot&&list.context){bind(list.context);setAccess(list.access??[]);if(!list.access?.length)show('No department is assigned to this account.');}
     timer=setTimeout(()=>window.location.replace('/'),Math.max(0,list.expiresAt*1000-Date.now()));
     return;
    }
@@ -50,11 +51,11 @@ export function DepartmentDesk(){
   {status&&<p role="status">{status} <a href="/login">Sign in</a></p>}
   {pilot&&<section><h3>Signed in to HFT-OS</h3><p>Navigation pilot. Business data and transactions are disabled.</p>
    <div className={s.bar}>{['Stores','Production','R&D','Payment approvals','MIS'].map(name=><button key={name} disabled>{name}</button>)}</div></section>}
-  {access[active]&&<Panel key={label(access[active])} access={access[active]}/>}
+  {access[active]&&<Panel key={label(access[active])} context={context} access={access[active]}/>}
  </div>;
 }
 const fields=(e:FormEvent<HTMLFormElement>)=>Object.fromEntries(new FormData(e.currentTarget));
-function Panel({access}:{access:Access}){
+function Panel({access,context}:{access:Access;context:string}){
  const [data,set]=useState<Board>(),[alert,notify]=useState(''),[reload,refresh]=useState(0),[busy,lock]=useState(false);
  const [filter,search]=useState(''),[need,pick]=useState<Demand>(),[selection,choose]=useState('');
  const [estimate,estimateLine]=useState('');
@@ -63,18 +64,21 @@ function Panel({access}:{access:Access}){
  useEffect(()=>{
   let current=true;
   set(undefined);
-  post<Board>({action:'READ',department,warehouse}).then(result=>{if(current)set(result);})
+  post<Board>({action:'READ',context,department,warehouse}).then(result=>{if(current)set(result);})
    .catch(e=>{if(current)notify(message(e));});
   return ()=>{current=false;};
- },[department,warehouse,reload]);
+ },[context,department,warehouse,reload]);
  function reset(){pick(undefined);choose('');estimateLine('');refresh(v=>v+1);}
  async function save(action:string,params:object){
   lock(true);notify('');
   try{
-   await post({action,department,warehouse,...params});
+   await post({action,context,department,warehouse,...params});
    notify(action==='DEMAND'?'Requirement saved.':action==='SUBMIT'?'Sent for management review.':'Decision recorded. No funds transferred.');
    reset();
-  }catch(e){notify(message(e));}finally{lock(false);}
+  }catch(e){
+   if(e instanceof Error&&e.message==='SESSION'){window.location.replace('/login');return;}
+   notify(message(e));
+  }finally{lock(false);}
  }
  function preview(e:FormEvent<HTMLFormElement>){
   if(!item)return;
@@ -125,6 +129,7 @@ function Panel({access}:{access:Access}){
    {data.requests.map(x=>{const p=x.plan;return <article key={x.id}>
     <h4>{x.status} · {p.project} · {p.item} · {p.supply.name}</h4>
     <p>{x.requester} requested {p.demand} {p.supply.unit} by {p.needBy}. Buy {p.buy} from {p.supplier} against {p.quote}.</p>
+    <p>Allocated {p.supply.available} {p.supply.unit} · Incoming {p.supply.incoming} {p.supply.unit} {p.supply.eta?'by '+p.supply.eta:''} · Stock as of {p.supply.asOf}</p>
     <p>Unit ₹{p.rate} · GST {p.gst}% · Freight ₹{p.freight} · Total {money(p.totalPaise)}</p>
     <strong>{money(p.duePaise)} due {p.dueDate} ({p.duePercent}%)</strong>
     <p>{x.id} · {new Date(x.submitted).toLocaleString()}</p>
