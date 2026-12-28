@@ -1,0 +1,17 @@
+.desk{color:#19344d;display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
+.desk section{background:white;padding:20px;border:1px solid #d4e1ec;border-radius:14px;min-width:0}
+.desk h2,.desk h3,.desk h4,.desk p{margin:0 0 10px}
+.desk article{padding:16px 0;border-top:1px solid #d4e1ec}
+.desk form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:14px;align-items:end;margin:16px 0}
+.desk label{display:grid;gap:6px;font-size:14px;font-weight:600}
+.desk input,.desk select,.desk button{padding:10px 12px;border-radius:8px;border:1px solid #aac2d3;background:white;color:inherit;font:inherit;min-width:0;max-width:100%}
+.desk button{cursor:pointer;font-weight:600}
+.desk button:hover,.desk button[aria-pressed=true],.desk form button{background:#135967;color:white}
+.desk button[value=REJECTED]{background:#903937}
+.desk button:disabled{cursor:default;opacity:.52}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;padding:6px 0}
+.scroll{overflow:auto;max-height:330px}
+.desk table{width:100%;text-align:left;border-collapse:collapse}
+.desk th,.desk td{padding:10px;border-bottom:1px solid #e0e9ef}
+.desk th{position:sticky;top:0;background:#edf4f8}
+.desk output{grid-column:1/-1;font-weight:700}

@@ -1,3 +1,4 @@
+import {releaseRoute} from './lib/hft/procurement/profile.ts';
 import {employeeLoginAttempt,employeeLoginPathAdmitted,phase1InventoryProfileAdmitted} from './lib/hft/live/employee-login-profile';
 import { NextResponse, type NextRequest } from 'next/server';
 import {directStoresAlias} from './lib/hft/stores/direct-workspace-navigation';
@@ -42,6 +43,11 @@ export function middleware(request:NextRequest){
  const path=request.nextUrl.pathname;
  // Exact public static information only. No session, API, or database admission.
  if(['GET','HEAD'].includes(request.method)&&['/about','/privacy','/terms'].includes(path))return NextResponse.next();
+ if(process.env.HFT_PROCUREMENT_PROFILE!==undefined){
+  if(liveWorkspaceRoutesAdmitted(process.env)&&request.nextUrl.origin===process.env.HFT_PUBLIC_ORIGIN&&
+    releaseRoute(path,request.method,process.env))return NextResponse.next();
+  return NextResponse.json({state:'UNAVAILABLE'},{status:503,headers:{'Cache-Control':'no-store'}});
+ }
  if(employeeLoginAttempt(process.env)){
   const directView=directStoresAlias(path);
   if(directView&&['GET','HEAD'].includes(request.method)&&phase1InventoryProfileAdmitted(process.env)){

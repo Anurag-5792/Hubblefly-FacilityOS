@@ -1,0 +1,43 @@
+name: HF210 Department and login qualification
+on:
+  push:
+    branches:
+      - engineering/hft-department-pilot-210
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --no-audit --no-fund
+      - run: npm run verify:hygiene && npm run lint && npm run typecheck
+      - run: node --experimental-strip-types qualification/hf210/login.mjs
+      - run: npm run test:unit
+      - run: npm run test:migrations:contract
+      - run: npm run build
+      - run: node --experimental-strip-types tests/browser/hf156-dispatch-documents.mjs
+      - run: node tests/browser/hf140-public-pages.mjs
+      - run: node tests/browser/hft-employee-account-101-mounted.mjs
+      - name: Verify on an ephemeral local PostgreSQL cluster
+        run: |
+          set -eu
+          export PATH="$(pg_config --bindir):$PATH"
+          export PGHOST="$(mktemp -d)" PGDATABASE=postgres
+          export PGDATA="$PGHOST/cluster"
+          initdb --auth-local=trust --auth-host=reject --no-locale -E UTF8
+          pg_ctl -o "-k $PGHOST -c listen_addresses=''" -w start
+          trap 'pg_ctl -m fast -w stop' EXIT
+          node --experimental-strip-types --input-type=module -e "
+            import pg from 'pg';
+            import {qualify} from './qualification/hf210/database.mjs';
+            const db=new pg.Client({host:process.env.PGHOST,database:'postgres'});
+            await db.connect();
+            try { await qualify(db); } finally { await db.end(); }"
